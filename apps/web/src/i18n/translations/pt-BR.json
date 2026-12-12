@@ -11321,6 +11321,8 @@
   "65bbf3b7249632b8": "não iniciada",
   "cf150e6c044e17b2": ["Abrir o chat ", ["title"]],
   "008cfd4cecc13fd4": ["Parar o workflow ", ["label"]],
+  "c438ea2cbfde7adc": ["Arquivar subagente ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Restaurar subagente ", ["threadTitle"]],
   "361f4766debfdde5": ["Recolher ", ["label"]],
   "4e611ce6c4dbc245": ["Expandir ", ["label"]],
   "8010960f69e95e07": ["Recolher a fase ", ["title"], ", ", ["status"]],
@@ -11335,6 +11337,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Arquivar subagente",
+  "600c074e26ea5d1e": "Restaurar subagente",
   "14172f88d51d8511": "Com falha",
   "2a61b633ec5035a5": "Nenhum agente ainda",
   "46a1f59b084a6fbe": "Iniciando",
@@ -11369,6 +11373,7 @@
   "31c8f30f37ec949b": "Delegada de um ambiente vinculado. Conecte-se a ele para abrir a thread principal.",
   "a11ac76703e592b9": ["Abrir o agente principal em ", ["label"]],
   "2f1833ad03b2c8e2": "Agentes anteriores",
+  "67a31be922d8ab65": "Agentes arquivados",
   "a5e8accd9ab1ecdd": "Não foi possível mesclar de volta",
   "23d9cb78e50a71b5": "Não foi possível desconectar a sessão do agente",
   "7816664d19416de2": ["Mesclar de volta em ", ["parentTitle"]],
@@ -11431,8 +11436,22 @@
   "92347683e33e9f02": "Encaminhar para esta máquina, para qualquer app aqui",
   "3c7763243445b28d": "Parar servidor",
   "ab3eb29c2afd79f9": "Precisa de resposta",
+  "68476f3ab4812fad": "Subagentes arquivados",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivado"],
+        "other": [["count"], " arquivados"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Não foi possível carregar os subagentes",
   "56a3cb02e961194c": "Nenhum subagente ainda",
+  "46821d9496fa774b": "Todos os subagentes estão arquivados",
+  "53d78ca767f50670": "Mostrar arquivados",
+  "9e0e71048f2e77ca": "Arquivados",
   "98221e86b713e652": "Verificando…",
   "82bae19370780d87": "Verificar novamente",
   "16a8dea865f34121": "Projeto de destino",

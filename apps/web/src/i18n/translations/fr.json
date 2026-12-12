@@ -11362,6 +11362,8 @@
   "65bbf3b7249632b8": "pas commencée",
   "cf150e6c044e17b2": ["Ouvrir la discussion ", ["title"]],
   "008cfd4cecc13fd4": ["Arrêter le workflow ", ["label"]],
+  "c438ea2cbfde7adc": ["Archiver le sous-agent ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Restaurer le sous-agent ", ["threadTitle"]],
   "361f4766debfdde5": ["Réduire ", ["label"]],
   "4e611ce6c4dbc245": ["Développer ", ["label"]],
   "8010960f69e95e07": ["Réduire la phase ", ["title"], ", ", ["status"]],
@@ -11376,6 +11378,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Archiver le sous-agent",
+  "600c074e26ea5d1e": "Restaurer le sous-agent",
   "14172f88d51d8511": "Échec",
   "2a61b633ec5035a5": "Pas encore d’agent",
   "46a1f59b084a6fbe": "Démarrage",
@@ -11410,6 +11414,7 @@
   "31c8f30f37ec949b": "Délégué depuis un environnement associé. Connectez-vous-y pour ouvrir le fil parent.",
   "a11ac76703e592b9": ["Ouvrir l’agent parent sur ", ["label"]],
   "2f1833ad03b2c8e2": "Agents précédents",
+  "67a31be922d8ab65": "Agents archivés",
   "a5e8accd9ab1ecdd": "Impossible de fusionner en retour",
   "23d9cb78e50a71b5": "Impossible de déconnecter la session de l’agent",
   "7816664d19416de2": ["Fusionner dans ", ["parentTitle"]],
@@ -11472,8 +11477,22 @@
   "92347683e33e9f02": "Rediriger vers cette machine, pour toute app ici",
   "3c7763243445b28d": "Arrêter le serveur",
   "ab3eb29c2afd79f9": "Réponse requise",
+  "68476f3ab4812fad": "Sous-agents archivés",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivé"],
+        "other": [["count"], " archivés"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Impossible de charger les sous-agents",
   "56a3cb02e961194c": "Aucun sous-agent pour le moment",
+  "46821d9496fa774b": "Tous les sous-agents sont archivés",
+  "53d78ca767f50670": "Afficher les archivés",
+  "9e0e71048f2e77ca": "Archivés",
   "98221e86b713e652": "Vérification…",
   "82bae19370780d87": "Vérifier à nouveau",
   "16a8dea865f34121": "Projet de destination",

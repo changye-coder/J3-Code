@@ -30,6 +30,7 @@ import type {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { remoteSubagentArchiveKey } from "@t3tools/client-runtime/state/subagent-archive";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -545,6 +546,55 @@ const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
 export function useReopenedRemoteTasks(ref: ScopedThreadRef | null): ReadonlySet<NodeId> {
   return useAtomValue(
     ref === null ? EMPTY_NODE_ID_SET_ATOM : reopenedRemoteTasksAtomFamily(threadKey(ref)),
+  );
+}
+
+const EMPTY_REMOTE_SUBAGENT_SHELLS: ReadonlyMap<string, EnvironmentThreadShell> = new Map();
+const EMPTY_REMOTE_SUBAGENT_SHELLS_ATOM = Atom.make(EMPTY_REMOTE_SUBAGENT_SHELLS);
+
+const remoteSubagentShellsAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  let previous = EMPTY_REMOTE_SUBAGENT_SHELLS;
+  return Atom.make((get) => {
+    const tasks = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.subagents ?? [];
+    let next: Map<string, EnvironmentThreadShell> | null = null;
+    for (const task of tasks) {
+      const child = task.remoteChild;
+      if (child === undefined) continue;
+      const remoteKey = remoteSubagentArchiveKey(child);
+      if (next?.has(remoteKey)) continue;
+      const connected =
+        get(environmentPresentations.presentationAtom(child.environmentId))?.connection.phase ===
+        "connected";
+      if (!connected) continue;
+      const shell = get(environmentThreadShells.quietThreadShellAtom(child));
+      if (shell === null) continue;
+      next ??= new Map();
+      next.set(remoteKey, shell);
+    }
+    if (next === null) {
+      previous = EMPTY_REMOTE_SUBAGENT_SHELLS;
+      return previous;
+    }
+    if (
+      next.size === previous.size &&
+      [...next.entries()].every(([entryKey, shell]) => previous.get(entryKey) === shell)
+    ) {
+      return previous;
+    }
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel(`web-remote-subagent-shells:${key}`));
+});
+
+/** Connected remote subagent thread shells keyed by `remote:<environmentId>:<threadId>`. */
+export function useRemoteSubagentShells(
+  ref: ScopedThreadRef | null,
+): ReadonlyMap<string, EnvironmentThreadShell> {
+  return useAtomValue(
+    ref === null
+      ? EMPTY_REMOTE_SUBAGENT_SHELLS_ATOM
+      : remoteSubagentShellsAtomFamily(threadKey(ref)),
   );
 }
 

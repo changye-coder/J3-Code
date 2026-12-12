@@ -11414,6 +11414,8 @@
   "65bbf3b7249632b8": "nicht gestartet",
   "cf150e6c044e17b2": ["Chat ", ["title"], " öffnen"],
   "008cfd4cecc13fd4": ["Workflow ", ["label"], " stoppen"],
+  "c438ea2cbfde7adc": ["Subagent ", ["threadTitle"], " archivieren"],
+  "ccfbd72d7d89a8cc": ["Subagent ", ["threadTitle"], " wiederherstellen"],
   "361f4766debfdde5": [["label"], " einklappen"],
   "4e611ce6c4dbc245": [["label"], " ausklappen"],
   "8010960f69e95e07": ["Phase ", ["title"], " einklappen, ", ["status"]],
@@ -11428,6 +11430,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Subagent archivieren",
+  "600c074e26ea5d1e": "Subagent wiederherstellen",
   "14172f88d51d8511": "Fehlgeschlagen",
   "2a61b633ec5035a5": "Noch keine Agenten",
   "46a1f59b084a6fbe": "Startet",
@@ -11462,6 +11466,7 @@
   "31c8f30f37ec949b": "Delegiert von einer verknüpften Umgebung. Verbinde dich damit, um den übergeordneten Thread zu öffnen.",
   "a11ac76703e592b9": ["Übergeordneten Agenten auf ", ["label"], " öffnen"],
   "2f1833ad03b2c8e2": "Frühere Agenten",
+  "67a31be922d8ab65": "Archivierte Agenten",
   "a5e8accd9ab1ecdd": "Zurückführen fehlgeschlagen",
   "23d9cb78e50a71b5": "Agentensitzung konnte nicht getrennt werden",
   "7816664d19416de2": ["In ", ["parentTitle"], " zurückführen"],
@@ -11524,8 +11529,22 @@
   "92347683e33e9f02": "An diesen Rechner weiterleiten, für jede App hier",
   "3c7763243445b28d": "Server stoppen",
   "ab3eb29c2afd79f9": "Eingabe erforderlich",
+  "68476f3ab4812fad": "Archivierte Subagenten",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archiviert"],
+        "other": [["count"], " archiviert"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Subagenten konnten nicht geladen werden",
   "56a3cb02e961194c": "Noch keine Subagenten",
+  "46821d9496fa774b": "Alle Subagenten sind archiviert",
+  "53d78ca767f50670": "Archivierte anzeigen",
+  "9e0e71048f2e77ca": "Archiviert",
   "98221e86b713e652": "Wird geprüft…",
   "82bae19370780d87": "Erneut prüfen",
   "16a8dea865f34121": "Zielprojekt",

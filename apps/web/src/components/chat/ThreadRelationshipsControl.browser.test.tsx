@@ -2,11 +2,13 @@ import "~/index.css";
 import {
   EnvironmentId,
   NodeId,
+  RunId,
   ThreadId,
   type OrchestrationV2ThreadFamily,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -17,10 +19,21 @@ const state = vi.hoisted(() => ({
   projection: null as unknown,
   commandSucceeds: false,
   relatedShells: [] as unknown[],
-  remoteShells: new Map<string, { title: string }>(),
+  remoteShells: new Map<
+    string,
+    {
+      title: string;
+      source?: unknown;
+      pendingSubagentRequest?: string | null;
+      remoteWorking?: boolean;
+    }
+  >(),
   connectedEnvironment: null as EnvironmentId | null,
   family: null as OrchestrationV2ThreadFamily | null,
   familyQuery: {},
+  familyRequests: 0,
+  familyAtom: {},
+  descendantShells: [] as unknown[],
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
@@ -29,8 +42,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: ((atom: unknown) =>
-    atom === null
+  useEnvironmentQuery: ((atom: unknown) => {
+    if (atom === state.familyQuery) {
+      state.familyRequests += 1;
+    }
+    return atom === null
       ? { data: null, isSuccess: false, isPending: false }
       : atom === state.familyQuery || state.threadTitlesLookup === "settled"
         ? {
@@ -44,7 +60,8 @@ vi.mock(import("../../state/query"), async (original) => ({
             isSuccess: false,
             isPending: state.threadTitlesLookup === "pending",
             error: state.threadTitlesLookup === "failed" ? "Lookup failed" : null,
-          }) as never,
+          };
+  }) as never,
 }));
 
 vi.mock(import("../../state/orchestration"), async (original) => {
@@ -60,7 +77,8 @@ vi.mock(import("../../state/orchestration"), async (original) => {
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
-  useAtomValue: (() => false) as never,
+  useAtomValue: ((atom: unknown) =>
+    atom === state.familyAtom ? AsyncResult.success({ threads: [] }) : false) as never,
 }));
 
 vi.mock(import("../../state/entities"), () => ({
@@ -73,9 +91,49 @@ vi.mock(import("../../state/entities"), () => ({
     state.projection === null
       ? []
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
+  useDescendantSubagentShells: (() => state.descendantShells) as never,
+  useRemoteSubagentShells: (() => {
+    const map = new Map<string, unknown>();
+    for (const [key, shell] of state.remoteShells.entries()) {
+      const [remoteEnvId, remoteThreadId] = key.split("/");
+      if (
+        remoteEnvId &&
+        remoteThreadId &&
+        remoteEnvId === state.connectedEnvironment &&
+        shell.source !== undefined
+      ) {
+        map.set(`remote:${remoteEnvId}:${remoteThreadId}`, shell);
+      }
+    }
+    return map;
+  }) as never,
+  useServerConfigs: (() =>
+    new Map([
+      [EnvironmentId.make("environment"), {}],
+      [EnvironmentId.make("local"), {}],
+    ])) as never,
+  readThreadShell: (() => null) as never,
   useProjects: (() => []) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
   useAnyEnvironmentHiding: (() => false) as never,
+}));
+vi.mock(import("../ThreadRouteView"), () => ({
+  useOpenThreadFamily: () => {},
+}));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => true,
+}));
+vi.mock(import("../../state/threads"), () => ({
+  threadEnvironment: {
+    mergeBack: {},
+    stopSession: {},
+    interruptTurn: {},
+  } as never,
+  threadFamilies: {
+    familyAtom: () => state.familyAtom as never,
+    refresh: () => {},
+  } as never,
 }));
 vi.mock(import("../../state/environments"), () => ({
   // The click rule reads the client setting, whose module asks for these.
@@ -106,22 +164,31 @@ vi.mock(import("../../state/use-atom-command"), () => ({
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 import { render } from "../../../test/render";
+import {
+  ARCHIVED_SUBAGENTS_STORAGE_KEY,
+  useArchivedSubagentsStore,
+} from "../../archivedSubagentsStore";
 import { isMacPlatform } from "../../lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
 
 const environmentId = EnvironmentId.make("environment");
 const threadId = ThreadId.make("fork");
 
 function setup() {
+  localStorage.removeItem(ARCHIVED_SUBAGENTS_STORAGE_KEY);
+  useArchivedSubagentsStore.setState({ byThreadKey: {} });
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
   state.commandSucceeds = false;
   state.relatedShells = [];
+  state.descendantShells = [];
   state.remoteShells.clear();
   state.connectedEnvironment = null;
   state.family = null;
+  state.familyRequests = 0;
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
@@ -261,7 +328,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
     />,
   );
   await screen.getByRole("button", { name: /Previous agents/ }).click();
-  const child = screen.getByRole("button", { name: /Idle child/ });
+  const child = screen.getByRole("button", { name: /^Idle child/ });
   await expect.element(child).toBeEnabled();
   const panelRef = scopeThreadRef(environmentId, projection.thread.id);
   const panel = () =>
@@ -279,4 +346,508 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
     expect(screen.router?.state.location.pathname).toBe("/local/omitted-child"),
   );
   expect(panel().surfaces).toHaveLength(1);
+});
+
+it("archives and restores finished subagents across Previous agents and Subagents panel with persistence and new-round recovery", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const envId = EnvironmentId.make("local");
+  const doneChild = ThreadId.make("child-done");
+  const failedChild = ThreadId.make("child-failed");
+  const runningChild = ThreadId.make("child-running");
+
+  const makeAgent = (overrides: {
+    id: string;
+    childThreadId: ThreadId;
+    title: string;
+    status: "completed" | "failed" | "running";
+    result?: string | null;
+    updatedAt?: typeof projection.thread.updatedAt;
+  }) => ({
+    id: NodeId.make(overrides.id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned" as const,
+    createdBy: "agent" as const,
+    driver: "codex" as const,
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: overrides.childThreadId,
+    nativeTaskRef: null,
+    prompt: "Run task",
+    title: overrides.title,
+    model: null,
+    status: overrides.status,
+    result: overrides.result ?? null,
+    startedAt: projection.thread.createdAt,
+    completedAt:
+      overrides.status === "running" ? null : (overrides.updatedAt ?? projection.thread.updatedAt),
+    updatedAt: overrides.updatedAt ?? projection.thread.updatedAt,
+  });
+
+  state.projection = {
+    ...projection,
+    subagents: [
+      makeAgent({
+        id: "a-done",
+        childThreadId: doneChild,
+        title: "Done worker",
+        status: "completed",
+      }),
+      makeAgent({
+        id: "a-failed",
+        childThreadId: failedChild,
+        title: "Quota failed worker",
+        status: "failed",
+        result: "You have reached your Antigravity quota for this period.",
+      }),
+      makeAgent({
+        id: "a-running",
+        childThreadId: runningChild,
+        title: "Active worker",
+        status: "running",
+      }),
+    ],
+  };
+
+  const ui = () => (
+    <div>
+      <section data-testid="relationships-host">
+        <ThreadRelationshipsPanel
+          environmentId={envId}
+          threadId={projection.thread.id}
+          showLineage
+          showSideChats
+        />
+      </section>
+      <section data-testid="subagents-host">
+        <ThreadSubagentsPanel threadRef={scopeThreadRef(envId, projection.thread.id)} />
+      </section>
+    </div>
+  );
+
+  await using screen = await render(ui());
+  const rel = screen.getByTestId("relationships-host");
+  const panel = screen.getByTestId("subagents-host");
+
+  // Running worker never gets an Archive button.
+  await expect
+    .element(rel.getByRole("button", { name: "Archive subagent Active worker" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(panel.getByRole("button", { name: "Archive subagent Active worker" }))
+    .not.toBeInTheDocument();
+
+  // Initial failure markers and summary counts reflect the failed worker.
+  await expect
+    .element(rel.getByRole("button", { name: /Previous agents.*1 failed/ }))
+    .toBeVisible();
+  await expect
+    .element(panel.getByText(/1 working · 1 done · 1 failed · 3 subagents/))
+    .toBeVisible();
+
+  // Archive the failed worker from Previous agents.
+  await rel.getByRole("button", { name: /Previous agents/ }).click();
+  await rel.getByText("Quota failed worker", { exact: true }).hover();
+  await rel.getByRole("button", { name: "Archive subagent Quota failed worker" }).click();
+
+  // Both surfaces remove the failed worker from default lists, failure markers, and summary counts.
+  await expect.element(rel.getByText("1 failed")).not.toBeInTheDocument();
+  await expect.element(rel.getByRole("button", { name: /Archived agents/ })).toBeVisible();
+  await expect.element(panel.getByText(/1 working · 1 done · 2 subagents/)).toBeVisible();
+  await expect.element(panel.getByRole("button", { name: /1 archived/ })).toBeVisible();
+
+  // Persisted to localStorage, survives store rehydration (reload), and stays isolated per thread/environment.
+  const persistedRaw = localStorage.getItem(ARCHIVED_SUBAGENTS_STORAGE_KEY);
+  expect(persistedRaw).toContain(failedChild);
+  useArchivedSubagentsStore.setState({ byThreadKey: {} });
+  localStorage.setItem(ARCHIVED_SUBAGENTS_STORAGE_KEY, persistedRaw!);
+  await useArchivedSubagentsStore.persist.rehydrate();
+  await expect.element(rel.getByText("1 failed")).not.toBeInTheDocument();
+  await expect.element(panel.getByRole("button", { name: /1 archived/ })).toBeVisible();
+  const otherThreadArchived =
+    useArchivedSubagentsStore.getState().byThreadKey[`${envId}:other-thread`];
+  expect(otherThreadArchived).toBeUndefined();
+
+  // Archive the remaining finished worker from the right-side Subagents panel, then drop the running one
+  // to verify the "all subagents archived" recovery path.
+  await panel.getByText("Done worker", { exact: true }).hover();
+  await panel.getByRole("button", { name: "Archive subagent Done worker" }).click();
+  state.projection = {
+    ...projection,
+    subagents: [
+      makeAgent({
+        id: "a-done",
+        childThreadId: doneChild,
+        title: "Done worker",
+        status: "completed",
+      }),
+      makeAgent({
+        id: "a-failed",
+        childThreadId: failedChild,
+        title: "Quota failed worker",
+        status: "failed",
+      }),
+    ],
+  };
+  await screen.rerender(ui());
+
+  await expect
+    .element(rel.getByRole("button", { name: /Previous agents/ }))
+    .not.toBeInTheDocument();
+  await expect.element(rel.getByRole("button", { name: /Archived agents/ })).toBeVisible();
+  await expect.element(panel.getByText("All subagents are archived")).toBeVisible();
+  await expect.element(panel.getByText("0 subagents")).toBeVisible();
+
+  // Restore Done worker via Subagents panel's Show archived entry.
+  await panel.getByRole("button", { name: "Show archived" }).click();
+  await panel.getByText("Done worker", { exact: true }).hover();
+  await panel.getByRole("button", { name: "Restore subagent Done worker" }).click();
+  await expect.element(panel.getByText(/1 done · 1 subagent/)).toBeVisible();
+  await expect.element(rel.getByRole("button", { name: /Previous agents/ })).toBeVisible();
+
+  // A new round of activity on the still-archived failedChild makes it visible again automatically.
+  state.projection = {
+    ...projection,
+    subagents: [
+      makeAgent({
+        id: "a-done",
+        childThreadId: doneChild,
+        title: "Done worker",
+        status: "completed",
+      }),
+      makeAgent({
+        id: "a-failed",
+        childThreadId: failedChild,
+        title: "Quota failed worker",
+        status: "failed",
+      }),
+      makeAgent({
+        id: "a-retried",
+        childThreadId: failedChild,
+        title: "Quota failed worker",
+        status: "completed",
+      }),
+    ],
+  };
+  await screen.rerender(ui());
+
+  await expect.element(panel.getByText(/2 done · 2 subagents/)).toBeVisible();
+  await expect
+    .element(rel.getByRole("button", { name: /Archived agents/ }))
+    .not.toBeInTheDocument();
+});
+
+it("keeps both surfaces aligned when an archived parent gets a pending/running grandchild, on remote retries, and on connected remote approval", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const envId = EnvironmentId.make("local");
+  const remoteEnvId = EnvironmentId.make("remote-box");
+  const childA = ThreadId.make("child-a");
+  const grandchildB = ThreadId.make("grandchild-b");
+  const remoteThreadId = ThreadId.make("remote-worker-1");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const t2 = DateTime.makeUnsafe("2026-06-20T00:02:00.000Z");
+  const t3 = DateTime.makeUnsafe("2026-06-20T00:03:00.000Z");
+
+  const shellA = {
+    ...projection.thread,
+    id: childA,
+    title: "Parent worker",
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent" as const,
+    },
+    latestRunId: RunId.make("child-a-run-1"),
+    latestRunRequestedAt: t0,
+    latestRunStartedAt: t0,
+    latestRunCompletedAt: t1,
+    activeRunId: null,
+    activityRunStartedAt: null,
+    activityRunStatus: null,
+    status: "idle" as const,
+    pendingRuntimeRequest: null,
+    pendingBackgroundTasks: [],
+    updatedAt: t1,
+  };
+  const agentA = {
+    id: NodeId.make("agent-a"),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned" as const,
+    createdBy: "agent" as const,
+    driver: "codex" as const,
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: childA,
+    nativeTaskRef: null,
+    prompt: "Coordinate work",
+    title: "Parent worker",
+    model: null,
+    status: "completed" as const,
+    result: null,
+    startedAt: t0,
+    completedAt: t1,
+    updatedAt: t1,
+  };
+  const remoteChild = {
+    environmentId: remoteEnvId,
+    threadId: remoteThreadId,
+    label: "Build box",
+  };
+  const remoteR1 = {
+    id: NodeId.make("remote-r1"),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned" as const,
+    createdBy: "agent" as const,
+    driver: "codex" as const,
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: null,
+    remoteChild,
+    nativeTaskRef: null,
+    prompt: "Run remote build",
+    title: "Remote builder",
+    model: null,
+    status: "failed" as const,
+    result: "Quota reached",
+    startedAt: t0,
+    completedAt: t1,
+    updatedAt: t1,
+  };
+
+  state.relatedShells = [shellA];
+  state.descendantShells = [shellA];
+  state.projection = {
+    ...projection,
+    subagents: [agentA, remoteR1],
+  };
+
+  const ui = () => (
+    <div>
+      <section data-testid="relationships-host">
+        <ThreadRelationshipsPanel
+          environmentId={envId}
+          threadId={projection.thread.id}
+          showLineage
+          showSideChats
+        />
+      </section>
+      <section data-testid="subagents-host">
+        <ThreadSubagentsPanel threadRef={scopeThreadRef(envId, projection.thread.id)} />
+      </section>
+    </div>
+  );
+
+  await using screen = await render(ui());
+  const rel = screen.getByTestId("relationships-host");
+  const panel = screen.getByTestId("subagents-host");
+
+  // Archive both Parent worker and failed Remote builder from Previous agents.
+  await rel.getByRole("button", { name: /Previous agents/ }).click();
+  await rel.getByText("Parent worker", { exact: true }).hover();
+  await rel.getByRole("button", { name: "Archive subagent Parent worker" }).click();
+  await rel.getByText("Remote builder", { exact: true }).hover();
+  await rel.getByRole("button", { name: "Archive subagent Remote builder" }).click();
+
+  await expect.element(rel.getByRole("button", { name: /Archived agents/ })).toBeVisible();
+  await expect.element(panel.getByRole("button", { name: /2 archived/ })).toBeVisible();
+
+  // Grandchild B under archived Parent worker requests approval -> both surfaces restore Parent worker
+  // and block archiving it.
+  const grandchildPending = {
+    ...shellA,
+    id: grandchildB,
+    title: "Grandchild helper",
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: childA,
+      relationshipToParent: "subagent" as const,
+    },
+    pendingRuntimeRequest: {
+      id: "req-gc" as never,
+      kind: "approval" as const,
+      title: "Approve shell command",
+    },
+  };
+  state.descendantShells = [shellA, grandchildPending];
+  await screen.rerender(ui());
+
+  await expect.element(rel.getByText("Parent worker", { exact: true })).toBeVisible();
+  await expect
+    .element(rel.getByRole("button", { name: "Archive subagent Parent worker" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(panel.getByRole("button", { name: "Archive subagent Parent worker" }))
+    .not.toBeInTheDocument();
+  await expect.element(panel.getByRole("button", { name: /1 archived/ })).toBeVisible();
+
+  // Remote retry r2 on the same remoteChild deduplicates r1 on both surfaces (no stale archived r1 or duplicate counts).
+  const remoteR2 = {
+    ...remoteR1,
+    id: NodeId.make("remote-r2"),
+    status: "completed" as const,
+    result: "Build green",
+    startedAt: t2,
+    completedAt: t3,
+    updatedAt: t3,
+  };
+  state.projection = {
+    ...projection,
+    subagents: [agentA, remoteR1, remoteR2],
+  };
+  await screen.rerender(ui());
+
+  await expect
+    .element(rel.getByRole("button", { name: /Archived agents/ }))
+    .not.toBeInTheDocument();
+  await expect.element(panel.getByRole("button", { name: /archived/ })).not.toBeInTheDocument();
+  await expect.element(panel.getByText(/2 done · 1 idle · 3 subagents/)).toBeVisible();
+  await expect
+    .element(rel.getByRole("button", { name: "Archive subagent Remote builder" }))
+    .toBeInTheDocument();
+
+  // Connected remote thread asks for approval -> neither surface allows archiving it.
+  state.connectedEnvironment = remoteEnvId;
+  state.remoteShells.set(`${remoteEnvId}/${remoteThreadId}`, {
+    title: "Remote builder",
+    source: {
+      ...shellA,
+      id: remoteThreadId,
+      title: "Remote builder",
+      lineage: {
+        rootThreadId: remoteThreadId,
+        parentThreadId: null,
+        relationshipToParent: null,
+      },
+      pendingRuntimeRequest: {
+        id: "req-remote-approval" as never,
+        kind: "approval" as const,
+        title: "Approve remote deploy",
+      },
+    },
+  });
+  await screen.rerender(ui());
+
+  await expect
+    .element(rel.getByRole("button", { name: "Archive subagent Remote builder" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(panel.getByRole("button", { name: "Archive subagent Remote builder" }))
+    .not.toBeInTheDocument();
+  await expect.element(panel.getByText("Needs approval")).toBeVisible();
+});
+
+it("loads family while collapsed only for archived omitted children so direct follow-ups exit archived immediately", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const envId = EnvironmentId.make("local");
+  const childId = ThreadId.make("omitted-idle-child");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const t2 = DateTime.makeUnsafe("2026-06-20T00:02:00.000Z");
+  const t3 = DateTime.makeUnsafe("2026-06-20T00:03:00.000Z");
+
+  state.projection = {
+    ...projection,
+    subagents: [
+      {
+        id: NodeId.make("a-omitted"),
+        threadId: projection.thread.id,
+        runId: null,
+        parentNodeId: NodeId.make("parent"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: projection.thread.providerInstanceId,
+        providerThreadId: null,
+        childThreadId: childId,
+        nativeTaskRef: null,
+        prompt: "Inspect code",
+        title: "Omitted child",
+        model: null,
+        status: "completed",
+        result: null,
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+    ],
+  };
+
+  // Without archive history, keeping Previous agents collapsed must NOT query threadFamily.
+  await using unarchivedScreen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={envId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+  await expect
+    .element(unarchivedScreen.getByRole("button", { name: /Previous agents/ }))
+    .toBeVisible();
+  expect(state.familyRequests).toBe(0);
+
+  // With archive history for the omitted child, a direct follow-up run in family restores it while collapsed.
+  state.family = {
+    snapshotSequence: 1,
+    threads: [
+      {
+        ...projection.thread,
+        id: childId,
+        title: "Omitted child",
+        lineage: {
+          rootThreadId: projection.thread.id,
+          parentThreadId: projection.thread.id,
+          relationshipToParent: "subagent",
+        },
+        latestRunId: RunId.make("direct-run-2"),
+        latestRunRequestedAt: t2,
+        latestRunStartedAt: t2,
+        latestRunCompletedAt: t3,
+        activeRunId: null,
+        activityRunStartedAt: null,
+        activityRunStatus: null,
+        status: "idle",
+        pendingRuntimeRequest: null,
+        latestVisibleMessage: null,
+        latestUserMessageAt: null,
+        hasActionableProposedPlan: false,
+        pendingBackgroundTasks: [],
+        itemCount: 1,
+        visibleItemCount: 1,
+        updatedAt: t3,
+      },
+    ],
+  };
+  useArchivedSubagentsStore
+    .getState()
+    .archiveSubagent(scopeThreadRef(envId, projection.thread.id), `thread:${childId}`, {
+      activityAtMs: DateTime.toEpochMillis(t1),
+      subagentId: "a-omitted",
+      latestRunId: "direct-run-1",
+    });
+  await unarchivedScreen.rerender(
+    <ThreadRelationshipsPanel
+      environmentId={envId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+
+  expect(state.familyRequests).toBeGreaterThan(0);
+  await expect
+    .element(unarchivedScreen.getByRole("button", { name: /Archived agents/ }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(unarchivedScreen.getByRole("button", { name: /Previous agents.*1/ }))
+    .toBeVisible();
 });

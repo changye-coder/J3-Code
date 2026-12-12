@@ -12304,6 +12304,8 @@
   "65bbf3b7249632b8": "nierozpoczęte",
   "cf150e6c044e17b2": ["Otwórz czat ", ["title"]],
   "008cfd4cecc13fd4": ["Zatrzymaj przepływ pracy ", ["label"]],
+  "c438ea2cbfde7adc": ["Zarchiwizuj subagenta ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Przywróć subagenta ", ["threadTitle"]],
   "361f4766debfdde5": ["Zwiń ", ["label"]],
   "4e611ce6c4dbc245": ["Rozwiń ", ["label"]],
   "8010960f69e95e07": ["Zwiń fazę ", ["title"], ", ", ["status"]],
@@ -12320,6 +12322,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Zarchiwizuj subagenta",
+  "600c074e26ea5d1e": "Przywróć subagenta",
   "14172f88d51d8511": "Niepowodzenie",
   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
   "46a1f59b084a6fbe": "Rozpoczynanie",
@@ -12354,6 +12358,7 @@
   "31c8f30f37ec949b": "Oddelegowano z powiązanego środowiska. Połącz się z nim, aby otworzyć wątek nadrzędny.",
   "a11ac76703e592b9": ["Otwórz agenta nadrzędnego na ", ["label"]],
   "2f1833ad03b2c8e2": "Poprzedni agenci",
+  "67a31be922d8ab65": "Zarchiwizowani agenci",
   "a5e8accd9ab1ecdd": "Nie udało się scalić z powrotem",
   "23d9cb78e50a71b5": "Nie udało się rozłączyć sesji agenta",
   "7816664d19416de2": ["Scal z powrotem do ", ["parentTitle"]],
@@ -12416,8 +12421,24 @@
   "92347683e33e9f02": "Przekieruj na ten komputer, dla dowolnej aplikacji tutaj",
   "3c7763243445b28d": "Zatrzymaj serwer",
   "ab3eb29c2afd79f9": "Wymaga odpowiedzi",
+  "68476f3ab4812fad": "Zarchiwizowani subagenci",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zarchiwizowany"],
+        "few": [["count"], " zarchiwizowane"],
+        "many": [["count"], " zarchiwizowanych"],
+        "other": [["count"], " zarchiwizowanych"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Nie udało się załadować subagentów",
   "56a3cb02e961194c": "Brak subagentów",
+  "46821d9496fa774b": "Wszyscy subagenci są zarchiwizowani",
+  "53d78ca767f50670": "Pokaż zarchiwizowanych",
+  "9e0e71048f2e77ca": "Zarchiwizowane",
   "98221e86b713e652": "Sprawdzanie…",
   "82bae19370780d87": "Sprawdź ponownie",
   "16a8dea865f34121": "Projekt docelowy",

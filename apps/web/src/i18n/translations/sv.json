@@ -11246,6 +11246,8 @@
   "65bbf3b7249632b8": "inte startad",
   "cf150e6c044e17b2": ["Öppna chatten ", ["title"]],
   "008cfd4cecc13fd4": ["Stoppa arbetsflödet ", ["label"]],
+  "c438ea2cbfde7adc": ["Arkivera subagent ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Återställ subagent ", ["threadTitle"]],
   "361f4766debfdde5": ["Fäll ihop ", ["label"]],
   "4e611ce6c4dbc245": ["Fäll ut ", ["label"]],
   "8010960f69e95e07": ["Fäll ihop fasen ", ["title"], ", ", ["status"]],
@@ -11260,6 +11262,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Arkivera subagent",
+  "600c074e26ea5d1e": "Återställ subagent",
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
   "46a1f59b084a6fbe": "Startar",
@@ -11294,6 +11298,7 @@
   "31c8f30f37ec949b": "Delegerad från en länkad miljö. Anslut till den för att öppna den överordnade tråden.",
   "a11ac76703e592b9": ["Öppna den överordnade agenten på ", ["label"]],
   "2f1833ad03b2c8e2": "Tidigare agenter",
+  "67a31be922d8ab65": "Arkiverade agenter",
   "a5e8accd9ab1ecdd": "Kunde inte merga tillbaka",
   "23d9cb78e50a71b5": "Kunde inte koppla från agentsessionen",
   "7816664d19416de2": ["Merga tillbaka till ", ["parentTitle"]],
@@ -11356,8 +11361,22 @@
   "92347683e33e9f02": "Vidarebefordra till den här datorn, för alla appar här",
   "3c7763243445b28d": "Stoppa server",
   "ab3eb29c2afd79f9": "Behöver svar",
+  "68476f3ab4812fad": "Arkiverade subagenter",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arkiverad"],
+        "other": [["count"], " arkiverade"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Kunde inte läsa in subagenter",
   "56a3cb02e961194c": "Inga subagenter ännu",
+  "46821d9496fa774b": "Alla subagenter är arkiverade",
+  "53d78ca767f50670": "Visa arkiverade",
+  "9e0e71048f2e77ca": "Arkiverade",
   "98221e86b713e652": "Kontrollerar…",
   "82bae19370780d87": "Kontrollera igen",
   "16a8dea865f34121": "Målprojekt",
