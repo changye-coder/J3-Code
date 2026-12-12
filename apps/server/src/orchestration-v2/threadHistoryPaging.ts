@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   findTerminalTurnFoldAssistantIndex,
+  isUserPromptDynamicToolItem,
   selectRetainedTurnFoldAssistantIds,
   selectTurnFoldSteerAnswerIds,
   turnItemFoldReplyEntry,
@@ -136,6 +137,7 @@ type HistoryRow = Pick<
     readonly attachments?: ReadonlyArray<unknown> | undefined;
     readonly hasAttachments?: boolean | undefined;
     readonly toolName?: string | null | undefined;
+    readonly proxiedToolName?: string | null | undefined;
     readonly hasQuestionAnswer?: boolean | undefined;
     readonly questionAnswer?: unknown;
     readonly input?: unknown;
@@ -265,7 +267,8 @@ function isDeferrableWorkItem(item: HistoryRow["item"]): boolean {
   return (
     item.status === "completed" &&
     item.persistentOutput !== true &&
-    DEFERRED_WORK_ITEM_TYPES.some((type) => type === item.type)
+    DEFERRED_WORK_ITEM_TYPES.some((type) => type === item.type) &&
+    !isUserPromptDynamicToolItem(item)
   );
 }
 
@@ -356,7 +359,7 @@ function rowToTurnFoldReplyEntry(row: HistoryRow): TurnFoldReplyEntry | null {
   if (item.type === "user_input_request") {
     return item.hasQuestionAnswer === true || item.questionAnswer !== undefined
       ? { kind: "question-answer" }
-      : { kind: "interactive-pause" };
+      : { kind: "user-prompt" };
   }
   return turnItemFoldReplyEntry(item);
 }

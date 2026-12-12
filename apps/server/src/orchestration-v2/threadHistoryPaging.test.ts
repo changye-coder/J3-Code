@@ -9,6 +9,10 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
+import {
+  selectRetainedTurnFoldAssistantIds,
+  turnItemFoldReplyEntry,
+} from "@t3tools/shared/turnFoldReplies";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
@@ -1345,7 +1349,12 @@ describe("threadHistoryPaging", () => {
         },
       };
     };
-    const assistantRow = (ordinal: number, messageId: string, text: string) => {
+    const assistantRow = (
+      ordinal: number,
+      messageId: string,
+      text: string,
+      phase?: "commentary" | "partial_answer" | "final_answer",
+    ) => {
       const row = baseRow(ordinal);
       return {
         ...row,
@@ -1355,6 +1364,7 @@ describe("threadHistoryPaging", () => {
           messageId: MessageId.make(messageId),
           text,
           streaming: false,
+          ...(phase === undefined ? {} : { phase }),
         },
       };
     };
@@ -1420,6 +1430,137 @@ describe("threadHistoryPaging", () => {
     // Ordinary non-retained assistant reply later in the post-steer work range is still deferred.
     expect(parityIds.has("item-245")).toBe(false);
     expect(parityIds.has("item-326")).toBe(true);
+
+    // 1b. A Codex commentary explanation/plan before t3_ask_user + unanswered user_input_request
+    //     stays inline while mid-work commentary and commands are deferred.
+    const askUserTimeline = [
+      userRow(0, "turn_start", "msg-ask-u0"),
+      ...Array.from({ length: 80 }, (_, i) => cmdRow(1 + i)),
+      assistantRow(81, "msg-ask-progress", "Inspecting files first.", "commentary"),
+      ...Array.from({ length: 80 }, (_, i) => cmdRow(82 + i)),
+      assistantRow(
+        162,
+        "msg-ask-plan",
+        "Preview tunnel explanation and two-part plan.",
+        "commentary",
+      ),
+      {
+        ...baseRow(163),
+        item: {
+          ...baseRow(163).item,
+          type: "dynamic_tool" as const,
+          toolName: "t3-code.t3_ask_user",
+        },
+      },
+      {
+        ...baseRow(164),
+        item: {
+          ...baseRow(164).item,
+          type: "user_input_request" as const,
+          status: "waiting" as const,
+        },
+      },
+      assistantRow(165, "msg-ask-final", "Please confirm in the card.", "final_answer"),
+    ];
+    const foldedAskUser = deferWorkHistoryRows(askUserTimeline, undefined, undefined, "turn");
+    const askUserIds = new Set(foldedAskUser.map((row) => String(row.sourceItemId)));
+    expect(askUserIds.has("item-81")).toBe(false);
+    expect(askUserIds.has("item-162")).toBe(true);
+    expect(askUserIds.has("item-163")).toBe(true);
+    expect(askUserIds.has("item-165")).toBe(true);
+
+    // 1c. A completed long turn (> 150 work items) with ONLY a user-prompt dynamic_tool (direct
+    //     or via T3's deferred `tool_call` proxy) and no separate user_input_request keeps BOTH
+    //     the preceding commentary and the prompt tool inline so clients agree after pruning,
+    //     while an unrelated `t3-code.tool_call` (e.g. `t3_thread_read`) stays deferred.
+    for (const promptToolItem of [
+      {
+        type: "dynamic_tool" as const,
+        toolName: "t3-code.t3_ask_user",
+        input: { questions: [] },
+      },
+      {
+        type: "dynamic_tool" as const,
+        toolName: "t3-code.tool_call",
+        input: { name: "t3_ask_user", arguments: { questions: [] } },
+      },
+      {
+        type: "dynamic_tool" as const,
+        toolName: "t3-code.tool_call",
+        proxiedToolName: "request_secret",
+      },
+    ]) {
+      const toolOnlyTimeline = [
+        userRow(0, "turn_start", "msg-to-u0"),
+        ...Array.from({ length: 80 }, (_, i) => cmdRow(1 + i)),
+        assistantRow(81, "msg-to-progress", "Inspecting files first.", "commentary"),
+        ...Array.from({ length: 80 }, (_, i) => cmdRow(82 + i)),
+        assistantRow(
+          162,
+          "msg-to-plan",
+          "Detailed explanation before asking the user.",
+          "commentary",
+        ),
+        {
+          ...baseRow(163),
+          item: {
+            ...baseRow(163).item,
+            ...promptToolItem,
+          },
+        },
+        assistantRow(164, "msg-to-final", "Please confirm.", "final_answer"),
+      ];
+      const foldedToolOnly = deferWorkHistoryRows(toolOnlyTimeline, undefined, undefined, "turn");
+      const toolOnlyIds = new Set(foldedToolOnly.map((row) => String(row.sourceItemId)));
+      expect(toolOnlyIds.has("item-81")).toBe(false);
+      expect(toolOnlyIds.has("item-162")).toBe(true);
+      expect(toolOnlyIds.has("item-163")).toBe(true);
+      expect(toolOnlyIds.has("item-164")).toBe(true);
+
+      // Re-classify on the server-pruned remaining rows to confirm clients still retain item-162.
+      const clientEntries = foldedToolOnly.flatMap((row) => {
+        if (row.item.type === "user_message") return [];
+        if (row.item.type === "assistant_message") {
+          return [
+            {
+              kind: "assistant" as const,
+              id: String(row.sourceItemId),
+              text: row.item.text ?? "",
+              ...(row.item.phase === undefined ? {} : { phase: row.item.phase }),
+            },
+          ];
+        }
+        return [turnItemFoldReplyEntry(row.item)];
+      });
+      expect([...selectRetainedTurnFoldAssistantIds(clientEntries)]).toEqual(["item-162"]);
+    }
+
+    // Ordinary tools via T3's `tool_call` proxy stay deferred and do not retain commentary.
+    const ordinaryProxyTimeline = [
+      userRow(0, "turn_start", "msg-op-u0"),
+      ...Array.from({ length: 160 }, (_, i) => cmdRow(1 + i)),
+      assistantRow(161, "msg-op-progress", "Reading another thread.", "commentary"),
+      {
+        ...baseRow(162),
+        item: {
+          ...baseRow(162).item,
+          type: "dynamic_tool" as const,
+          toolName: "t3-code.tool_call",
+          input: { name: "t3_thread_read", arguments: { threadId: "t1" } },
+        },
+      },
+      assistantRow(163, "msg-op-final", "Done.", "final_answer"),
+    ];
+    const foldedOrdinaryProxy = deferWorkHistoryRows(
+      ordinaryProxyTimeline,
+      undefined,
+      undefined,
+      "turn",
+    );
+    const ordinaryProxyIds = new Set(foldedOrdinaryProxy.map((row) => String(row.sourceItemId)));
+    expect(ordinaryProxyIds.has("item-161")).toBe(false);
+    expect(ordinaryProxyIds.has("item-162")).toBe(false);
+    expect(ordinaryProxyIds.has("item-163")).toBe(true);
 
     // 2. A deferred range that only hides work + mid-turn checkpoints sets cursor.dt=true for
     //    view=work restoration, but omits deferredWork.deferredTurn so hideAll/find/citations do

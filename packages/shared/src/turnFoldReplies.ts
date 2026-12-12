@@ -22,6 +22,7 @@ export type TurnFoldReplyEntry =
     }
   | { readonly kind: "steer" }
   | { readonly kind: "question-answer" }
+  | { readonly kind: "user-prompt" }
   | { readonly kind: "interactive-pause" }
   | { readonly kind: "reasoning" }
   | { readonly kind: "work"; readonly toolName?: string | undefined };
@@ -31,8 +32,13 @@ type AssistantReply = Extract<TurnFoldReplyEntry, { readonly kind: "assistant" }
 const RICH_STRUCTURE_RE = /(?:^#{1,6}\s+\S|^```|^\|.+\|\s*$)/m;
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+\S/gm;
 
-const QUESTION_TOOL_RE = /(?:^|[._:/-])(?:askuserquestion|ask_question)$/i;
-const INTERACTIVE_PAUSE_TOOL_RE = /(?:^|[._:/-])(?:askuserquestion|ask_question|request_secret)$/i;
+// Agent-initiated user prompts across native adapters and T3 MCP tools.
+const USER_PROMPT_TOOL_RE =
+  /(?:^|[._:/-])(?:askuserquestion|ask_question|ask_user_question|t3_ask_user|request_user_input|request_secret|t3_environment_link|t3_feedback|t3_thread_handoff)$/i;
+// T3's deferred-proxy MCP tool (`tool_call`) across provider tool-name prefixes.
+const T3_TOOL_CALL_PROXY_RE =
+  /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:[-_]direct)?(?:__|[-_.:/ ]|\s*·\s*|-[^\s]+_)tool_call$/i;
+const PROXY_TARGET_TOOL_NAME_RE = /^[A-Za-z0-9_-]+$/;
 // Tools an agent calls to wait or tidy up after it has already answered.
 const HOUSEKEEPING_TOOL_RE =
   /(?:^|[._:/-])(?:watch_pull_request|unwatch_pull_request|link_pull_requests?|link_issue|t3_background_wait|taskstop|manage_task|t3_preview_close|preview_close|device_close|t3_thread_organize)$/i;
@@ -61,28 +67,72 @@ function isThinReply(text: string): boolean {
   );
 }
 
-const INTERACTIVE_REQUEST_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+const USER_PROMPT_REQUEST_TYPES: ReadonlySet<string> = new Set<OrchestrationV2TurnItem["type"]>([
   "user_input_request",
-  "approval_request",
   "secret_request",
   "link_request",
   "feedback_request",
   "handoff_request",
 ]);
 
+export type TurnFoldItemLike = {
+  readonly type: string;
+  readonly toolName?: string | null | undefined;
+  readonly proxiedToolName?: string | null | undefined;
+  readonly input?: unknown;
+};
+
+function readNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readProxiedToolNameFromInput(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  const record = input as Record<string, unknown>;
+  const direct = readNonEmptyString(record.name);
+  if (direct !== undefined) return direct;
+  const nested = record.arguments;
+  if (typeof nested !== "object" || nested === null || Array.isArray(nested)) return undefined;
+  return readNonEmptyString((nested as Record<string, unknown>).name);
+}
+
+/**
+ * Effective tool name for turn-fold classification. Unwraps T3's deferred `tool_call`
+ * proxy to its target tool without inspecting arguments or parsing strings.
+ */
+function resolveTurnFoldToolName(item: TurnFoldItemLike | undefined): string | undefined {
+  if (item?.type !== "dynamic_tool") return undefined;
+  const toolName = readNonEmptyString(item.toolName);
+  if (toolName === undefined) return undefined;
+  if (!T3_TOOL_CALL_PROXY_RE.test(toolName)) return toolName;
+  const proxied =
+    readNonEmptyString(item.proxiedToolName) ?? readProxiedToolNameFromInput(item.input);
+  if (proxied === undefined || !PROXY_TARGET_TOOL_NAME_RE.test(proxied)) return toolName;
+  const lower = proxied.toLowerCase();
+  if (lower === "tool_call" || lower === "tool_search") return toolName;
+  return `t3-code.${proxied}`;
+}
+
+/** True when a `dynamic_tool` item itself invokes an agent-initiated user prompt. */
+export function isUserPromptDynamicToolItem(item: TurnFoldItemLike | undefined): boolean {
+  const toolName = resolveTurnFoldToolName(item);
+  return toolName !== undefined && USER_PROMPT_TOOL_RE.test(toolName);
+}
+
 /** How a non-reply turn item counts between two replies. Anything unlisted is work. */
-export function turnItemFoldReplyEntry(
-  item:
-    | (Pick<OrchestrationV2TurnItem, "type"> & { readonly toolName?: string | null | undefined })
-    | undefined,
-): TurnFoldReplyEntry {
+export function turnItemFoldReplyEntry(item: TurnFoldItemLike | undefined): TurnFoldReplyEntry {
   if (item?.type === "reasoning") return { kind: "reasoning" };
-  if (item !== undefined && INTERACTIVE_REQUEST_TYPES.has(item.type)) {
+  if (item !== undefined && USER_PROMPT_REQUEST_TYPES.has(item.type)) {
+    return { kind: "user-prompt" };
+  }
+  if (item?.type === "approval_request") {
     return { kind: "interactive-pause" };
   }
   return {
     kind: "work",
-    toolName: item?.type === "dynamic_tool" ? (item.toolName ?? undefined) : undefined,
+    toolName: resolveTurnFoldToolName(item),
   };
 }
 
@@ -132,6 +182,14 @@ function toolMatches(entry: TurnFoldReplyEntry, pattern: RegExp): boolean {
   return entry.kind === "work" && entry.toolName !== undefined && pattern.test(entry.toolName);
 }
 
+function isUserPromptEntry(entry: TurnFoldReplyEntry): boolean {
+  return (
+    entry.kind === "question-answer" ||
+    entry.kind === "user-prompt" ||
+    toolMatches(entry, USER_PROMPT_TOOL_RE)
+  );
+}
+
 /** The reply reached by walking back from `index` past reasoning and whatever `skip` accepts. */
 function replyBefore(
   entries: ReadonlyArray<TurnFoldReplyEntry>,
@@ -148,8 +206,8 @@ function replyBefore(
 
 /**
  * Replies a collapsed turn keeps visible besides its last one: mid-turn async
- * notifications, the reply before an answered question, the reply a steer
- * responded to, and the answer a short sign-off followed.
+ * notifications, the reply before a user prompt or answered question, the reply
+ * a steer responded to, and the answer a short sign-off followed.
  */
 export function selectRetainedTurnFoldAssistantIds(
   entries: ReadonlyArray<TurnFoldReplyEntry>,
@@ -160,22 +218,20 @@ export function selectRetainedTurnFoldAssistantIds(
       retained.add(entry.id);
       continue;
     }
-    if (entry.kind === "question-answer") {
+    if (isUserPromptEntry(entry)) {
       const reply = replyBefore(
         entries,
         index,
-        (skipped) => isAsyncAssistantReply(skipped) || toolMatches(skipped, QUESTION_TOOL_RE),
+        (skipped) => isAsyncAssistantReply(skipped) || isUserPromptEntry(skipped),
       );
-      if (reply !== null && reply.phase !== "commentary") retained.add(reply.id);
+      // Providers like Codex tag every pre-tool message as `commentary`, including explanations/plans before asking the user.
+      if (reply !== null) retained.add(reply.id);
     }
     if (entry.kind === "steer") {
       let crossedPause = false;
       const reply = replyBefore(entries, index, (skipped) => {
         if (isAsyncAssistantReply(skipped)) return true;
-        const pause =
-          skipped.kind === "interactive-pause" ||
-          skipped.kind === "question-answer" ||
-          toolMatches(skipped, INTERACTIVE_PAUSE_TOOL_RE);
+        const pause = skipped.kind === "interactive-pause" || isUserPromptEntry(skipped);
         crossedPause ||= pause;
         return pause;
       });

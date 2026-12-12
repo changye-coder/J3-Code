@@ -4,11 +4,12 @@ import {
   findTerminalTurnFoldAssistantIndex,
   selectRetainedTurnFoldAssistantIds,
   selectTurnFoldSteerAnswerIds,
+  turnItemFoldReplyEntry,
   type TurnFoldReplyEntry,
 } from "./turnFoldReplies.ts";
 
 describe("turnFoldReplies", () => {
-  it("keeps the assistant context immediately before an answered question", () => {
+  it("keeps the assistant context immediately before a user prompt or answered question", () => {
     const entries: TurnFoldReplyEntry[] = [
       { kind: "assistant", id: "early", text: "Checking the codebase." },
       { kind: "work" },
@@ -24,6 +25,125 @@ describe("turnFoldReplies", () => {
       { kind: "assistant", id: "final", text: "Sol round 2 is running." },
     ];
     expect([...selectRetainedTurnFoldAssistantIds(entries)]).toEqual(["context"]);
+
+    // Codex tags pre-tool messages as commentary, and t3_ask_user leaves an unanswered prompt
+    // while waiting for confirmation.
+    const codexAskUserPending: TurnFoldReplyEntry[] = [
+      { kind: "assistant", id: "progress", text: "Inspecting settings.", phase: "commentary" },
+      { kind: "work" },
+      {
+        kind: "assistant",
+        id: "plan",
+        text: "Detailed explanation and split.",
+        phase: "commentary",
+      },
+      { kind: "work", toolName: "t3-code.t3_ask_user" },
+      turnItemFoldReplyEntry({ type: "user_input_request" }),
+      { kind: "assistant", id: "final", text: "Please choose in the card.", phase: "final_answer" },
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(codexAskUserPending)]).toEqual(["plan"]);
+
+    // Once the user answers that t3_ask_user prompt, the commentary explanation stays retained.
+    const codexAskUserAnswered: TurnFoldReplyEntry[] = [
+      ...codexAskUserPending.slice(0, 4),
+      { kind: "question-answer" },
+      codexAskUserPending[5]!,
+    ];
+    expect([...selectRetainedTurnFoldAssistantIds(codexAskUserAnswered)]).toEqual(["plan"]);
+
+    // Other providers' question tools, bare user-prompt items, reversed ordering, and secret prompts.
+    for (const promptEntries of [
+      [{ kind: "work", toolName: "mcp__t3-code__t3_ask_user" }, { kind: "user-prompt" }],
+      [{ kind: "work", toolName: "t3-code-thread_t3_ask_user" }],
+      [{ kind: "work", toolName: "ask_user_question" }, { kind: "user-prompt" }],
+      [{ kind: "user-prompt" }, { kind: "work", toolName: "t3_ask_user" }],
+      [{ kind: "user-prompt" }],
+      [
+        { kind: "work", toolName: "t3-code.request_secret" },
+        turnItemFoldReplyEntry({ type: "secret_request" }),
+      ],
+      [
+        turnItemFoldReplyEntry({
+          type: "dynamic_tool",
+          toolName: "t3-code.tool_call",
+          input: { name: "t3_ask_user", arguments: { questions: [] } },
+        }),
+        turnItemFoldReplyEntry({ type: "user_input_request" }),
+      ],
+      [
+        turnItemFoldReplyEntry({
+          type: "dynamic_tool",
+          toolName: "mcp__t3-code__tool_call",
+          input: { arguments: { name: "request_secret", arguments: { prompt: "API key" } } },
+        }),
+        turnItemFoldReplyEntry({ type: "secret_request" }),
+      ],
+      [
+        turnItemFoldReplyEntry({
+          type: "dynamic_tool",
+          toolName: "t3-code.tool_call",
+          proxiedToolName: "t3_ask_user",
+        }),
+      ],
+    ] satisfies ReadonlyArray<ReadonlyArray<TurnFoldReplyEntry>>) {
+      expect([
+        ...selectRetainedTurnFoldAssistantIds([
+          { kind: "work" },
+          { kind: "assistant", id: "context", text: "Context", phase: "commentary" },
+          ...promptEntries,
+          { kind: "assistant", id: "final", text: "Waiting.", phase: "final_answer" },
+        ]),
+      ]).toEqual(["context"]);
+    }
+
+    // Ordinary tools via T3's deferred proxy, malformed/unrecognized proxy calls, and non-T3
+    // tool_call proxies stay ordinary work and still block commentary before later prompts.
+    for (const workItem of [
+      {
+        type: "dynamic_tool",
+        toolName: "t3-code.tool_call",
+        input: { name: "t3_thread_read", arguments: { threadId: "t1" } },
+      },
+      {
+        type: "dynamic_tool",
+        toolName: "t3-code.tool_call",
+        input: {},
+      },
+      {
+        type: "dynamic_tool",
+        toolName: "t3-code.tool_call",
+        input: '{"name":"t3_ask_user"}',
+      },
+      {
+        type: "dynamic_tool",
+        toolName: "other-server.tool_call",
+        input: { name: "t3_ask_user" },
+      },
+      {
+        type: "dynamic_tool",
+        toolName: "tool_call",
+        input: { name: "request_secret" },
+      },
+    ]) {
+      expect([
+        ...selectRetainedTurnFoldAssistantIds([
+          { kind: "assistant", id: "progress", text: "Reading first.", phase: "commentary" },
+          turnItemFoldReplyEntry(workItem),
+          turnItemFoldReplyEntry({ type: "user_input_request" }),
+          { kind: "assistant", id: "final", text: "Done.", phase: "final_answer" },
+        ]),
+      ]).toEqual([]);
+    }
+
+    // Tool approval pauses stay folded and do not retain preceding progress commentary.
+    expect([
+      ...selectRetainedTurnFoldAssistantIds([
+        { kind: "assistant", id: "narration", text: "Running tests.", phase: "commentary" },
+        turnItemFoldReplyEntry({ type: "approval_request" }),
+        { kind: "work" },
+        { kind: "assistant", id: "final", text: "Tests passed.", phase: "final_answer" },
+      ]),
+    ]).toEqual([]);
   });
 
   describe("a short sign-off after an answer", () => {

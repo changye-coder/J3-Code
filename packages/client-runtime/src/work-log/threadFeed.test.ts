@@ -3498,3 +3498,232 @@ it.each(["hideAll", "hideSuccessful"] as const)(
     expect(legacyCollapsed.some((row) => row.type === "run-fold")).toBe(false);
   },
 );
+
+describe("user-prompt reply retention in threadFeed", () => {
+  it("keeps a Codex commentary explanation before t3_ask_user visible across pending, answered, and next-turn states", () => {
+    const run1 = RunId.make("run-ask-1");
+    const run2 = RunId.make("run-ask-2");
+    const requestId = RuntimeRequestId.make("ask-req-1");
+    const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const turnItem = (id: string, second: number, ordinal: number, runId: RunId) => ({
+      ...base(id, at(second), ordinal),
+      runId,
+    });
+    const makeRows = (answered: boolean) =>
+      [
+        {
+          ...userMessage(),
+          ...turnItem("u1", 0, 0, run1),
+          messageId: MessageId.make("u1"),
+          text: "Explain preview tunnel and split the work",
+        },
+        {
+          ...assistantMessage(),
+          ...turnItem("progress-1", 1, 1, run1),
+          messageId: MessageId.make("progress-1"),
+          phase: "commentary" as const,
+          text: "Inspecting the repo first.",
+        },
+        {
+          ...turnItem("cmd-1", 2, 2, run1),
+          type: "command_execution" as const,
+          input: "git status",
+          output: "",
+          exitCode: 0,
+        },
+        {
+          ...assistantMessage(),
+          ...turnItem("plan-1", 3, 3, run1),
+          messageId: MessageId.make("plan-1"),
+          phase: "commentary" as const,
+          text: "Preview tunnel explanation and two-part plan.",
+        },
+        {
+          ...turnItem("ask-tool-1", 4, 4, run1),
+          type: "dynamic_tool" as const,
+          toolName: "t3-code.t3_ask_user",
+          input: { questions: [] },
+          output: { status: "asked" },
+        },
+        {
+          ...turnItem("ask-req-item-1", 5, 5, run1),
+          type: "user_input_request" as const,
+          requestId,
+          status: answered ? ("completed" as const) : ("waiting" as const),
+          completedAt: answered ? DateTime.makeUnsafe(at(5)) : null,
+          questions: [],
+          responseMode: "message" as const,
+          ...(answered
+            ? {
+                questionAnswer: {
+                  requestId,
+                  questionTextById: { split: "Proceed?" },
+                  answers: { split: "Yes" },
+                  attachmentsByQuestionId: {},
+                },
+              }
+            : {}),
+        },
+        {
+          ...assistantMessage(),
+          ...turnItem("final-1", 6, 6, run1),
+          messageId: MessageId.make("final-1"),
+          phase: "final_answer" as const,
+          text: "Please confirm in the card.",
+        },
+        ...(answered
+          ? [
+              {
+                ...userMessage(),
+                ...turnItem("u2", 7, 7, run2),
+                messageId: MessageId.make(`async-answer:${requestId}`),
+                text: "Proceed",
+              },
+              {
+                ...assistantMessage(),
+                ...turnItem("progress-2", 8, 8, run2),
+                messageId: MessageId.make("progress-2"),
+                phase: "commentary" as const,
+                text: "Running edits now.",
+              },
+              {
+                ...turnItem("cmd-2", 9, 9, run2),
+                type: "command_execution" as const,
+                input: "vp test run",
+                output: "ok",
+                exitCode: 0,
+              },
+              {
+                ...assistantMessage(),
+                ...turnItem("final-2", 10, 10, run2),
+                messageId: MessageId.make("final-2"),
+                phase: "final_answer" as const,
+                text: "Both fixes are complete.",
+              },
+            ]
+          : []),
+      ].map((item, position) => projected(item, position));
+
+    const shape = (rows: ReadonlyArray<ThreadFeedEntry>) =>
+      rows.map((row) =>
+        row.type === "run-fold"
+          ? `fold:${row.runId}`
+          : row.type === "message"
+            ? `msg:${row.message.id}`
+            : row.type === "activity-group"
+              ? `act:${row.activities.map((activity) => activity.projectedItem.item.id).join("+")}`
+              : row.type,
+      );
+
+    const pendingFeed = buildThreadFeed(makeRows(false));
+    expect(shape(deriveThreadFeedPresentation(pendingFeed, null, new Set()))).toEqual([
+      "msg:u1",
+      "fold:run-ask-1",
+      "msg:plan-1",
+      "msg:final-1",
+    ]);
+    expect(shape(deriveThreadFeedPresentation(pendingFeed, null, new Set([run1])))).toEqual([
+      "msg:u1",
+      "fold:run-ask-1",
+      "msg:progress-1",
+      "act:cmd-1",
+      "msg:plan-1",
+      "act:ask-tool-1",
+      "msg:final-1",
+    ]);
+
+    const answeredFeed = buildThreadFeed(makeRows(true));
+    expect(shape(deriveThreadFeedPresentation(answeredFeed, null, new Set()))).toEqual([
+      "msg:u1",
+      "fold:run-ask-1",
+      "msg:plan-1",
+      "act:ask-req-item-1",
+      "msg:final-1",
+      `msg:async-answer:${requestId}`,
+      "fold:run-ask-2",
+      "msg:final-2",
+    ]);
+
+    // After server long-turn pruning omits earlier work/progress, keeping a proxied prompt tool
+    // inline lets the client still retain the commentary before it (with or without a request card),
+    // while an ordinary proxied tool (`t3_thread_read`) keeps its preceding commentary folded.
+    const prunedProxiedAskRows = [
+      {
+        ...userMessage(),
+        ...turnItem("u-pruned", 0, 0, run1),
+        messageId: MessageId.make("u-pruned"),
+        text: "Investigate and confirm",
+      },
+      {
+        ...turnItem("cmd-anchor", 1, 1, run1),
+        type: "command_execution" as const,
+        input: "git status",
+        output: "",
+        exitCode: 0,
+        deferredWork: {
+          cursor: "c1",
+          itemCount: 160,
+          lastOrdinal: 160,
+          deferredTurn: true as const,
+        },
+      },
+      {
+        ...assistantMessage(),
+        ...turnItem("plan-pruned", 2, 162, run1),
+        messageId: MessageId.make("plan-pruned"),
+        phase: "commentary" as const,
+        text: "Detailed explanation before asking.",
+      },
+      {
+        ...turnItem("ask-proxy-1", 3, 163, run1),
+        type: "dynamic_tool" as const,
+        toolName: "t3-code.tool_call",
+        input: { name: "t3_ask_user", arguments: { questions: [] } },
+        output: { status: "asked" },
+      },
+      {
+        ...assistantMessage(),
+        ...turnItem("final-pruned", 4, 164, run1),
+        messageId: MessageId.make("final-pruned"),
+        phase: "final_answer" as const,
+        text: "Please confirm.",
+      },
+    ].map((item, position) => projected(item, position));
+    expect(
+      shape(deriveThreadFeedPresentation(buildThreadFeed(prunedProxiedAskRows), null, new Set())),
+    ).toEqual(["msg:u-pruned", "fold:run-ask-1", "msg:plan-pruned", "msg:final-pruned"]);
+
+    const ordinaryProxyRows = [
+      {
+        ...userMessage(),
+        ...turnItem("u-ordinary", 0, 0, run1),
+        messageId: MessageId.make("u-ordinary"),
+        text: "Check thread",
+      },
+      {
+        ...assistantMessage(),
+        ...turnItem("progress-ordinary", 1, 1, run1),
+        messageId: MessageId.make("progress-ordinary"),
+        phase: "commentary" as const,
+        text: "Reading the other thread now.",
+      },
+      {
+        ...turnItem("read-proxy-1", 2, 2, run1),
+        type: "dynamic_tool" as const,
+        toolName: "t3-code.tool_call",
+        input: { name: "t3_thread_read", arguments: { threadId: "t-other" } },
+        output: { ok: true },
+      },
+      {
+        ...assistantMessage(),
+        ...turnItem("final-ordinary", 3, 3, run1),
+        messageId: MessageId.make("final-ordinary"),
+        phase: "final_answer" as const,
+        text: "All checked.",
+      },
+    ].map((item, position) => projected(item, position));
+    expect(
+      shape(deriveThreadFeedPresentation(buildThreadFeed(ordinaryProxyRows), null, new Set())),
+    ).toEqual(["msg:u-ordinary", "fold:run-ask-1", "msg:final-ordinary"]);
+  });
+});

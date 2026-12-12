@@ -1153,7 +1153,14 @@ function timelineEntryToTurnFoldReplyEntry(entry: TimelineEntry): TurnFoldReplyE
   if (entry.kind === "work") {
     if (entry.entry.questionAnswer !== undefined) return { kind: "question-answer" };
     if (entry.entry.itemType === "reasoning") return { kind: "reasoning" };
-    return turnItemFoldReplyEntry(entry.entry.projectedItem?.item);
+    if (entry.entry.itemType === "todo_list" || entry.entry.itemType === "system_notice") {
+      return null;
+    }
+    const item = entry.entry.projectedItem?.item;
+    if (item !== undefined) return turnItemFoldReplyEntry(item);
+    return turnItemFoldReplyEntry(
+      entry.entry.itemType === undefined ? undefined : { type: entry.entry.itemType },
+    );
   }
   return turnItemFoldReplyEntry(entry.kind === "event" ? entry.projectedItem.item : undefined);
 }
