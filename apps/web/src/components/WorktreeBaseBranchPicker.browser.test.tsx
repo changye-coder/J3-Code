@@ -118,8 +118,28 @@ describe("WorktreeBaseBranchPicker", () => {
     await userEvent.click(trigger);
     await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
     await expect.element(option).not.toBeInTheDocument();
+    expect(disclosure.all()).toHaveLength(1);
+    const listbox = page.getByRole("listbox");
+    expect(listbox.element().contains(disclosure.element())).toBe(true);
     await userEvent.tab();
     await expect.element(disclosure).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect.element(option).toBeVisible();
+    const remoteHeading = page.getByText("Remote branches", { exact: true });
+    const mainOption = page.getByRole("option", { name: "main", exact: true });
+    expect(remoteHeading.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      disclosure.element().getBoundingClientRect().top,
+    );
+    expect(disclosure.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      option.element().getBoundingClientRect().top,
+    );
+    expect(option.element().getBoundingClientRect().left).toBeGreaterThan(
+      mainOption.element().getBoundingClientRect().left,
+    );
+    await userEvent.keyboard("{Enter}");
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect.element(option).not.toBeInTheDocument();
     await userEvent.keyboard("{Enter}");
     await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
     await expect.element(option).toBeVisible();
@@ -127,8 +147,21 @@ describe("WorktreeBaseBranchPicker", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(trigger);
     await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+    await userEvent.type(search, "develop");
+    await expect.element(disclosure).not.toBeInTheDocument();
+    await userEvent.clear(search);
     await userEvent.type(search, "worker");
     await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    await userEvent.click(disclosure);
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect.element(option).not.toBeInTheDocument();
+    await expect.element(page.getByText("No refs found.")).not.toBeInTheDocument();
+    await userEvent.click(disclosure);
+    await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect.element(option).toBeVisible();
+    await userEvent.click(search);
+    await userEvent.keyboard("{ArrowDown}");
     await expect.element(option).toHaveAttribute("data-highlighted");
     await userEvent.keyboard("{Enter}");
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith(subagent.name);
@@ -136,6 +169,7 @@ describe("WorktreeBaseBranchPicker", () => {
     await screen.rerender(picker(subagent.name));
     await userEvent.click(trigger);
     await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(disclosure.all()).toHaveLength(1);
     expect(option.all()).toHaveLength(1);
   });
 

@@ -80,13 +80,16 @@ export function BranchPicker({
     setExpansion(null);
   }
   const expanded = expansion?.autoExpanded === autoExpanded ? expansion.expanded : autoExpanded;
-  const { items, filteredItems, rows, rowIndexByOption } = getBranchPickerItems({
-    branches: branches.values(),
-    normalizedQuery,
-    createBranchItemValue,
-    checkoutPullRequestItemValue,
-    showSubagentWorktrees: expanded,
-  });
+  const { items, filteredItems, rows, rowIndexByOption, matchingSubagentCount } =
+    getBranchPickerItems({
+      branches: branches.values(),
+      normalizedQuery,
+      createBranchItemValue,
+      checkoutPullRequestItemValue,
+      showSubagentWorktrees: expanded,
+      subagentWorktreeCount,
+    });
+  const subagentHeadingCount = Math.max(subagentWorktreeCount, matchingSubagentCount);
   const highlightedValueRef = useRef<string | null>(null);
   const startFromOriginSwitchId = useId();
   const handleOpenChange = (nextOpen: boolean) => {
@@ -103,6 +106,16 @@ export function BranchPicker({
     onLoadNext();
   };
   const branchListRef = useRef<LegendListRef | null>(null);
+  const toggleSubagentWorktrees = (heading: HTMLElement) => {
+    const nextExpanded = !expanded;
+    setExpansion({ autoExpanded, expanded: nextExpanded });
+    if (!nextExpanded) return;
+    if (matchingSubagentCount === 0) fetchNextBranchPage();
+    // Wait for the expanded rows to contribute to the scrollable height.
+    requestAnimationFrame(() => {
+      heading.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+  };
   const updateBranchListScrollFades = () => {
     const metrics = branchListRef.current?.getState();
     if (!metrics) return;
@@ -156,7 +169,7 @@ export function BranchPicker({
           }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {!isLoadingRefs && (normalizedQuery.length > 0 || subagentWorktreeCount === 0) ? (
+          {!isLoadingRefs && rows.length === 0 ? (
             <ComboboxEmpty>
               <T>No refs found.</T>
             </ComboboxEmpty>
@@ -171,21 +184,60 @@ export function BranchPicker({
                   row.type === "heading" ? `heading:${row.group}` : row.value
                 }
                 getItemType={(row) =>
-                  row.type === "heading" ? "heading" : (getItemType?.(row.value) ?? "branch")
+                  row.type === "heading"
+                    ? row.group === "subagent"
+                      ? "subagent-heading"
+                      : "heading"
+                    : `${row.indented ? "subagent:" : ""}${getItemType?.(row.value) ?? "branch"}`
                 }
                 renderItem={({ item }) =>
                   item.type === "heading" ? (
-                    <div
-                      role="presentation"
-                      className="px-2.5 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {item.group === "local" ? <T>Local branches</T> : <T>Remote branches</T>}
-                    </div>
+                    item.group === "subagent" ? (
+                      <div role="presentation" className="pt-1 pb-0.5">
+                        <Button
+                          variant="ghost-muted"
+                          size="xs"
+                          className="w-full scroll-mt-6 justify-start"
+                          aria-expanded={expanded}
+                          // The combobox normally redirects list focus to its search input.
+                          onFocus={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.stopPropagation();
+                            }
+                          }}
+                          onClick={(event) => toggleSubagentWorktrees(event.currentTarget)}
+                        >
+                          {expanded ? (
+                            <ChevronDownIcon aria-hidden />
+                          ) : (
+                            <ChevronRightIcon aria-hidden />
+                          )}
+                          <span className="truncate">
+                            {gt`Subagent worktrees (${{ count: subagentHeadingCount }})`}
+                          </span>
+                        </Button>
+                      </div>
+                    ) : (
+                      <div
+                        role="presentation"
+                        className="px-2.5 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground"
+                      >
+                        {item.group === "local" ? <T>Local branches</T> : <T>Remote branches</T>}
+                      </div>
+                    )
+                  ) : item.indented ? (
+                    <div className="ps-4">{renderItem(item.value, item.index)}</div>
                   ) : (
                     renderItem(item.value, item.index)
                   )
                 }
-                extraData={renderItem}
+                extraData={{
+                  renderItem,
+                  expanded,
+                  subagentHeadingCount,
+                  toggleSubagentWorktrees,
+                }}
                 estimatedItemSize={28}
                 drawDistance={336}
                 onScroll={updateBranchListScrollFades}
@@ -203,29 +255,16 @@ export function BranchPicker({
               />
             </ComboboxListVirtualized>
           </div>
-          {subagentWorktreeCount > 0 || hasNextPage ? (
+          {hasNextPage ? (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 pb-1">
-              {subagentWorktreeCount > 0 ? (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  aria-expanded={expanded}
-                  onClick={() => setExpansion({ autoExpanded, expanded: !expanded })}
-                >
-                  {expanded ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
-                  {gt`Subagent worktrees (${{ count: subagentWorktreeCount }})`}
-                </Button>
-              ) : null}
-              {hasNextPage ? (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  disabled={isFetchingNextPage}
-                  onClick={fetchNextBranchPage}
-                >
-                  {gt`Load more`}
-                </Button>
-              ) : null}
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={isFetchingNextPage}
+                onClick={fetchNextBranchPage}
+              >
+                {gt`Load more`}
+              </Button>
             </div>
           ) : null}
           {originControl ? (
