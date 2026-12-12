@@ -2,10 +2,9 @@
 
 Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
 
-## Prerequisites and sharing
+## Hosts with guest links enabled
 
-- Enable **Settings → Labs → Guest links** on the host machine (turning it off pauses all active guest links on that machine).
-- Link the host to [T3 Connect](./remote-access.md) and keep it online while the guest uses the link.
+J3 Code no longer offers a guest links switch in Settings. If the host already has guest links enabled, it must stay online and linked to [T3 Connect](./remote-access.md) while the guest uses the link.
 
 1. Open the thread's menu (or command palette / mobile long-press) and choose **Share with guest**.
 2. Send the copied link to one person (works in one browser and expires after 24 hours).

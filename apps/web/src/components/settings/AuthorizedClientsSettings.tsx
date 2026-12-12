@@ -1,3 +1,4 @@
+import { formatClientDisplayLabel } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -271,7 +272,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
 
   const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt, timestampFormat);
 
-  const primaryLabel = pairingLink.label ?? gt`Pairing link`;
+  const primaryLabel = formatClientDisplayLabel(pairingLink.label) ?? gt`Pairing link`;
   const selectedQrOption = selectQrEndpointOption(
     endpointCopyOptions,
     qrEndpointId,
@@ -548,7 +549,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     clientSession.client.ipAddress ?? null,
   ].filter((value): value is string => value !== null);
   const primaryLabel =
-    clientSession.client.label ??
+    formatClientDisplayLabel(clientSession.client.label) ??
     ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
       clientSession.subject);
 

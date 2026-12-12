@@ -194,6 +194,9 @@ describe("searchSettings", () => {
       .map((item) => item.id);
 
     expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
+    expect(labsItems.map((item) => item.id)).not.toContain("guest-links");
+    expect(searchSettings("guest links").map((item) => item.id)).not.toContain("guest-links");
+    expect(searchSettings("preview tunnel").map((item) => item.id)).toContain("preview-tunnel");
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {

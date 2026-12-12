@@ -218,3 +218,26 @@ export function connectionCatalogDisplayUrl(entry: ConnectionCatalogEntry): stri
         : null;
   }
 }
+
+const LEGACY_CLIENT_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  "T3 Code Desktop": "J3 Code Desktop",
+  "T3 Code Web": "J3 Code Web",
+  "T3 Code Mobile": "J3 Code Mobile",
+  "T3 Code Nitro": "J3 Code Nitro",
+  "T3 Code client": "J3 Code client",
+  "T3 Code link": "J3 Code link",
+};
+
+const LEGACY_PEER_LINK_LABEL_PREFIX = "T3 Code · ";
+const J3_PEER_LINK_LABEL_PREFIX = "J3 Code · ";
+
+/** Rewrites legacy default client labels for display while keeping custom labels untouched. */
+export function formatClientDisplayLabel(label: string | null | undefined): string | undefined {
+  if (typeof label !== "string" || label.length === 0) return undefined;
+  if (Object.hasOwn(LEGACY_CLIENT_DISPLAY_LABELS, label))
+    return LEGACY_CLIENT_DISPLAY_LABELS[label];
+  if (label.startsWith(LEGACY_PEER_LINK_LABEL_PREFIX)) {
+    return `${J3_PEER_LINK_LABEL_PREFIX}${label.slice(LEGACY_PEER_LINK_LABEL_PREFIX.length)}`;
+  }
+  return label;
+}

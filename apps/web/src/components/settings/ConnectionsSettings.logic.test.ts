@@ -1,5 +1,8 @@
+import { formatClientDisplayLabel } from "@t3tools/client-runtime/connection";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  connectDeviceName,
+  describeConnectDeviceClient,
   isServerNetworkAccessible,
   resolveCurrentOriginPairingUrl,
   selectQrEndpointOption,
@@ -83,5 +86,42 @@ describe("isServerNetworkAccessible", () => {
     { authPolicy: "loopback-browser", directEndpoints: served, expected: true },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("formatClientDisplayLabel", () => {
+  it.each([
+    ["T3 Code Desktop", "J3 Code Desktop"],
+    ["T3 Code Web", "J3 Code Web"],
+    ["T3 Code Mobile", "J3 Code Mobile"],
+    ["T3 Code Nitro", "J3 Code Nitro"],
+    ["T3 Code client", "J3 Code client"],
+    ["T3 Code link", "J3 Code link"],
+    ["T3 Code · Laptop", "J3 Code · Laptop"],
+    ["Living room iPad", "Living room iPad"],
+    ["constructor", "constructor"],
+    ["My T3 Code Laptop", "My T3 Code Laptop"],
+    ["T3 Code Desktop (Work)", "T3 Code Desktop (Work)"],
+    ["T3 Connect", "T3 Connect"],
+    ["", undefined],
+    [undefined, undefined],
+  ] as const)("maps %j to %j", (input, expected) => {
+    expect(formatClientDisplayLabel(input)).toBe(expected);
+  });
+
+  it("applies legacy default label normalization to connect device helpers", () => {
+    expect(connectDeviceName({ client: { deviceType: "desktop", label: "T3 Code Desktop" } })).toBe(
+      "J3 Code Desktop",
+    );
+    expect(
+      describeConnectDeviceClient({
+        client: { deviceType: "desktop", label: "T3 Code Desktop", os: "Windows" },
+      }),
+    ).toBe("J3 Code Desktop · Windows");
+    expect(
+      describeConnectDeviceClient({
+        client: { deviceType: "tablet", label: "Living room iPad", os: "iOS" },
+      }),
+    ).toBe("Living room iPad · iOS");
   });
 });
