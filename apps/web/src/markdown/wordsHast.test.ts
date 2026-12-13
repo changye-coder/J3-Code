@@ -72,6 +72,10 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
     '<p dir="ltr">Cost ~5 and <del>gone</del> in an answer.</p>',
   ],
   [
+    "累积到几百 MB~GB 且持续吐日志，每秒几百 MB~GB 以及 ~~gone~~。",
+    '<p dir="ltr">累积到几百 MB~GB 且持续吐日志，每秒几百 MB~GB 以及 <del>gone</del>。</p>',
+  ],
+  [
     "<details>\n<summary>More</summary>\n\nHidden **bold**\n\n</details>",
     '<details dir="ltr">\n<summary>More</summary>\n<p>Hidden <strong>bold</strong></p>\n</details>',
   ],

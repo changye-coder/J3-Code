@@ -1432,7 +1432,8 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
     autolinkBoundaries: true,
     // CommonMark's flanking rules leave `**文本。**后续` unclosed; this lets CJK emphasis close.
     cjk: true,
-    singleTilde: !extensions.userMessage,
+    // Single `~` is frequently used for numeric/unit ranges (e.g. `MB~GB`, `10~20`); only `~~` strikes.
+    singleTilde: false,
     leadingWhitespace: extensions.leadingWhitespace === true,
     windowsPaths: true,
     codeMeta: true,
@@ -1577,7 +1578,7 @@ export function markdownTree(
     cjk: true,
     skipHtml: options.skipHtml === true,
     escapeHtml: options.escapeHtml === true,
-    singleTilde: options.singleTilde !== false,
+    singleTilde: options.singleTilde === true,
     math: options.math === true,
     texDelimiters: options.math === true,
   });

@@ -15,7 +15,10 @@ import {
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import { hasRightToLeftLetter, textDirection } from "@t3tools/shared/textDirection";
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsProsePaths);
+const parser = unified()
+  .use(remarkParse)
+  .use(remarkGfm, { singleTilde: false })
+  .use(remarkKeepWindowsProsePaths);
 export type MarkdownNode = Root | RootContent;
 
 // A message usually reaches native unchanged by the HTML pass, so the file link pass after it
@@ -542,7 +545,7 @@ function markdownWithWindowsPathDestinations(markdown: string): string {
   }
   unified()
     .use(remarkParse)
-    .use(remarkGfm)
+    .use(remarkGfm, { singleTilde: false })
     .use(function (this: Processor) {
       (this.data().fromMarkdownExtensions ??= []).push({
         exit: { resourceDestinationString: record, definitionDestinationString: record },
@@ -614,7 +617,7 @@ function normalizedMarkdown(markdown: string): string {
 
 const autolinkParser = unified()
   .use(remarkParse)
-  .use(remarkGfm)
+  .use(remarkGfm, { singleTilde: false })
   .use(remarkKeepWindowsProsePaths)
   .use(remarkEndAutolinksAtScriptPunctuation);
 
@@ -774,8 +777,60 @@ export function splitStandaloneMarkdownImages(
   return parts.length > 0 ? parts : null;
 }
 
+function isAutolinkNode(node: MarkdownNode, source: string): boolean {
+  if (node.type !== "link") return false;
+  if (isBareLink(node, source)) return true;
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  return (
+    start !== undefined && end !== undefined && source[start] === "<" && source[end - 1] === ">"
+  );
+}
+
+/**
+ * md4c treats single `~...~` as strikethrough, which strikes prose ranges like `MB~GB ... MB~GB`.
+ * Escapes standalone single `~` in text nodes so only `~~...~~` renders as strikethrough.
+ */
+function markdownWithEscapedSingleTildes(markdown: string): string {
+  if (!markdown.includes("~")) return markdown;
+  const [, source] = splitLeadingBom(markdown);
+  const edits: MarkdownEdit[] = [];
+  const visit = (node: MarkdownNode) => {
+    if (
+      node.type === "code" ||
+      node.type === "inlineCode" ||
+      node.type === "html" ||
+      node.type === "definition" ||
+      isAutolinkNode(node, source)
+    ) {
+      return;
+    }
+    if (node.type === "text") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      for (let pos = start; pos < end; pos += 1) {
+        if (
+          source[pos] === "~" &&
+          source[pos - 1] !== "\\" &&
+          source[pos - 1] !== "~" &&
+          source[pos + 1] !== "~"
+        ) {
+          edits.push({ start: pos, end: pos + 1, content: "\\~" });
+        }
+      }
+      return;
+    }
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(parse(markdown));
+  return applyMarkdownEdits(markdown, edits);
+}
+
 export function markdownForNativeParsing(markdown: string): string {
-  return markdownWithImageParagraphs(markdownWithNativeAutolinks(normalizedMarkdown(markdown)));
+  return markdownWithEscapedSingleTildes(
+    markdownWithImageParagraphs(markdownWithNativeAutolinks(normalizedMarkdown(markdown))),
+  );
 }
 
 export function parseMarkdownDocument(markdown: string): Root {

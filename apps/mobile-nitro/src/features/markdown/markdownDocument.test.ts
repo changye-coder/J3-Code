@@ -4,6 +4,7 @@ import {
   extractInlineMarkdownImageUrls,
   markdownLinksJson,
   markdownParts,
+  markdownWithEscapedSingleTildes,
   markdownWithMultilineFileLinks,
   markdownWithHtmlImages,
   rewriteInlineMarkdownImageUrls,
@@ -233,5 +234,24 @@ describe("markdownLinksJson", () => {
       "spec.md",
       "notes.md · L10",
     ]);
+  });
+});
+
+describe("markdownWithEscapedSingleTildes", () => {
+  it("escapes single tildes in prose while preserving double-tilde strikethrough, code, and links", () => {
+    const markdown = [
+      "累积到几百 MB~GB，每秒几百 MB~GB，~~删除~~，`a~b`，[doc](https://example.com/~user) 和 https://example.com/~raw",
+      "```",
+      "raw ~code~ inside fence",
+      "```",
+    ].join("\n");
+    expect(markdownWithEscapedSingleTildes(markdown)).toBe(
+      [
+        "累积到几百 MB\\~GB，每秒几百 MB\\~GB，~~删除~~，`a~b`，[doc](https://example.com/~user) 和 https://example.com/~raw",
+        "```",
+        "raw ~code~ inside fence",
+        "```",
+      ].join("\n"),
+    );
   });
 });

@@ -834,3 +834,87 @@ const NO_REPLACEMENTS: ReadonlyMap<string, string> = new Map();
 export const markdownWithHtmlImages = cached((markdown: string): string =>
   rewriteInlineMarkdownImageUrls(markdown, NO_REPLACEMENTS),
 );
+
+const BARE_URL_AT = /^(?:https?:\/\/|www\.)[^\s<>()]+/i;
+
+/**
+ * Native md4c treats single `~...~` as strikethrough, which strikes prose ranges like `MB~GB ... MB~GB`.
+ * Escapes standalone single `~` outside code fences, inline code, angle-bracket tags/URLs, link
+ * destinations, and bare URLs so only `~~...~~` renders as strikethrough.
+ */
+export const markdownWithEscapedSingleTildes = cached((markdown: string): string => {
+  if (!markdown.includes("~")) return markdown;
+  const lines = markdown.split("\n");
+  let fence: OpenFence | null = null;
+  let changed = false;
+  const rewritten = lines.map((line) => {
+    if (fence !== null && fenceSurvives(line, fence) === null) fence = null;
+    const marker = fenceMarker(line, fence);
+    if (fence !== null) {
+      if (marker !== undefined) fence = null;
+      return line;
+    }
+    if (marker !== undefined) {
+      fence = marker;
+      return line;
+    }
+    if (!line.includes("~")) return line;
+
+    let out = "";
+    let cursor = 0;
+    let pos = 0;
+    while (pos < line.length) {
+      const ch = line[pos]!;
+      if (ch === "`") {
+        let ticks = 1;
+        while (pos + ticks < line.length && line[pos + ticks] === "`") ticks += 1;
+        const close = line.indexOf("`".repeat(ticks), pos + ticks);
+        pos = close >= 0 ? close + ticks : pos + ticks;
+        continue;
+      }
+      if (ch === "<") {
+        const close = line.indexOf(">", pos + 1);
+        if (close > pos + 1 && !/\s/.test(line[pos + 1]!)) {
+          pos = close + 1;
+          continue;
+        }
+      }
+      if (ch === "]" && line[pos + 1] === "(") {
+        let end = pos + 2;
+        let depth = 1;
+        while (end < line.length && depth > 0) {
+          if (line[end] === "\\") {
+            end += 2;
+            continue;
+          }
+          if (line[end] === "(") depth += 1;
+          else if (line[end] === ")") depth -= 1;
+          end += 1;
+        }
+        if (depth === 0) {
+          pos = end;
+          continue;
+        }
+      }
+      if (
+        (ch === "h" || ch === "H" || ch === "w" || ch === "W") &&
+        !/\w/.test(line[pos - 1] ?? "")
+      ) {
+        const urlMatch = BARE_URL_AT.exec(line.slice(pos));
+        if (urlMatch !== null) {
+          pos += urlMatch[0].length;
+          continue;
+        }
+      }
+      if (ch === "~" && line[pos - 1] !== "\\" && line[pos - 1] !== "~" && line[pos + 1] !== "~") {
+        changed = true;
+        out += line.slice(cursor, pos);
+        out += "\\~";
+        cursor = pos + 1;
+      }
+      pos += 1;
+    }
+    return cursor === 0 ? line : out + line.slice(cursor);
+  });
+  return changed ? rewritten.join("\n") : markdown;
+});
