@@ -113,7 +113,10 @@ import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { isSameOrInsideProjectPath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
+import {
+  TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS,
+  USER_PROMPT_TOOL_NAMES,
+} from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -2743,19 +2746,48 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const proxiedToolNameSql = (itemAlias: Statement.Fragment) => sql`
       CASE
         WHEN ${itemAlias}.type = 'dynamic_tool'
-          AND lower(COALESCE(json_extract(${itemAlias}.payload_json, '$.toolName'), '')) LIKE '%tool_call'
+          AND lower(trim(COALESCE(json_extract(${itemAlias}.payload_json, '$.toolName'), ''))) LIKE '%tool_call'
         THEN COALESCE(
           CASE
             WHEN json_type(${itemAlias}.payload_json, '$.input.name') = 'text'
-            THEN json_extract(${itemAlias}.payload_json, '$.input.name')
+            THEN NULLIF(trim(json_extract(${itemAlias}.payload_json, '$.input.name')), '')
           END,
           CASE
             WHEN json_type(${itemAlias}.payload_json, '$.input.arguments.name') = 'text'
-            THEN json_extract(${itemAlias}.payload_json, '$.input.arguments.name')
+            THEN NULLIF(trim(json_extract(${itemAlias}.payload_json, '$.input.arguments.name')), '')
           END
         )
       END
     `;
+
+    // Keep fallback SQL work deferral aligned with `isUserPromptDynamicToolItem`.
+    const isUserPromptDynamicToolSql = (itemAlias: Statement.Fragment) => {
+      const normalizedTool = sql`lower(trim(COALESCE(json_extract(${itemAlias}.payload_json, '$.toolName'), '')))`;
+      const directMatches = USER_PROMPT_TOOL_NAMES.map(
+        (name) => sql`(
+          ${normalizedTool} = ${name}
+          OR (
+            length(${normalizedTool}) > ${name.length}
+            AND substr(${normalizedTool}, length(${normalizedTool}) - ${name.length} + 1) = ${name}
+            AND substr(${normalizedTool}, length(${normalizedTool}) - ${name.length}, 1) IN ('.', '_', ':', '/', '-')
+          )
+        )`,
+      );
+      return sql`(
+        ${itemAlias}.type = 'dynamic_tool'
+        AND (
+          ${sql.or(directMatches)}
+          OR (
+            (
+              ${normalizedTool} GLOB 't3*tool_call'
+              OR ${normalizedTool} GLOB 'mcp[_-]t3*tool_call'
+              OR ${normalizedTool} GLOB 'mcp[_-][_-]t3*tool_call'
+            )
+            AND lower(COALESCE(${proxiedToolNameSql(itemAlias)}, '')) IN ${sql.in(USER_PROMPT_TOOL_NAMES)}
+          )
+        )
+      )`;
+    };
 
     const readLatestStartedRunId = (threadId: ThreadId) =>
       sql<{ readonly run_id: string }>`
@@ -4367,6 +4399,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     CASE WHEN status = 'completed' AND (run_status = 'completed' OR attempt_status = 'superseded')
                       AND type IN ${sql.in(DEFERRED_WORK_ITEM_TYPES)}
                       AND inline_work_output = 0
+                      AND NOT (${isUserPromptDynamicToolSql(sql`item`)})
                       AND run_id NOT IN (SELECT run_id FROM blocked_runs)
                       ${
                         turnPlannedRunIds.length === 0

@@ -15671,6 +15671,97 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isTrue(proxyPageIds.has(String(proxyExplain.itemId)));
         assert.isTrue(proxyPageIds.has(`item:${proxyThread}:tool:${promptProxyOrd}`));
         assert.isTrue(proxyPageIds.has(String(proxyFinal.itemId)));
+
+        // 8. Fallback SQL `work_segments` deferral (`deferWork: "work"`) and whitespace-only
+        // direct `input.name` proxy fallback keep user-prompt dynamic tools visible and aligned
+        // with `getThreadHistoryPage`.
+        const fallbackThread = ThreadId.make("thread:defer-inv:work-only-prompt");
+        yield* createThread(fallbackThread, "Work-only prompt tool deferral");
+        const runFallback = RunId.make("run:defer-inv:work-only");
+        const nodeFallback = NodeId.make("node:defer-inv:work-only");
+        const promptFallback = MessageId.make("msg:defer-inv:work-only:u");
+        yield* createCompletedRun(fallbackThread, runFallback, nodeFallback, promptFallback, 1);
+        ord = 1;
+        yield* addUserPrompt(
+          fallbackThread,
+          runFallback,
+          nodeFallback,
+          promptFallback,
+          ord++,
+          "Check fallback deferral",
+        );
+        for (let i = 0; i < 80; i += 1) {
+          yield* addWork(fallbackThread, runFallback, nodeFallback, ord++);
+        }
+        const directPromptOrd = ord++;
+        yield* addWork(fallbackThread, runFallback, nodeFallback, directPromptOrd, "t3_ask_user", {
+          question: "Continue?",
+        });
+        const whitespaceProxyOrd = ord++;
+        yield* addWork(
+          fallbackThread,
+          runFallback,
+          nodeFallback,
+          whitespaceProxyOrd,
+          "t3-code.tool_call",
+          {
+            name: "   ",
+            arguments: { name: "request_secret", prompt: "Token" },
+          },
+        );
+        for (let i = 0; i < 80; i += 1) {
+          yield* addWork(fallbackThread, runFallback, nodeFallback, ord++);
+        }
+        yield* addAssistant(fallbackThread, runFallback, nodeFallback, ord++, "All set.");
+
+        const fallbackWindow = yield* store.getThreadSnapshotWindow(fallbackThread, {
+          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+          userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+          deferWork: "work",
+        });
+        const fallbackWindowIds = new Set(
+          fallbackWindow.projection.visibleTurnItems.map((row) => String(row.sourceItemId)),
+        );
+        assert.isTrue(fallbackWindowIds.has(`item:${fallbackThread}:tool:${directPromptOrd}`));
+        assert.isTrue(fallbackWindowIds.has(`item:${fallbackThread}:tool:${whitespaceProxyOrd}`));
+
+        const fallbackTailRun = RunId.make("run:defer-inv:work-only-tail");
+        const fallbackTailNode = NodeId.make("node:defer-inv:work-only-tail");
+        const fallbackTailPrompt = MessageId.make("msg:defer-inv:work-only-tail:u");
+        yield* createCompletedRun(
+          fallbackThread,
+          fallbackTailRun,
+          fallbackTailNode,
+          fallbackTailPrompt,
+          2,
+        );
+        const fallbackTailOrd = ord;
+        yield* addUserPrompt(
+          fallbackThread,
+          fallbackTailRun,
+          fallbackTailNode,
+          fallbackTailPrompt,
+          ord++,
+          "Next",
+        );
+        yield* addAssistant(fallbackThread, fallbackTailRun, fallbackTailNode, ord++, "Done.");
+        const fallbackTailCursor = encodeThreadHistoryCursor({
+          snapshotSequence: 0,
+          sourceThreadId: fallbackThread,
+          sourceItemId: TurnItemId.make(`item:${fallbackThread}:u:${fallbackTailOrd}`),
+          position: fallbackTailOrd - 1,
+          ordinal: fallbackTailOrd,
+        });
+        const fallbackPage = yield* store.getThreadHistoryPage(
+          fallbackThread,
+          fallbackTailCursor,
+          undefined,
+          false,
+          "deferred-turns",
+        );
+        const fallbackPageIds = new Set(fallbackPage.items.map((row) => String(row.sourceItemId)));
+        assert.isTrue(fallbackPageIds.has(`item:${fallbackThread}:tool:${directPromptOrd}`));
+        assert.isTrue(fallbackPageIds.has(`item:${fallbackThread}:tool:${whitespaceProxyOrd}`));
       }),
   );
 });

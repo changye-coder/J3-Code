@@ -741,7 +741,9 @@ it("keeps both surfaces aligned when an archived parent gets a pending/running g
   await expect
     .element(panel.getByRole("button", { name: "Archive subagent Remote builder" }))
     .not.toBeInTheDocument();
+  await expect.element(rel.getByText(/Needs approval/)).toBeVisible();
   await expect.element(panel.getByText("Needs approval")).toBeVisible();
+  await expect.element(panel.getByText(/1 working · 1 done · 1 idle · 3 subagents/)).toBeVisible();
 });
 
 it("loads family while collapsed only for archived omitted children so direct follow-ups exit archived immediately", async () => {
@@ -850,4 +852,41 @@ it("loads family while collapsed only for archived omitted children so direct fo
   await expect
     .element(unarchivedScreen.getByRole("button", { name: /Previous agents.*1/ }))
     .toBeVisible();
+});
+
+it("preserves archived subagents across concurrent window writes and syncs on storage events", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const parentRef = scopeThreadRef(envId, ThreadId.make("parent-sync"));
+  const parentKey = `${envId}:parent-sync`;
+  const entryA = { activityAtMs: 1000, subagentId: "a1", latestRunId: "r1" };
+  const entryB = { activityAtMs: 2000, subagentId: "b1", latestRunId: "r2" };
+
+  // Window A archives item A.
+  useArchivedSubagentsStore.getState().archiveSubagent(parentRef, "thread:a", entryA);
+  const persistedAfterA = window.localStorage.getItem(ARCHIVED_SUBAGENTS_STORAGE_KEY);
+  expect(persistedAfterA).toContain("thread:a");
+
+  // Simulate Window B still holding a stale empty in-memory state when archiving item B.
+  useArchivedSubagentsStore.setState({ byThreadKey: {} });
+  window.localStorage.setItem(ARCHIVED_SUBAGENTS_STORAGE_KEY, persistedAfterA!);
+  useArchivedSubagentsStore.getState().archiveSubagent(parentRef, "thread:b", entryB);
+
+  expect(useArchivedSubagentsStore.getState().byThreadKey[parentKey]).toEqual({
+    "thread:a": entryA,
+    "thread:b": entryB,
+  });
+
+  // Simulate another tab restoring item A and firing a storage event.
+  window.localStorage.setItem(
+    ARCHIVED_SUBAGENTS_STORAGE_KEY,
+    JSON.stringify({
+      state: { byThreadKey: { [parentKey]: { "thread:b": entryB } } },
+      version: 1,
+    }),
+  );
+  window.dispatchEvent(new StorageEvent("storage", { key: ARCHIVED_SUBAGENTS_STORAGE_KEY }));
+  await expect
+    .poll(() => useArchivedSubagentsStore.getState().byThreadKey[parentKey])
+    .toEqual({ "thread:b": entryB });
 });

@@ -6,6 +6,7 @@ import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   deriveWorkflowGroups,
@@ -364,12 +365,29 @@ function RemoteSubagentRow(props: {
   );
   const status = props.agent.status;
   const failed = status === "failed";
+  const rawRemoteRequest = child?.source?.pendingRuntimeRequest?.kind;
+  const attentionKind =
+    connected && child !== null
+      ? ((child.source ? subagentRequest(child.source) : null) ??
+        child.pendingSubagentRequest ??
+        (rawRemoteRequest === "user_input"
+          ? "user_input"
+          : rawRemoteRequest !== undefined && rawRemoteRequest !== "auth_refresh"
+            ? "approval"
+            : null))
+      : null;
+  const attention =
+    attentionKind === "approval"
+      ? gt`Needs approval`
+      : attentionKind === "user_input"
+        ? gt`Needs input`
+        : null;
   const timing = {
     status,
     startedAt: props.agent.startedAt ? DateTime.formatIso(props.agent.startedAt) : null,
     completedAt: props.agent.completedAt ? DateTime.formatIso(props.agent.completedAt) : null,
   };
-  const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
+  const showElapsed = !failed && attention === null && deriveSubagentElapsedMs(timing, 0) !== null;
   const title = relationshipThreadTitle({
     title: child?.title ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
     isSubagent: true,
@@ -415,7 +433,7 @@ function RemoteSubagentRow(props: {
           <span
             className={cn(
               "flex max-w-1/2 shrink-0 gap-1 text-2xs",
-              failed ? "text-destructive" : "text-muted-foreground",
+              attention ? "text-info" : failed ? "text-destructive" : "text-muted-foreground",
               trailingVisibilityClass,
             )}
           >
@@ -426,11 +444,12 @@ function RemoteSubagentRow(props: {
             </span>
             <span className="shrink-0 tabular-nums">
               ·{" "}
-              {showElapsed ? (
-                <AgentElapsed agent={timing} compact />
-              ) : (
-                threadRelationshipStatusLabel(status, m)
-              )}
+              {attention ??
+                (showElapsed ? (
+                  <AgentElapsed agent={timing} compact />
+                ) : (
+                  threadRelationshipStatusLabel(status, m)
+                ))}
             </span>
           </span>
         </TooltipTrigger>
@@ -858,11 +877,17 @@ export function ThreadRelationshipsPanel(props: {
     }
   }
   const activeRemote: RemoteLineageRow[] = [];
+  const visibleOverviewByKey = new Map(
+    partitionedSubagents.visibleRows.map((row) => [row.key, row]),
+  );
   for (const overviewRow of subagentsOverview.rows) {
     if (overviewRow.depth !== 0 || overviewRow.subagent?.remoteChild === undefined) continue;
+    const effectiveRow = visibleOverviewByKey.get(overviewRow.key) ?? overviewRow;
+    const remoteAgent = effectiveRow.subagent ?? overviewRow.subagent;
+    if (remoteAgent.remoteChild === undefined) continue;
     const remoteRow: RemoteLineageRow = {
       key: overviewRow.key,
-      remote: { ...overviewRow.subagent, remoteChild: overviewRow.subagent.remoteChild },
+      remote: { ...remoteAgent, remoteChild: remoteAgent.remoteChild },
     };
     if (partitionedSubagents.archivedRootKeys.has(overviewRow.key)) {
       archivedPrevious.push(remoteRow);
@@ -902,7 +927,7 @@ export function ThreadRelationshipsPanel(props: {
     },
   ];
   const runningCount =
-    subagentsOverview.rows.filter(
+    partitionedSubagents.visibleRows.filter(
       (row) => row.depth === 0 && row.childThreadId === null && row.status === "running",
     ).length + activeLocal.filter(({ edge }) => edge.status === "running").length;
 

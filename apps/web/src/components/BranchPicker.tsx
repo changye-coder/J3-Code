@@ -89,7 +89,10 @@ export function BranchPicker({
       showSubagentWorktrees: expanded,
       subagentWorktreeCount,
     });
-  const subagentHeadingCount = Math.max(subagentWorktreeCount, matchingSubagentCount);
+  const subagentHeadingCount =
+    normalizedQuery.length > 0 && !hasNextPage
+      ? matchingSubagentCount
+      : Math.max(subagentWorktreeCount, matchingSubagentCount);
   const highlightedValueRef = useRef<string | null>(null);
   const startFromOriginSwitchId = useId();
   const handleOpenChange = (nextOpen: boolean) => {

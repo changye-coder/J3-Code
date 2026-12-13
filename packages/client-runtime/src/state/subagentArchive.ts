@@ -273,6 +273,7 @@ interface PartitionTreeNode {
   readonly row: ThreadSubagentOverviewRow;
   readonly children: PartitionTreeNode[];
   archived: boolean;
+  effectiveStatus: OrchestrationV2TurnItemStatus;
   subtreeActive: boolean;
   subtreeHasPendingAttention: boolean;
   maxRunStartMs: number;
@@ -291,6 +292,7 @@ function nestOverviewRows(rows: ReadonlyArray<ThreadSubagentOverviewRow>): Parti
       row,
       children: [],
       archived: false,
+      effectiveStatus: row.status,
       subtreeActive: row.subtreeActive,
       subtreeHasPendingAttention: false,
       maxRunStartMs: 0,
@@ -306,9 +308,28 @@ function nestOverviewRows(rows: ReadonlyArray<ThreadSubagentOverviewRow>): Parti
   return roots;
 }
 
-function remoteSubagentRank(status: OrchestrationV2TurnItemStatus): number {
-  if (!isOrchestrationV2WorkActive(status)) return 0;
-  return status === "pending" ? 1 : 2;
+function resolveEffectiveRemoteStatus(
+  baseStatus: OrchestrationV2TurnItemStatus,
+  remoteEntry: RemoteSubagentShellState | undefined,
+): OrchestrationV2TurnItemStatus {
+  if (remoteEntry === undefined) return baseStatus;
+  const remoteShell = "source" in remoteEntry ? remoteEntry.source : remoteEntry;
+  if (isSubagentShellActive(remoteShell)) {
+    return normalizeSubagentStatus(
+      remoteShell.activityRunStatus ??
+        (remoteShell.status === "queued" ? "pending" : remoteShell.status),
+    );
+  }
+  if ("source" in remoteEntry && remoteEntry.remoteWorking === true) {
+    return "running";
+  }
+  if (
+    hasSubagentPendingAttention(remoteShell) ||
+    ("source" in remoteEntry && remoteEntry.pendingSubagentRequest != null)
+  ) {
+    return isOrchestrationV2WorkActive(baseStatus) ? baseStatus : "waiting";
+  }
+  return baseStatus;
 }
 
 interface PartitionedThreadSubagentsOverview {
@@ -415,6 +436,7 @@ export function partitionThreadSubagentsOverview(input: {
       subtreeHasPendingAttention,
       descendantLatestRunStartMs,
     });
+    node.effectiveStatus = resolveEffectiveRemoteStatus(node.row.status, remoteEntry);
     node.subtreeActive = subtreeActive;
     node.subtreeHasPendingAttention = subtreeHasPendingAttention;
     node.maxRunStartMs = Math.max(
@@ -449,6 +471,11 @@ export function partitionThreadSubagentsOverview(input: {
   const visibleStatuses: OrchestrationV2TurnItemStatus[] = [];
   let visibleTotalCount = 0;
   let archivedCount = 0;
+
+  const remoteSubagentRank = (status: OrchestrationV2TurnItemStatus): number => {
+    if (!isOrchestrationV2WorkActive(status)) return 0;
+    return status === "pending" ? 1 : 2;
+  };
 
   const activeWorkflowMemberStatus = (
     group: SubagentWorkflowGroup,
@@ -507,10 +534,33 @@ export function partitionThreadSubagentsOverview(input: {
         continue;
       }
       const visibleDirectChildren = node.children.filter((child) => !child.archived).length;
+      const statusChanged = node.effectiveStatus !== node.row.status;
+      const effectiveActive = statusChanged
+        ? isOrchestrationV2WorkActive(node.effectiveStatus)
+        : node.row.active;
       const visibleRow: ThreadSubagentOverviewRow =
-        visibleDirectChildren === node.row.childCount
+        visibleDirectChildren === node.row.childCount && !statusChanged
           ? node.row
-          : { ...node.row, childCount: visibleDirectChildren };
+          : {
+              ...node.row,
+              childCount: visibleDirectChildren,
+              ...(statusChanged
+                ? {
+                    status: node.effectiveStatus,
+                    active: effectiveActive,
+                    ...(effectiveActive ? { completedAt: null } : {}),
+                    ...(node.row.subagent !== null
+                      ? {
+                          subagent: {
+                            ...node.row.subagent,
+                            status: node.effectiveStatus,
+                            ...(effectiveActive ? { completedAt: null } : {}),
+                          },
+                        }
+                      : {}),
+                  }
+                : {}),
+            };
       targetVisible.push(visibleRow);
       countVisibleRow(visibleRow);
       visitForest(node.children, targetVisible);

@@ -493,6 +493,8 @@ describe("subagentArchive", () => {
     expect(withRemoteApproval.archivableRowKeys.has(remoteKey)).toBe(false);
     expect(withRemoteApproval.archivedRootKeys.has(remoteKey)).toBe(false);
     expect(withRemoteApproval.visibleTotalCount).toBe(1);
+    expect(withRemoteApproval.visibleRows[0]?.status).toBe("waiting");
+    expect(withRemoteApproval.visibleStatuses).toEqual(["waiting"]);
 
     const remoteDescendantRequestShell = makeChildShell(remoteChild.threadId, { status: "idle" });
     const withRemoteDescendantRequest = partitionThreadSubagentsOverview({
@@ -508,6 +510,25 @@ describe("subagentArchive", () => {
     });
     expect(withRemoteDescendantRequest.archivableRowKeys.has(remoteKey)).toBe(false);
     expect(withRemoteDescendantRequest.archivedRootKeys.has(remoteKey)).toBe(false);
+    expect(withRemoteDescendantRequest.visibleRows[0]?.status).toBe("waiting");
+    expect(withRemoteDescendantRequest.visibleStatuses).toEqual(["waiting"]);
+
+    const withRemoteWorking = partitionThreadSubagentsOverview({
+      overview: deriveThreadSubagentsOverview({
+        currentThreadId: parentThreadId,
+        projection: { runs: [], subagents: [r1Failed] },
+        shells: [],
+      }),
+      archivedByItemKey,
+      remoteShellsByKey: new Map([
+        [remoteKey, { source: remoteDescendantRequestShell, remoteWorking: true }],
+      ]),
+    });
+    expect(withRemoteWorking.archivableRowKeys.has(remoteKey)).toBe(false);
+    expect(withRemoteWorking.archivedRootKeys.has(remoteKey)).toBe(false);
+    expect(withRemoteWorking.visibleRows[0]?.status).toBe("running");
+    expect(withRemoteWorking.visibleRows[0]?.active).toBe(true);
+    expect(withRemoteWorking.visibleStatuses).toEqual(["running"]);
   });
 
   it("sanitizes persisted storage entries and drops malformed values", () => {

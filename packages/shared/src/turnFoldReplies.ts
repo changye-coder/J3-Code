@@ -33,8 +33,21 @@ const RICH_STRUCTURE_RE = /(?:^#{1,6}\s+\S|^```|^\|.+\|\s*$)/m;
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+\S/gm;
 
 // Agent-initiated user prompts across native adapters and T3 MCP tools.
-const USER_PROMPT_TOOL_RE =
-  /(?:^|[._:/-])(?:askuserquestion|ask_question|ask_user_question|t3_ask_user|request_user_input|request_secret|t3_environment_link|t3_feedback|t3_thread_handoff)$/i;
+export const USER_PROMPT_TOOL_NAMES = [
+  "askuserquestion",
+  "ask_question",
+  "ask_user_question",
+  "t3_ask_user",
+  "request_user_input",
+  "request_secret",
+  "t3_environment_link",
+  "t3_feedback",
+  "t3_thread_handoff",
+] as const;
+const USER_PROMPT_TOOL_RE = new RegExp(
+  `(?:^|[._:/-])(?:${USER_PROMPT_TOOL_NAMES.join("|")})$`,
+  "i",
+);
 // T3's deferred-proxy MCP tool (`tool_call`) across provider tool-name prefixes.
 const T3_TOOL_CALL_PROXY_RE =
   /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:[-_]direct)?(?:__|[-_.:/ ]|\s*·\s*|-[^\s]+_)tool_call$/i;
