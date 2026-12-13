@@ -2678,6 +2678,98 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
+  it.effect(
+    "injects compact model profile with instanceId:model precedence and omits unconfigured models",
+    () =>
+      Effect.gen(function* () {
+        const provider = {
+          ...providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+          }),
+          models: [
+            { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null },
+            { slug: "gpt-5.3", name: "GPT-5.3", isCustom: false, capabilities: null },
+            {
+              slug: "unprofiled-model",
+              name: "Unprofiled Model",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+        };
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(parentProjection([])),
+          }),
+          ServerSettings.layerTest({
+            collaboration: {
+              defaultPlanner: null,
+              defaultWorker: null,
+              confirmationPolicy: "adaptive",
+              modelProfiles: {
+                "gpt-5.4": {
+                  tier: "frontier",
+                  costTier: "high",
+                  strengths: ["architecture"],
+                  updatedAt: "2026-12-13T00:00:00.000Z",
+                },
+                "codex:gpt-5.4": {
+                  tier: "balanced",
+                  costTier: "medium",
+                  strengths: ["editing", "tests"],
+                  recommendedEffort: { standard: "medium" },
+                  note: "Instance override",
+                  updatedAt: "2026-12-13T00:00:00.000Z",
+                },
+                "gpt-5.3": {
+                  tier: "fast",
+                  costTier: "low",
+                  strengths: ["search"],
+                  updatedAt: "2026-12-13T00:00:00.000Z",
+                },
+              },
+            },
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([provider]),
+            refreshInstance: () => Effect.succeed([provider]),
+          }),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const capabilities = yield* service.capabilities(scope);
+          const models = capabilities.providers.find(
+            (entry) => entry.providerInstanceId === codexInstanceId,
+          )?.models;
+          assert.isDefined(models);
+          const byModel = new Map(models.map((entry) => [entry.id, entry]));
+
+          assert.deepStrictEqual(byModel.get("gpt-5.4")?.profile, {
+            tier: "balanced",
+            costTier: "medium",
+            strengths: ["editing", "tests"],
+            recommendedEffort: { standard: "medium" },
+            note: "Instance override",
+          });
+          assert.deepStrictEqual(byModel.get("gpt-5.3")?.profile, {
+            tier: "fast",
+            costTier: "low",
+            strengths: ["search"],
+          });
+          assert.isFalse("profile" in (byModel.get("unprofiled-model") ?? {}));
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
+
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.
   it.effect(
     "starts a worktree child of a multi-repository project from the parent task folder's branch",

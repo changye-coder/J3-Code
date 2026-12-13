@@ -10,6 +10,7 @@ import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as ModelProfileService from "../../ModelProfileService.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
@@ -26,6 +27,19 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.capabilities(scope, input);
+    }),
+  ),
+  t3_model_profile_stats: McpToolAccess.readsHistory((input) =>
+    Effect.gen(function* () {
+      const service = yield* ModelProfileService.ModelProfileService;
+      return yield* service.getModelProfileStats(input);
+    }),
+  ),
+  t3_model_profiles_update: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      yield* check;
+      const service = yield* ModelProfileService.ModelProfileService;
+      return yield* service.updateModelProfiles(input);
     }),
   ),
   delegate_task: McpToolAccess.actsAsCaller((input) =>

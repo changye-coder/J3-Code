@@ -75,6 +75,8 @@ import {
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
+  resolveCollaborationModelProfile,
+  toOrchestratorMcpModelProfile,
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
@@ -3293,12 +3295,18 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const modelProfiles = settings.collaboration?.modelProfiles ?? {};
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
             displayName: provider.displayName ?? null,
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
+              const profile = resolveCollaborationModelProfile(
+                modelProfiles,
+                provider.instanceId,
+                model.slug,
+              );
               return {
                 id: model.slug,
                 ...(model.name.toLowerCase() === model.slug.toLowerCase()
@@ -3306,6 +3314,9 @@ const make = Effect.gen(function* () {
                   : { label: model.name }),
                 ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
+                ...(profile === undefined
+                  ? {}
+                  : { profile: toOrchestratorMcpModelProfile(profile) }),
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
