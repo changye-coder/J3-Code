@@ -15,6 +15,12 @@ import {
   TurnItemId,
 } from "./index.ts";
 import {
+  OrchestratorMcpDelegateTaskInput,
+  OrchestratorMcpModelProfile,
+  OrchestratorMcpTaskCancelInput,
+  toOrchestratorMcpModelProfile,
+} from "./orchestratorMcp.ts";
+import {
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -43,6 +49,39 @@ const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(Orchestrati
 const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
   OrchestrationV2ProviderCapabilities,
 );
+
+describe("collaboration MCP contracts", () => {
+  it("projects profiles without timestamps or empty optional fields", () => {
+    const profile = { tier: "fast", costTier: "low", strengths: ["review"] } as const;
+    const detail = { recommendedEffort: { light: "low" }, note: "Good for quick reviews." };
+    const updatedAt = "2026-12-13T12:00:00.000Z";
+    const encode = Schema.encodeSync(OrchestratorMcpModelProfile);
+
+    expect(encode(toOrchestratorMcpModelProfile({ ...profile, ...detail, updatedAt }))).toEqual({
+      ...profile,
+      ...detail,
+    });
+    expect(toOrchestratorMcpModelProfile({ ...profile, updatedAt })).toEqual(profile);
+    expect(
+      toOrchestratorMcpModelProfile({ ...profile, updatedAt, recommendedEffort: {}, note: "" }),
+    ).toEqual(profile);
+  });
+
+  it("accepts a worker thread when delegating another turn", () => {
+    const decode = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
+    const input = { task: "Review the change", workerThreadId: "worker-1" };
+    expect(decode(input)).toEqual(input);
+  });
+
+  it("accepts both cancellation scopes and keeps the omitted scope optional", () => {
+    const decode = Schema.decodeUnknownSync(OrchestratorMcpTaskCancelInput);
+    const input = { taskId: "task-1" };
+    expect(decode(input)).toEqual(input);
+    for (const scope of ["turn", "worker"]) {
+      expect(decode({ ...input, scope })).toEqual({ ...input, scope });
+    }
+  });
+});
 
 describe("orchestration V2 contracts", () => {
   it("decodes thread event types from a newer server as skippable items", () => {

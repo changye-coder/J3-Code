@@ -19,6 +19,7 @@ import {
   ForwardCompatibleNullable,
   CliArgsString,
   ForwardCompatibleOptional,
+  IsoDateTime,
   OmittedWhenNull,
   ProjectId,
   ThreadId,
@@ -1466,6 +1467,52 @@ export const CollaborationWorkerConfig = Schema.Struct({
 });
 export type CollaborationWorkerConfig = typeof CollaborationWorkerConfig.Type;
 
+export const CollaborationModelProfileTier = Schema.Literals(["fast", "balanced", "frontier"]);
+export type CollaborationModelProfileTier = typeof CollaborationModelProfileTier.Type;
+
+export const CollaborationModelProfileCostTier = Schema.Literals(["low", "medium", "high", "payg"]);
+export type CollaborationModelProfileCostTier = typeof CollaborationModelProfileCostTier.Type;
+
+const CollaborationModelProfileEffort = TrimmedNonEmptyString.check(Schema.isMaxLength(32));
+export const CollaborationModelProfileRecommendedEffort = Schema.Struct({
+  light: Schema.optionalKey(CollaborationModelProfileEffort),
+  standard: Schema.optionalKey(CollaborationModelProfileEffort),
+  heavy: Schema.optionalKey(CollaborationModelProfileEffort),
+});
+export type CollaborationModelProfileRecommendedEffort =
+  typeof CollaborationModelProfileRecommendedEffort.Type;
+
+export const CollaborationModelProfile = Schema.Struct({
+  tier: CollaborationModelProfileTier,
+  costTier: CollaborationModelProfileCostTier,
+  strengths: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(48))).check(
+    Schema.isMaxLength(6),
+  ),
+  recommendedEffort: Schema.optionalKey(CollaborationModelProfileRecommendedEffort),
+  note: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  updatedAt: IsoDateTime,
+});
+export type CollaborationModelProfile = typeof CollaborationModelProfile.Type;
+
+export const CollaborationModelProfileKey = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
+export type CollaborationModelProfileKey = typeof CollaborationModelProfileKey.Type;
+
+export const CollaborationModelProfiles = Schema.Record(
+  CollaborationModelProfileKey,
+  CollaborationModelProfile,
+);
+export type CollaborationModelProfiles = typeof CollaborationModelProfiles.Type;
+
+export function resolveCollaborationModelProfile(
+  profiles: CollaborationModelProfiles,
+  providerInstanceId: string,
+  modelSlug: string,
+): CollaborationModelProfile | undefined {
+  const instanceKey = `${providerInstanceId}:${modelSlug}`;
+  if (Object.hasOwn(profiles, instanceKey)) return profiles[instanceKey];
+  return Object.hasOwn(profiles, modelSlug) ? profiles[modelSlug] : undefined;
+}
+
 export const CollaborationSettings = Schema.Struct({
   defaultPlanner: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1476,6 +1523,7 @@ export const CollaborationSettings = Schema.Struct({
   confirmationPolicy: CollaborationConfirmationPolicy.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_CONFIRMATION_POLICY)),
   ),
+  modelProfiles: CollaborationModelProfiles.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type CollaborationSettings = typeof CollaborationSettings.Type;
 
@@ -2210,6 +2258,9 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({
       defaultPlanner: Schema.optionalKey(Schema.NullOr(ModelSelection)),
       defaultWorker: Schema.optionalKey(Schema.NullOr(CollaborationWorkerConfig)),
+      modelProfiles: Schema.optionalKey(
+        Schema.Record(CollaborationModelProfileKey, Schema.NullOr(CollaborationModelProfile)),
+      ),
       confirmationPolicy: Schema.optionalKey(CollaborationConfirmationPolicy),
     }),
   ),

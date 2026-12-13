@@ -39,6 +39,7 @@ function setup(canWrite: boolean) {
       defaultPlanner: modelSelection,
       defaultWorker: { modelSelection, isolation: "shared" },
       confirmationPolicy: "adaptive",
+      modelProfiles: {},
     },
   };
   state.update.mockClear();

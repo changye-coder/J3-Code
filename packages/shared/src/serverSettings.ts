@@ -509,7 +509,19 @@ export function applyServerSettingsPatch(
     ...next,
     ...(collaboration === undefined
       ? {}
-      : { collaboration: { ...current.collaboration, ...collaboration } }),
+      : {
+          collaboration: {
+            ...current.collaboration,
+            ...collaboration,
+            modelProfiles:
+              collaboration.modelProfiles === undefined
+                ? current.collaboration.modelProfiles
+                : mergeSettingsEntries(
+                    current.collaboration.modelProfiles,
+                    collaboration.modelProfiles,
+                  ),
+          },
+        }),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined
