@@ -441,7 +441,7 @@ export interface ThreadManagementServiceShape {
     threadId: ThreadId,
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
   readonly dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: Parameters<Orchestrator.OrchestratorV2["Service"]["dispatch"]>[0],
   ) => Effect.Effect<
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -572,6 +572,7 @@ export interface ThreadManagementServiceShape {
     ThreadManagementBackgroundWaitError
   >;
   readonly stopDelegatedTasks: (input: {
+    readonly cancelQueued?: true;
     readonly remoteDispatch?: Orchestrator.OrchestratorV2["Service"]["dispatch"];
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
@@ -2106,11 +2107,17 @@ const make = Effect.gen(function* () {
             commandId: CommandId.make(`${input.commandId}:stop:${threadId}`),
             threadId,
             stopDelegatedTasks: false,
+            ...(input.cancelQueued ? { cancelQueued: true } : {}),
             ...(input.reason === undefined ? {} : { reason: input.reason }),
           });
         }
         if (hasAppOwnedChildren) {
-          yield* stopDelegatedTasks({ threadId, commandId: input.commandId, reason: input.reason });
+          yield* stopDelegatedTasks({
+            threadId,
+            commandId: input.commandId,
+            reason: input.reason,
+            ...(input.cancelQueued ? { cancelQueued: true } : {}),
+          });
         }
       }).pipe(
         Effect.catch((error) =>

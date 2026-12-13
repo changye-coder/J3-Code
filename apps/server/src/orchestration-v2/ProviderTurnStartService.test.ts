@@ -1,3 +1,4 @@
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -99,7 +100,8 @@ const layerWorktreeLocation = (
   settings?: Parameters<typeof ServerSettings.layerTest>[0],
 ) =>
   Layer.mergeAll(
-    Path.layer,
+    // Synthetic fixtures use POSIX paths. Temporary checkouts use the host filesystem.
+    worktreesDir === managedWorktreesDir ? Path.layer : NodePath.layer,
     NodeCrypto.layer,
     Layer.mock(ServerConfig.ServerConfig)({
       worktreesDir,
