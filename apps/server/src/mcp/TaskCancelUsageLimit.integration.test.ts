@@ -12,6 +12,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
+  WORKSPACE_MISSING_ERROR_CODE,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -20,6 +21,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -27,12 +29,16 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecoveryService from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import { continueRestartedRun } from "../orchestration-v2/RestartContinuation.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -146,7 +152,10 @@ const makeLayer = (
   sweeps: Map<string, Effect.Effect<void>>,
   options: Pick<
     NonNullable<Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]>,
-    "databaseLayer" | "runContinuationWorker"
+    | "databaseLayer"
+    | "runContinuationWorker"
+    | "recoverOnStartup"
+    | "continueThreadsAfterServerUpdate"
   > = {},
 ) => {
   const databaseLayer = options.databaseLayer ?? SqlitePersistence.layerMemory;
@@ -249,7 +258,7 @@ const scopeFor = (threadId: ThreadId): McpInvocationScope => ({
   issuedAt: 1,
 });
 
-const workerScenario = (cwd: string, turns: StartedTurn[]) =>
+const workerScenario = (cwd: string, turns: StartedTurn[], branch: string | null = null) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -314,7 +323,7 @@ const workerScenario = (cwd: string, turns: StartedTurn[]) =>
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
-        branch: null,
+        branch,
         worktreePath: cwd,
         createdBy: "user",
         creationSource: "web",
@@ -569,6 +578,236 @@ it.effect("never recreates a worker checkout removed between acceptance and prov
       ),
     );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "rejects reclaimed managed Git worktrees (including leftover node_modules) on worker resume and restart continuation",
+  () =>
+    Effect.gen(function* () {
+      const repo = yield* checkpointWorkspace("resume-managed-worktree");
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const git = (args: ReadonlyArray<string>) =>
+        spawner
+          .exitCode(ChildProcess.make("git", ["-C", repo, ...args], { stdin: "ignore" }))
+          .pipe(
+            Effect.tap((code) => Effect.sync(() => assert.equal(code, 0, `git ${args.join(" ")}`))),
+          );
+      const worktreeRoot = yield* fs.makeTempDirectoryScoped();
+      const worktreePath = path.join(worktreeRoot, "worker-managed");
+      const branch = "worker/managed";
+      yield* git(["worktree", "add", "-b", branch, worktreePath]);
+      const dbDir = yield* fs.makeTempDirectoryScoped();
+      const database = SqlitePersistence.layerFromPath(path.join(dbDir, "state.sqlite")).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      const turns: StartedTurn[] = [];
+      const server = (
+        options: Pick<
+          NonNullable<Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]>,
+          "recoverOnStartup" | "continueThreadsAfterServerUpdate"
+        > = {},
+      ) =>
+        makeLayer(
+          makeAdapter(worktreePath, turns, () => Effect.void),
+          new Map(),
+          { databaseLayer: database, ...options },
+        );
+      const reclaimToLeftover = Effect.gen(function* () {
+        yield* git(["worktree", "remove", "--force", worktreePath]);
+        yield* fs.makeDirectory(path.join(worktreePath, "node_modules", "pkg"), {
+          recursive: true,
+        });
+      });
+      const restoreGitWorktree = Effect.gen(function* () {
+        yield* fs.remove(worktreePath, { recursive: true, force: true });
+        yield* git(["worktree", "add", worktreePath, branch]);
+      });
+      const { workerThreadId, restartSourceRunId, restartSourceTaskId } = yield* Effect.gen(
+        function* () {
+          const { service, scope, worker, firstTurn, orchestrator, running } =
+            yield* workerScenario(worktreePath, turns, branch);
+          const workerThreadId = (yield* firstTurn).childThreadId!;
+
+          // Preflight rejects a reclaimed worktree directory that still holds leftover node_modules.
+          yield* reclaimToLeftover;
+          const rejected = yield* service
+            .delegateTask(scope, { workerThreadId, task: "Should fail preflight" })
+            .pipe(Effect.flip);
+          assert.equal(rejected.code, "invalid_request");
+          assert.isFalse(yield* fs.exists(path.join(worktreePath, ".git")));
+          assert.equal((yield* orchestrator.getThreadProjection(workerThreadId)).runs.length, 1);
+
+          // Normal same-provider resume persists existing_worktree; reclaiming to leftover
+          // node_modules before provider start settles as workspace_missing without recreating.
+          yield* restoreGitWorktree;
+          const second = yield* service.delegateTask(scope, {
+            workerThreadId,
+            task: "Reclaimed after accept",
+          });
+          const beforeDrain = yield* orchestrator.getThreadProjection(workerThreadId);
+          const secondRun = beforeDrain.runs.find((run) => run.id === second.childRunId);
+          assert.deepEqual(secondRun?.workspacePreparation, {
+            type: "existing_worktree",
+            worktreePath,
+          });
+          yield* reclaimToLeftover;
+          yield* worker.drain();
+          const afterDrain = yield* orchestrator.getThreadProjection(workerThreadId);
+          assert.equal(
+            afterDrain.runs.find((run) => run.id === second.childRunId)?.status,
+            "failed",
+          );
+          assert.isTrue(
+            afterDrain.turnItems.some(
+              (item) =>
+                item.runId === second.childRunId &&
+                item.type === "error" &&
+                item.failure.code === WORKSPACE_MISSING_ERROR_CODE,
+            ),
+          );
+          assert.isFalse(yield* fs.exists(path.join(worktreePath, ".git")));
+          assert.equal(turns.filter((row) => row.turn.threadId === workerThreadId).length, 1);
+
+          // Start a third resumed turn that will be interrupted by a server restart.
+          yield* restoreGitWorktree;
+          const thirdStarted = yield* running();
+          const third = yield* service.delegateTask(scope, {
+            workerThreadId,
+            task: "Interrupted by restart",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(thirdStarted);
+          assert.equal(turns.filter((row) => row.turn.threadId === workerThreadId).length, 2);
+          return {
+            workerThreadId,
+            restartSourceRunId: third.childRunId!,
+            restartSourceTaskId: third.taskId,
+          };
+        },
+      ).pipe(Effect.provide(server()));
+
+      // Remove the real managed worktree while the server is down, then restart with continuation.
+      yield* git(["worktree", "remove", "--force", worktreePath]);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService.use(
+          (recovery) => recovery.recover,
+        ).pipe(
+          Effect.provide(
+            ProviderRuntimeRecoveryService.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  ProjectionStore.layer.pipe(
+                    Layer.provide(Layer.merge(database, NodeCrypto.layer)),
+                  ),
+                  EffectOutbox.layer.pipe(Layer.provide(database)),
+                  IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+                  ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+                ),
+              ),
+            ),
+          ),
+        );
+        yield* continueRestartedRun({
+          threadId: workerThreadId,
+          sourceRunId: restartSourceRunId,
+        }).pipe(
+          Effect.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true })),
+        );
+        yield* worker.drain();
+        const child = yield* orchestrator.getThreadProjection(workerThreadId);
+        const continuation = child.runs.find(
+          (run) => run.restartContinuationOfRunId === restartSourceRunId,
+        );
+        assert.isDefined(continuation);
+        assert.equal(continuation?.delegatedTaskId, restartSourceTaskId);
+        assert.deepEqual(continuation?.workspacePreparation, {
+          type: "existing_worktree",
+          worktreePath,
+        });
+        assert.equal(continuation?.status, "failed");
+        assert.isTrue(
+          child.turnItems.some(
+            (item) =>
+              item.runId === continuation?.id &&
+              item.type === "error" &&
+              item.failure.code === WORKSPACE_MISSING_ERROR_CODE,
+          ),
+        );
+        assert.isFalse(yield* fs.exists(worktreePath));
+        assert.equal(turns.filter((row) => row.turn.threadId === workerThreadId).length, 2);
+      }).pipe(Effect.provide(server({ continueThreadsAfterServerUpdate: true })));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "retrying a whole-worker cancellation with the same clientRequestId does not stop newly spawned descendants",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("retry-worker-cancel");
+      const turns: StartedTurn[] = [];
+      const interrupts: ThreadId[] = [];
+      yield* Effect.gen(function* () {
+        const { orchestrator, service, scope, running, worker, firstTurn } = yield* workerScenario(
+          cwd,
+          turns,
+        );
+        const first = yield* firstTurn;
+        const workerThreadId = first.childThreadId!;
+
+        // First whole-worker cancellation commits and records its receipt under clientRequestId "c1".
+        yield* service.cancelTask(scope, {
+          taskId: first.taskId,
+          scope: "worker",
+          clientRequestId: "c1",
+        });
+        yield* worker.drain();
+        assert.deepEqual(interrupts, []);
+
+        // Resume the worker and spawn a fresh nested delegated child.
+        const resumedStarted = yield* running();
+        yield* service.delegateTask(scope, { task: "Second", workerThreadId });
+        yield* worker.drain();
+        yield* Fiber.join(resumedStarted);
+        const nestedStarted = yield* running();
+        const nested = yield* service.delegateTask(scopeFor(workerThreadId), {
+          task: "Fresh nested child",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(nestedStarted);
+        const nestedThreadId = nested.childThreadId!;
+
+        // Retrying the original whole-worker cancel replays its receipt without touching descendants.
+        yield* service.cancelTask(scope, {
+          taskId: first.taskId,
+          scope: "worker",
+          clientRequestId: "c1",
+        });
+        yield* worker.drain();
+        assert.deepEqual(interrupts, []);
+        for (const id of [workerThreadId, nestedThreadId]) {
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(id)).runs.at(-1)?.status,
+            "running",
+          );
+        }
+      }).pipe(
+        Effect.provide(
+          makeLayer(
+            makeAdapter(cwd, turns, ({ providerThread }) =>
+              Effect.sync(() => {
+                if (providerThread.appThreadId !== null)
+                  interrupts.push(providerThread.appThreadId);
+              }),
+            ),
+            new Map(),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect.each(["async", "wait", "timeout"] as const)("delivers a resumed %s turn once", (mode) =>

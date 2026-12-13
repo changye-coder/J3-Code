@@ -14,34 +14,27 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../serverSettings.ts";
 
 const DEFAULT_STATS_WINDOW_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const MAX_STATS_ROWS = 10_000;
+const MAX_IDEMPOTENCY_ENTRIES = 256;
 
 interface RunStatRow {
   readonly status: string;
   readonly requested_at: string;
   readonly completed_at: string | null;
-  readonly payload_json: string;
+  readonly provider_instance_id: string | null;
+  readonly model: string | null;
+  readonly work_started_at: string | null;
+  readonly started_at: string | null;
+  readonly payload_requested_at: string | null;
+  readonly payload_completed_at: string | null;
 }
-
-const RunStatPayload = Schema.Struct({
-  providerInstanceId: Schema.optional(Schema.String),
-  modelSelection: Schema.optional(
-    Schema.Struct({
-      model: Schema.optional(Schema.String),
-    }),
-  ),
-  workStartedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  startedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  requestedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  completedAt: Schema.optional(Schema.NullOr(Schema.String)),
-});
-const decodeRunStatPayload = Schema.decodeUnknownOption(Schema.fromJsonString(RunStatPayload));
 
 interface StatAccumulator {
   readonly model: string;
@@ -60,7 +53,9 @@ function parseTimestampMs(value: string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function decodeProviderInstanceId(value: string | undefined): ProviderInstanceId | undefined {
+function decodeProviderInstanceId(
+  value: string | null | undefined,
+): ProviderInstanceId | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? ProviderInstanceId.make(trimmed) : undefined;
@@ -68,20 +63,14 @@ function decodeProviderInstanceId(value: string | undefined): ProviderInstanceId
 
 function aggregateRunStats(
   rows: ReadonlyArray<RunStatRow>,
-  modelFilter: string | undefined,
 ): ReadonlyArray<OrchestratorMcpModelProfileStatEntry> {
-  const normalizedFilter = modelFilter?.trim().toLowerCase();
   const buckets = new Map<string, StatAccumulator>();
 
   for (const row of rows) {
-    const decoded = decodeRunStatPayload(row.payload_json);
-    if (decoded._tag === "None") continue;
-    const payload = decoded.value;
-    const model = payload.modelSelection?.model?.trim();
+    const model = typeof row.model === "string" ? row.model.trim() : "";
     if (!model) continue;
-    if (normalizedFilter !== undefined && model.toLowerCase() !== normalizedFilter) continue;
 
-    const providerInstanceId = decodeProviderInstanceId(payload.providerInstanceId);
+    const providerInstanceId = decodeProviderInstanceId(row.provider_instance_id);
     const key = `${providerInstanceId ?? ""}\0${model}`;
     let bucket = buckets.get(key);
     if (bucket === undefined) {
@@ -104,11 +93,12 @@ function aggregateRunStats(
     else if (row.status === "interrupted") bucket.interrupted += 1;
 
     const startMs =
-      parseTimestampMs(payload.workStartedAt) ??
-      parseTimestampMs(payload.startedAt) ??
-      parseTimestampMs(payload.requestedAt) ??
+      parseTimestampMs(row.work_started_at) ??
+      parseTimestampMs(row.started_at) ??
+      parseTimestampMs(row.payload_requested_at) ??
       parseTimestampMs(row.requested_at);
-    const completedMs = parseTimestampMs(payload.completedAt) ?? parseTimestampMs(row.completed_at);
+    const completedMs =
+      parseTimestampMs(row.payload_completed_at) ?? parseTimestampMs(row.completed_at);
     if (startMs !== null && completedMs !== null && completedMs >= startMs) {
       bucket.durationTotalMs += completedMs - startMs;
       bucket.durationCount += 1;
@@ -154,6 +144,8 @@ export class ModelProfileService extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const updateLock = Semaphore.makeUnsafe(1);
+  const completedRequests = new Map<string, OrchestratorMcpUpdateModelProfilesResult>();
 
   const getModelProfileStats = Effect.fn("ModelProfileService.getModelProfileStats")(function* (
     input: OrchestratorMcpModelProfileStatsInput,
@@ -161,57 +153,109 @@ const make = Effect.gen(function* () {
     const windowDays = input.days ?? DEFAULT_STATS_WINDOW_DAYS;
     const nowMs = yield* Clock.currentTimeMillis;
     const cutoffIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs - windowDays * DAY_MS));
+    const normalizedFilter = input.model?.trim().toLowerCase();
 
-    const rows = yield* sql<RunStatRow>`
-        SELECT status, requested_at, completed_at, payload_json
-        FROM orchestration_v2_projection_runs
-        WHERE requested_at >= ${cutoffIso}
-      `.pipe(Effect.mapError(() => unavailable("Failed to read model profile run statistics.")));
+    const rows = yield* (
+      normalizedFilter !== undefined
+        ? sql<RunStatRow>`
+            SELECT
+              status,
+              requested_at,
+              completed_at,
+              json_extract(payload_json, '$.providerInstanceId') AS provider_instance_id,
+              json_extract(payload_json, '$.modelSelection.model') AS model,
+              json_extract(payload_json, '$.workStartedAt') AS work_started_at,
+              json_extract(payload_json, '$.startedAt') AS started_at,
+              json_extract(payload_json, '$.requestedAt') AS payload_requested_at,
+              json_extract(payload_json, '$.completedAt') AS payload_completed_at
+            FROM orchestration_v2_projection_runs
+            WHERE requested_at >= ${cutoffIso}
+              AND json_valid(payload_json) = 1
+              AND LOWER(TRIM(COALESCE(json_extract(payload_json, '$.modelSelection.model'), ''))) = ${normalizedFilter}
+            ORDER BY requested_at DESC
+            LIMIT ${MAX_STATS_ROWS}
+          `
+        : sql<RunStatRow>`
+            SELECT
+              status,
+              requested_at,
+              completed_at,
+              json_extract(payload_json, '$.providerInstanceId') AS provider_instance_id,
+              json_extract(payload_json, '$.modelSelection.model') AS model,
+              json_extract(payload_json, '$.workStartedAt') AS work_started_at,
+              json_extract(payload_json, '$.startedAt') AS started_at,
+              json_extract(payload_json, '$.requestedAt') AS payload_requested_at,
+              json_extract(payload_json, '$.completedAt') AS payload_completed_at
+            FROM orchestration_v2_projection_runs
+            WHERE requested_at >= ${cutoffIso}
+              AND json_valid(payload_json) = 1
+            ORDER BY requested_at DESC
+            LIMIT ${MAX_STATS_ROWS}
+          `
+    ).pipe(Effect.mapError(() => unavailable("Failed to read model profile run statistics.")));
 
     return {
       windowDays,
-      entries: aggregateRunStats(rows, input.model),
+      entries: aggregateRunStats(rows),
     };
   });
 
   const updateModelProfiles = Effect.fn("ModelProfileService.updateModelProfiles")(function* (
     input: OrchestratorMcpUpdateModelProfilesInput,
   ) {
-    const current = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => unavailable("Failed to read collaboration model profiles.")),
-    );
-    const existingProfiles = current.collaboration.modelProfiles;
-    const nowMs = yield* Clock.currentTimeMillis;
-    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
-    const updatedKeys: Array<CollaborationModelProfileKey> = [];
-    const removedKeys: Array<CollaborationModelProfileKey> = [];
-    const patch: Record<CollaborationModelProfileKey, CollaborationModelProfile | null> = {};
-
-    for (const [rawKey, value] of Object.entries(input.profiles)) {
-      const key = rawKey as CollaborationModelProfileKey;
-      if (value === null) {
-        if (Object.hasOwn(existingProfiles, key)) {
-          removedKeys.push(key);
+    return yield* updateLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (input.clientRequestId !== undefined) {
+          const cached = completedRequests.get(input.clientRequestId);
+          if (cached !== undefined) return cached;
         }
-        patch[key] = null;
-      } else {
-        updatedKeys.push(key);
-        patch[key] = {
-          ...value,
-          updatedAt: value.updatedAt ?? nowIso,
+        const current = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => unavailable("Failed to read collaboration model profiles.")),
+        );
+        const existingProfiles = current.collaboration.modelProfiles;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+        const updatedKeys: Array<CollaborationModelProfileKey> = [];
+        const removedKeys: Array<CollaborationModelProfileKey> = [];
+        const patch: Record<CollaborationModelProfileKey, CollaborationModelProfile | null> = {};
+
+        for (const [rawKey, value] of Object.entries(input.profiles)) {
+          const key = rawKey as CollaborationModelProfileKey;
+          if (value === null) {
+            if (Object.hasOwn(existingProfiles, key)) {
+              removedKeys.push(key);
+            }
+            patch[key] = null;
+          } else {
+            updatedKeys.push(key);
+            patch[key] = {
+              ...value,
+              updatedAt: value.updatedAt ?? nowIso,
+            };
+          }
+        }
+
+        const saved = yield* serverSettings
+          .updateSettings({ collaboration: { modelProfiles: patch } })
+          .pipe(
+            Effect.mapError(() => unavailable("Failed to update collaboration model profiles.")),
+          );
+
+        const result: OrchestratorMcpUpdateModelProfilesResult = {
+          updatedKeys,
+          removedKeys,
+          totalProfiles: Object.keys(saved.collaboration.modelProfiles).length,
         };
-      }
-    }
-
-    const saved = yield* serverSettings
-      .updateSettings({ collaboration: { modelProfiles: patch } })
-      .pipe(Effect.mapError(() => unavailable("Failed to update collaboration model profiles.")));
-
-    return {
-      updatedKeys,
-      removedKeys,
-      totalProfiles: Object.keys(saved.collaboration.modelProfiles).length,
-    };
+        if (input.clientRequestId !== undefined) {
+          if (completedRequests.size >= MAX_IDEMPOTENCY_ENTRIES) {
+            const oldestKey = completedRequests.keys().next().value;
+            if (oldestKey !== undefined) completedRequests.delete(oldestKey);
+          }
+          completedRequests.set(input.clientRequestId, result);
+        }
+        return result;
+      }),
+    );
   });
 
   return ModelProfileService.of({

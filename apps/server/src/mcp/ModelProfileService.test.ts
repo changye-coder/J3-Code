@@ -185,6 +185,39 @@ describe("ModelProfileService", () => {
       const savedAfterRemove = yield* settings.getSettings;
       assert.isUndefined(savedAfterRemove.collaboration.modelProfiles["codex-a:gpt-5.4"]);
       assert.isDefined(savedAfterRemove.collaboration.modelProfiles["gpt-5.4"]);
+
+      const idempotentFirst = yield* service.updateModelProfiles({
+        clientRequestId: "profile-sync-1",
+        profiles: {
+          [CollaborationModelProfileKey.make("gpt-5.4")]: {
+            tier: "balanced",
+            costTier: "medium",
+            strengths: ["fast"],
+          },
+        },
+      });
+      yield* service.updateModelProfiles({
+        profiles: {
+          [CollaborationModelProfileKey.make("gpt-5.4")]: {
+            tier: "frontier",
+            costTier: "high",
+            strengths: ["architecture"],
+          },
+        },
+      });
+      const idempotentRetry = yield* service.updateModelProfiles({
+        clientRequestId: "profile-sync-1",
+        profiles: {
+          [CollaborationModelProfileKey.make("gpt-5.4")]: {
+            tier: "balanced",
+            costTier: "medium",
+            strengths: ["fast"],
+          },
+        },
+      });
+      assert.deepStrictEqual(idempotentRetry, idempotentFirst);
+      const savedAfterRetry = yield* settings.getSettings;
+      assert.equal(savedAfterRetry.collaboration.modelProfiles["gpt-5.4"]?.tier, "frontier");
     }).pipe(Effect.provide(makeServiceLayer())),
   );
 

@@ -70,6 +70,65 @@ interface WorktreeThread {
   readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined;
 }
 
+export const makeIsExistingCheckoutIntact = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const capturedTaskFolders = Option.getOrUndefined(
+    yield* Effect.serviceOption(TaskFolders.TaskFolders),
+  );
+
+  const isDirectory = (target: string) =>
+    fileSystem.stat(target).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  // A leftover folder holding only `node_modules` / `.next` has no `.git`; a pruned worktree
+  // can leave a `.git` file pointing at a removed admin directory.
+  const isGitCheckout = Effect.fnUntraced(function* (checkoutPath: string) {
+    if (!(yield* isDirectory(checkoutPath))) return false;
+    const gitPath = path.join(checkoutPath, ".git");
+    const gitStat = yield* fileSystem.stat(gitPath).pipe(Effect.option);
+    if (Option.isNone(gitStat)) return false;
+    if (gitStat.value.type === "Directory") return true;
+    if (gitStat.value.type !== "File") return false;
+    const target = yield* fileSystem.readFileString(gitPath).pipe(
+      Effect.map(parseGitfileTarget),
+      Effect.orElseSucceed(() => undefined),
+    );
+    return target !== undefined && (yield* isDirectory(path.resolve(checkoutPath, target)));
+  });
+
+  return Effect.fn("restoreMissingWorktree.isExistingCheckoutIntact")(function* (
+    thread: Pick<WorktreeThread, "worktreePath" | "branch">,
+  ) {
+    const { worktreePath, branch } = thread;
+    if (worktreePath === null) return true;
+    if (!(yield* isDirectory(worktreePath))) return false;
+    if (branch === null) return true;
+    const taskFolders =
+      capturedTaskFolders ??
+      Option.getOrUndefined(yield* Effect.serviceOption(TaskFolders.TaskFolders));
+    const taskFolder =
+      taskFolders === undefined
+        ? null
+        : yield* taskFolders.find(worktreePath).pipe(Effect.orElseSucceed(() => null));
+    if (taskFolder !== null) {
+      if (
+        !(yield* isDirectory(taskFolder.projectPath)) ||
+        (taskFolder.projectIsWorktree && !(yield* isGitCheckout(taskFolder.projectPath)))
+      ) {
+        return false;
+      }
+      for (const repository of taskFolder.repositories) {
+        if (!(yield* isGitCheckout(repository.worktreePath))) return false;
+      }
+      return true;
+    }
+    return yield* isGitCheckout(worktreePath);
+  });
+});
+
 export const makeRestoreMissingWorktree = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

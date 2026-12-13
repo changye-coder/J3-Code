@@ -64,14 +64,14 @@ const BUILT_IN_CUSTOM_COMMAND_DESCRIPTIONS: Readonly<Record<string, string | Msg
   "builtin:sync-model-profiles": SYNC_MODEL_PROFILES_DESCRIPTION,
 };
 
-export const BUILT_IN_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([
+const BUILT_IN_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([
   {
     id: "builtin:sync-model-profiles",
     name: "sync-model-profiles",
     description: mFallback(SYNC_MODEL_PROFILES_DESCRIPTION),
     template: [
       "Sync collaboration model profiles for this environment:",
-      "1. Call `orchestrator_capabilities` to enumerate enabled providers and models, and identify unprofiled or stale entries.",
+      "1. Call `orchestrator_capabilities` to enumerate enabled providers and models, and identify unprofiled or stale entries. If any provider reports `omittedModels > 0`, call `orchestrator_capabilities` with `search` to inspect remaining models before proposing stale-profile removal.",
       "2. Search public benchmarks, coding strengths, and cost characteristics for unprofiled or newly added models.",
       "3. Call `t3_model_profile_stats` (via `tool_search` / `tool_call` if deferred) to inspect local empirical run metrics (runs, completed, failed, interrupted, avgDurationMs).",
       "4. Write or update a human-readable Markdown dossier in a non-Git-tracked local location (for example `.plans/model-profiles.md` or user data dir; do not commit it) and show the user a concise change summary table.",

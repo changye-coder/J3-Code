@@ -53,6 +53,7 @@ import {
   layerThreadWorktreeRestore,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -117,6 +118,11 @@ function startWithMissingWorktree(
     [`${managedWorktreesDir}/project`]: `${managedWorktreesDir}/project`,
   },
   createWorktreeFailure?: GitCommandError,
+  options?: {
+    readonly run?: Partial<OrchestrationV2ThreadProjection["runs"][number]>;
+    readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
+    readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
+  },
 ) {
   const threadId = ThreadId.make("thread_provider_turn_start_projection_failure");
   const runId = RunId.make("run_provider_turn_start_projection_failure");
@@ -149,6 +155,7 @@ function startWithMissingWorktree(
         providerThreadId,
         userMessageId: messageId,
         ordinal: 2,
+        ...options?.run,
       },
     ],
     nodes: [{ id: rootNodeId, checkpointScopeId }],
@@ -193,24 +200,25 @@ function startWithMissingWorktree(
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
         IdAllocator.layer,
         Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
-        FileSystem.layerNoop({
-          exists: () => Effect.succeed(worktreeExists),
-          realPath: (target: string) => {
-            const resolved = realPaths[normalize(target)];
-            return resolved === undefined
-              ? Effect.fail(
-                  PlatformError.systemError({
-                    _tag: "NotFound",
-                    module: "FileSystem",
-                    method: "realPath",
-                    pathOrDescriptor: target,
-                  }),
-                )
-              : Effect.succeed(resolved);
-          },
-        }),
+        options?.fileSystem ??
+          FileSystem.layerNoop({
+            exists: () => Effect.succeed(worktreeExists),
+            realPath: (target: string) => {
+              const resolved = realPaths[normalize(target)];
+              return resolved === undefined
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "NotFound",
+                      module: "FileSystem",
+                      method: "realPath",
+                      pathOrDescriptor: target,
+                    }),
+                  )
+                : Effect.succeed(resolved);
+            },
+          }),
         layerWorktreeLocation(),
-        layerNoTaskFolders,
+        options?.taskFolders ?? layerNoTaskFolders,
         Layer.mock(GitWorkflow.GitWorkflowService)({
           pruneWorktrees,
           createWorktree,
@@ -267,17 +275,22 @@ function startWithMissingWorktree(
     ),
   );
 
-  const start = Effect.gen(function* () {
-    return yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2)
-      .start({ threadId, runId, willRetry: true })
-      .pipe(Effect.flip);
-  }).pipe(Effect.provide(layer), Effect.runPromise);
-  const startOnce = Effect.gen(function* () {
-    return yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
-  }).pipe(Effect.provide(layer), Effect.runPromiseExit);
   return {
-    start,
-    startOnce,
+    get start() {
+      return Effect.gen(function* () {
+        return yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2)
+          .start({ threadId, runId, willRetry: true })
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(layer), Effect.runPromise);
+    },
+    get startOnce() {
+      return Effect.gen(function* () {
+        return yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({
+          threadId,
+          runId,
+        });
+      }).pipe(Effect.provide(layer), Effect.runPromiseExit);
+    },
     pruneWorktrees,
     createWorktree,
     writeIfRunCurrent,
@@ -328,6 +341,92 @@ it.each([
   await harness.start;
   expect(harness.createWorktree).toHaveBeenCalledTimes(input.recreated ? 1 : 0);
 });
+
+it.each([
+  { label: "missing directory", mode: "missing" as const },
+  { label: "leftover node_modules without .git", mode: "leftover" as const },
+  { label: "multi-repo task folder missing a sub-worktree", mode: "partial_task_folder" as const },
+])(
+  "fails a resumed worker run without recreating its managed worktree: $label",
+  async ({ mode }) => {
+    const worktreePath = `${managedWorktreesDir}/project/feature-restore`;
+    const repoAPath = `${worktreePath}/repo-a`;
+    const repoBPath = `${worktreePath}/repo-b`;
+    const existingDirs = new Set<string>(
+      mode === "missing"
+        ? []
+        : mode === "leftover"
+          ? [worktreePath, `${worktreePath}/node_modules`]
+          : [worktreePath, `${worktreePath}/.git`, repoAPath, `${repoAPath}/.git`, repoBPath],
+    );
+    const notFound = (target: string) =>
+      PlatformError.systemError({
+        _tag: "NotFound",
+        module: "FileSystem",
+        method: "stat",
+        pathOrDescriptor: target,
+      });
+    const fileSystem = FileSystem.layerNoop({
+      exists: (target: string) => Effect.succeed(existingDirs.has(normalize(target))),
+      stat: (target: string) =>
+        existingDirs.has(normalize(target))
+          ? Effect.succeed({ type: "Directory" } as FileSystem.File.Info)
+          : Effect.fail(notFound(target)),
+      realPath: (target: string) => Effect.succeed(normalize(target)),
+    });
+    const taskFolders =
+      mode === "partial_task_folder"
+        ? Layer.mock(TaskFolders.TaskFolders)({
+            find: () =>
+              Effect.succeed({
+                root: worktreePath,
+                projectId: ProjectId.make("project_provider_turn_start_projection_failure"),
+                projectRoot: "/tmp/provider-turn-start-project",
+                anchor: "/tmp/provider-turn-start-project",
+                projectPath: worktreePath,
+                projectIsWorktree: true,
+                repositories: [
+                  {
+                    repositoryPath: "/tmp/provider-turn-start-project/repo-a",
+                    worktreePath: repoAPath,
+                    name: "repo-a",
+                  },
+                  {
+                    repositoryPath: "/tmp/provider-turn-start-project/repo-b",
+                    worktreePath: repoBPath,
+                    name: "repo-b",
+                  },
+                ],
+              }),
+          })
+        : layerNoTaskFolders;
+    const harness = startWithMissingWorktree(worktreePath, undefined, undefined, {
+      run: {
+        delegatedTaskId: NodeId.make("node:resumed-worker-task"),
+        workspacePreparation: { type: "existing_worktree", worktreePath },
+      },
+      fileSystem,
+      taskFolders,
+    });
+    const exit = await harness.startOnce;
+    expect(exit._tag).toBe("Success");
+    expect(harness.createWorktree).toHaveBeenCalledTimes(0);
+    expect(harness.startRootRun).toHaveBeenCalledTimes(0);
+    const written = harness.writeIfRunCurrent.mock.calls.flatMap(
+      (call: ReadonlyArray<unknown>) =>
+        (call[0] as { readonly events: ReadonlyArray<OrchestrationV2DomainEvent> }).events,
+    );
+    const errorItem = written.find(
+      (
+        event,
+      ): event is Extract<OrchestrationV2DomainEvent, { readonly type: "turn-item.updated" }> =>
+        event.type === "turn-item.updated" && event.payload.type === "error",
+    );
+    expect(errorItem?.payload.type === "error" ? errorItem.payload.failure.code : undefined).toBe(
+      WORKSPACE_MISSING_ERROR_CODE,
+    );
+  },
+);
 
 const restoreLeaseExists = vi.fn(() => Effect.succeed(false));
 const restoreLeaseCreateWorktree = vi.fn(() => Effect.succeed({} as never));

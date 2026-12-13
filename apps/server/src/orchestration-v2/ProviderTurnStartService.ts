@@ -52,6 +52,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  makeIsExistingCheckoutIntact,
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
@@ -440,6 +441,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const isExistingCheckoutIntact = yield* makeIsExistingCheckoutIntact;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1079,10 +1081,7 @@ export const layer: Layer.Layer<
       if (
         resumedPath !== undefined &&
         (projection.thread.worktreePath !== resumedPath ||
-          !(yield* fileSystem.stat(resumedPath).pipe(
-            Effect.map((info) => info.type === "Directory"),
-            Effect.orElseSucceed(() => false),
-          )))
+          !(yield* isExistingCheckoutIntact(projection.thread)))
       ) {
         const error = new ProviderWorkspaceMissingError({ threadId, cwd: resumedPath });
         yield* settleStartFailure({

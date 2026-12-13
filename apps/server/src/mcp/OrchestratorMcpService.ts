@@ -97,8 +97,8 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -169,6 +169,7 @@ import {
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { makeIsExistingCheckoutIntact } from "../workspace/restoreMissingWorktree.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -1516,7 +1517,7 @@ function timelineItemsWithinBudget(
 
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
-  const fs = yield* FileSystem.FileSystem;
+  const isExistingCheckoutIntact = yield* makeIsExistingCheckoutIntact;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
@@ -3598,16 +3599,13 @@ const make = Effect.gen(function* () {
               ),
             );
           // Reclamation takes this same lease and rechecks for active work before removing it.
-          const path = resumed?.worktreePath;
-          const result = yield* path == null
+          const result = yield* resumed === undefined || resumed.worktreePath === null
             ? dispatch
             : withWorkspaceLease(
-                path,
-                fs.stat(path).pipe(
-                  Effect.map((info) => info.type === "Directory"),
-                  Effect.orElseSucceed(() => false),
-                  Effect.flatMap((exists) =>
-                    exists
+                resumed.worktreePath,
+                isExistingCheckoutIntact(resumed).pipe(
+                  Effect.flatMap((intact) =>
+                    intact
                       ? dispatch
                       : Effect.fail(
                           failure(
@@ -4628,4 +4626,6 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
-> = Layer.effect(OrchestratorMcpService, make).pipe(Layer.provide(NodeFileSystem.layer));
+> = Layer.effect(OrchestratorMcpService, make).pipe(
+  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+);

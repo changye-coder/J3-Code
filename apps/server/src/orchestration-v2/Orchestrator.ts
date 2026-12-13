@@ -8295,13 +8295,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // A run the thread queues for itself continues the task of the run that sent it.
-    const continuedTaskId =
-      delegatedTaskId ??
-      projection.runs.find((run) =>
-        command.restartContinuationOfRunId === undefined
-          ? command.senderThreadId === command.threadId && isActiveRun(run)
-          : run.id === command.restartContinuationOfRunId,
-      )?.delegatedTaskId;
+    const continuedTaskSourceRun =
+      delegatedTaskId !== undefined
+        ? undefined
+        : projection.runs.find((run) =>
+            command.restartContinuationOfRunId === undefined
+              ? command.senderThreadId === command.threadId && isActiveRun(run)
+              : run.id === command.restartContinuationOfRunId,
+          );
+    const continuedTaskId = delegatedTaskId ?? continuedTaskSourceRun?.delegatedTaskId;
 
     if (projection.thread.settledOverride !== null) {
       const now = yield* DateTime.now;
@@ -8503,11 +8505,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.restartContinuationOfRunId ??
       command.usageLimitContinuationOfRunId ??
       command.manualContinuationOfRunId;
-    const outputSchema =
-      command.outputSchema ??
-      (continuedRunId === undefined
+    const continuedRun =
+      continuedRunId === undefined
         ? undefined
-        : projection.runs.find((run) => run.id === continuedRunId)?.outputSchema);
+        : projection.runs.find((run) => run.id === continuedRunId);
+    const outputSchema = command.outputSchema ?? continuedRun?.outputSchema;
+    const existingWorktreePreparation =
+      delegatedTaskId !== undefined && projection.thread.worktreePath !== null
+        ? ({
+            type: "existing_worktree",
+            worktreePath: projection.thread.worktreePath,
+          } as const)
+        : continuedTaskSourceRun?.workspacePreparation?.type === "existing_worktree"
+          ? continuedTaskSourceRun.workspacePreparation
+          : continuedRun?.delegatedTaskId !== undefined &&
+              continuedRun.workspacePreparation?.type === "existing_worktree"
+            ? continuedRun.workspacePreparation
+            : undefined;
     const schemaProblem =
       command.outputSchema === undefined
         ? null
@@ -9131,6 +9145,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
+        ...(existingWorktreePreparation === undefined
+          ? {}
+          : { workspacePreparation: existingWorktreePreparation }),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
       };
@@ -9560,7 +9577,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
           ? { workspacePreparation: dispatchMode.workspaceStrategy }
-          : {}),
+          : existingWorktreePreparation === undefined
+            ? {}
+            : { workspacePreparation: existingWorktreePreparation }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
@@ -10416,14 +10435,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
-      ...(delegatedTaskId !== undefined && projection.thread.worktreePath !== null
-        ? {
-            workspacePreparation: {
-              type: "existing_worktree" as const,
-              worktreePath: projection.thread.worktreePath,
-            },
-          }
-        : {}),
+      ...(existingWorktreePreparation === undefined
+        ? {}
+        : { workspacePreparation: existingWorktreePreparation }),
       ...wakeWorkStartedAt(projection, command),
       ...output,
     };
@@ -11278,7 +11292,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (run === undefined || run.delegatedTaskId !== undefined) return;
     // A wake continues the follow-up whose run started the held work, else the latest, while it
     // is open, as it continues the original task.
-    const latestFollowupId =
+    const latestFollowup =
       command.notification === undefined
         ? undefined
         : yield* Effect.gen(function* () {
@@ -11297,9 +11311,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             const followups = records.runs
               .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
               .toSorted((a, b) => b.ordinal - a.ordinal);
-            return (followups.find((row) => workRunIds.has(row.id)) ?? followups[0])
-              ?.delegatedTaskId;
+            return followups.find((row) => workRunIds.has(row.id)) ?? followups[0];
           });
+    const latestFollowupId = latestFollowup?.delegatedTaskId;
     const parent = yield* projectionStore
       .getThreadRecords(parentThreadId, ["runs", "subagents"], {
         // Every run followUpOwnerRun can pick, so a long parent's history stays unread.
@@ -11335,7 +11349,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: child.id,
         runId: run.id,
         occurredAt: message.createdAt,
-        payload: { ...run, delegatedTaskId: openFollowup.id },
+        payload: {
+          ...run,
+          delegatedTaskId: openFollowup.id,
+          ...(run.workspacePreparation === undefined &&
+          latestFollowup?.workspacePreparation?.type === "existing_worktree"
+            ? { workspacePreparation: latestFollowup.workspacePreparation }
+            : {}),
+        },
       });
       return;
     }
@@ -19864,9 +19885,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               progressAfterTurn(child).state !== "result_available"
             : delegatedTaskTerminalStatus(runOutcome(followUpRun)) === null ||
               delegatedTaskAwaitsWork(delegatedTaskRuns(child, input.taskId), child);
-        yield* threadDispatch.withLock(
+        const replayed = yield* threadDispatch.withLock(
           command.threadId,
           Effect.gen(function* () {
+            const existingReceipt = yield* commandReceipts
+              .getByCommandId(command.commandId)
+              .pipe(mapDispatchError(command));
+            if (Option.isSome(existingReceipt)) {
+              yield* replayCommandReceipt(command, existingReceipt.value);
+              return true;
+            }
             // Hold intake closed until descendants stop and this thread's Stop commits.
             yield* input.stopDescendants((command) =>
               commandThreadId(command) === input.command.threadId
@@ -19894,9 +19922,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.
             yield* dispatchWithReceiptEffect(command, [], cancelledTask);
+            return false;
           }),
         );
-        yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));
+        if (!replayed) {
+          yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));
+        }
       }),
     );
   });
