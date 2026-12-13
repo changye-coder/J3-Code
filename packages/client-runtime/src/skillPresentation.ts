@@ -237,7 +237,7 @@ const J3_REPO_SKILL_ENTRIES = {
   },
   "t3-workflows": {
     title: msg({ context: "skill display name" })`T3 Workflows`,
-    description: msg("Author, run, and debug durable multi-step T3 Code workflows."),
+    description: msg("Author, run, and debug durable multi-step J3 Code workflows."),
   },
   "nitro-ui": {
     title: msg({ context: "skill display name" })`Nitro UI`,

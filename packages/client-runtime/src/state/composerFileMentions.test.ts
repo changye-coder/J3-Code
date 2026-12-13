@@ -157,6 +157,10 @@ describe("composerFileMentions state", () => {
     expect(selectWorkspaceMentionState(winState, winScope).recentMentioned).toEqual([
       { path: "SRC/Index.ts", kind: "file", usedAtMs: 200 },
     ]);
+    expect(
+      selectWorkspaceMentionState(winState, { environmentId: ENV_A, cwd: "e:\\work\\project" })
+        .recentMentioned,
+    ).toEqual([{ path: "SRC/Index.ts", kind: "file", usedAtMs: 200 }]);
 
     let posixState = EMPTY_COMPOSER_FILE_MENTIONS_STATE;
     posixState = recordManualFileMention(posixState, SCOPE_A1, {

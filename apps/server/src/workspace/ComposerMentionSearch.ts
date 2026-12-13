@@ -717,13 +717,15 @@ export function makeComposerMentionSearcher(deps: {
               rawPath,
               hostIsWindows,
               allowWorktreeRoot: /^\.worktrees[\\/]/i.test(rawPath),
-              ...(request.kind !== undefined ? { kindFilter: request.kind } : {}),
             }),
           })),
         );
         for (const item of results) {
-          if (item.entry) valid.push(item.entry);
-          else missing.push(item.rawPath);
+          if (!item.entry) {
+            missing.push(item.rawPath);
+          } else if (request.kind === undefined || item.entry.kind === request.kind) {
+            valid.push(item.entry);
+          }
         }
       }
       return { valid, missing };

@@ -56,11 +56,11 @@ function normalizeScopeCwd(cwd: string): string {
   const trimmed = cwd.trim();
   if (!trimmed) return "";
   if (/^[a-zA-Z]:[\\/]?$/.test(trimmed)) {
-    return `${trimmed[0]!.toUpperCase()}:/`;
+    return `${trimmed[0]!.toLowerCase()}:/`;
   }
   if (/^[\\/]+$/.test(trimmed)) return "/";
   const posix = trimmed.replaceAll("\\", "/").replace(/\/+$/g, "");
-  return isWindowsAbsolutePath(posix) ? `${posix[0]!.toUpperCase()}${posix.slice(1)}` : posix;
+  return isWindowsAbsolutePath(posix) ? posix.toLowerCase() : posix;
 }
 
 function isCaseInsensitiveScope(scope: ComposerMentionWorkspaceScope): boolean {
@@ -366,6 +366,26 @@ function sanitizeUsageList(raw: unknown, maxItems: number): ComposerMentionUsage
   return result;
 }
 
+function normalizePersistedWorkspaceKey(rawKey: string): string {
+  try {
+    const parsed: unknown = JSON.parse(rawKey);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string"
+    ) {
+      const normalizedCwd = normalizeScopeCwd(parsed[1]);
+      if (parsed[0] && normalizedCwd) {
+        return JSON.stringify([parsed[0], normalizedCwd]);
+      }
+    }
+  } catch {
+    // Keep non-JSON keys verbatim.
+  }
+  return rawKey;
+}
+
 export function sanitizeComposerFileMentionsState(raw: unknown): ComposerFileMentionsState {
   if (!raw || typeof raw !== "object") return EMPTY_COMPOSER_FILE_MENTIONS_STATE;
   const rawWorkspaces = (raw as Record<string, unknown>).workspaces;
@@ -386,7 +406,11 @@ export function sanitizeComposerFileMentionsState(raw: unknown): ComposerFileMen
       updatedAtMs: finiteTimestamp(record.updatedAtMs),
     };
     if (!isWorkspaceStateEmpty(workspace)) {
-      workspaces[key] = workspace;
+      const normalizedKey = normalizePersistedWorkspaceKey(key);
+      const existing = workspaces[normalizedKey];
+      if (!existing || workspace.updatedAtMs >= existing.updatedAtMs) {
+        workspaces[normalizedKey] = workspace;
+      }
     }
   }
   return { workspaces: pruneExcessWorkspaces(workspaces) };

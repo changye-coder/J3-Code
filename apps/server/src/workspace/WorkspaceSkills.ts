@@ -12,15 +12,16 @@ import {
   type ProjectSkillFailureReason,
   type WorkspaceSkillRoot,
 } from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -248,6 +249,7 @@ function matchesReceipt(
 }
 
 const make = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const serverConfig = yield* ServerConfig.ServerConfig;
@@ -289,20 +291,15 @@ const make = Effect.gen(function* () {
       version: 1,
       entries: entries.slice(-MAX_MANAGED_RECEIPTS),
     }).pipe(Effect.mapError((cause) => skillError(cwd, relativePath, "io", cause)));
-    const tempPath = `${receiptsPath}.${process.pid}.${yield* Random.nextInt}.tmp`;
-    yield* Effect.tryPromise({
-      try: async () => {
-        await NodeFSP.mkdir(path.dirname(receiptsPath), { recursive: true });
-        await NodeFSP.writeFile(tempPath, `${payload}\n`, { encoding: "utf8", mode: 0o600 });
-        try {
-          await NodeFSP.rename(tempPath, receiptsPath);
-        } catch (error) {
-          await NodeFSP.unlink(tempPath).catch(() => undefined);
-          throw error;
-        }
-      },
-      catch: (cause) => skillError(cwd, relativePath, "io", cause),
-    });
+    yield* writeFileStringAtomically({
+      filePath: receiptsPath,
+      contents: `${payload}\n`,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(HostProcess.Platform, platform),
+      Effect.mapError((cause) => skillError(cwd, relativePath, "io", cause)),
+    );
   });
 
   const assertKnownWorkspace = (cwd: string, relativePath: string) =>

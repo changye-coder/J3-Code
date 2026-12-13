@@ -19,6 +19,24 @@ import { randomUUID } from "./lib/utils";
 
 export const COMPOSER_CUSTOM_COMMANDS_STORAGE_KEY = "t3code:composer-custom-commands:v1";
 
+const composerCustomCommandsStorage = resolveStorage(
+  typeof window === "undefined" ? undefined : window.localStorage,
+);
+
+function readPersistedComposerCustomCommandsState(): ComposerCustomCommandsState | null {
+  try {
+    const raw = composerCustomCommandsStorage.getItem(COMPOSER_CUSTOM_COMMANDS_STORAGE_KEY);
+    if (typeof raw !== "string") return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const state = (parsed as { state?: unknown }).state;
+    if (!state || typeof state !== "object" || Array.isArray(state)) return null;
+    return sanitizeComposerCustomCommandsState(state);
+  } catch {
+    return null;
+  }
+}
+
 interface ComposerCustomCommandsStoreState extends ComposerCustomCommandsState {
   upsertCustomCommand: (
     workspaceScope: CustomCommandWorkspaceScope | null,
@@ -45,8 +63,9 @@ export const useComposerCustomCommandsStore = create<ComposerCustomCommandsStore
       upsertCustomCommand: (workspaceScope, input) => {
         const id = input.id?.trim() || randomUUID();
         const nowMs = Date.now();
-        set((state) =>
-          upsertCustomCommandInState(state, workspaceScope, {
+        set((state) => {
+          const base = readPersistedComposerCustomCommandsState() ?? state;
+          return upsertCustomCommandInState(base, workspaceScope, {
             id,
             name: input.name,
             description: input.description,
@@ -54,20 +73,21 @@ export const useComposerCustomCommandsStore = create<ComposerCustomCommandsStore
             parameters: input.parameters,
             scope: input.scope,
             nowMs,
-          }),
-        );
+          });
+        });
         return id;
       },
       deleteCustomCommand: (workspaceScope, commandId, scope) => {
-        set((state) => deleteCustomCommandInState(state, workspaceScope, commandId, scope));
+        set((state) => {
+          const base = readPersistedComposerCustomCommandsState() ?? state;
+          return deleteCustomCommandInState(base, workspaceScope, commandId, scope);
+        });
       },
     }),
     {
       name: COMPOSER_CUSTOM_COMMANDS_STORAGE_KEY,
       version: 1,
-      storage: createJSONStorage(() =>
-        resolveStorage(typeof window === "undefined" ? undefined : window.localStorage),
-      ),
+      storage: createJSONStorage(() => composerCustomCommandsStorage),
       partialize: (state): ComposerCustomCommandsState => ({
         personal: state.personal,
         byWorkspace: state.byWorkspace,
@@ -79,6 +99,19 @@ export const useComposerCustomCommandsStore = create<ComposerCustomCommandsStore
     },
   ),
 );
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== COMPOSER_CUSTOM_COMMANDS_STORAGE_KEY) return;
+    if (event.key === null) {
+      useComposerCustomCommandsStore.setState(EMPTY_COMPOSER_CUSTOM_COMMANDS_STATE);
+      return;
+    }
+    void useComposerCustomCommandsStore.persist.rehydrate();
+  };
+  window.addEventListener("storage", handleStorage);
+  import.meta.hot?.dispose(() => window.removeEventListener("storage", handleStorage));
+}
 
 export function usePersonalCustomCommands(): ReadonlyArray<CustomCommand> {
   return useComposerCustomCommandsStore((state) => selectPersonalCustomCommands(state));

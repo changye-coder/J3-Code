@@ -826,6 +826,19 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
             ".env",
           ]);
 
+          // Kind-filtered searches must not report valid paths of the other kind as missing.
+          const filesOnlyWithDirPin = yield* workspaceEntries.search({
+            cwd,
+            query: "",
+            limit: 10,
+            kind: "file",
+            composerMention: true,
+            priorityPaths: [".plans", "deep/a/b/c/d/e/f/g/report.csv", ".plans/deleted-file.md"],
+          });
+          expect(filesOnlyWithDirPin.entries.every((entry) => entry.kind === "file")).toBe(true);
+          expect(filesOnlyWithDirPin.entries[0]?.path).toBe("deep/a/b/c/d/e/f/g/report.csv");
+          expect(filesOnlyWithDirPin.missingPriorityPaths).toEqual([".plans/deleted-file.md"]);
+
           // Refresh invalidates the cached snapshot so newly added gitignored files appear.
           yield* writeTextFile(cwd, ".plans/new-report.md", "# New\n");
           yield* workspaceEntries.refresh(cwd);
