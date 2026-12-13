@@ -24,6 +24,32 @@ import {
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import {
+  getSkillSourceCopy,
+  resolveProviderSkillPresentation,
+} from "@t3tools/client-runtime/skill-presentation";
+import {
+  BUILTIN_SLASH_COMMAND_ALIASES,
+  collectReservedSlashCommandNames,
+  compareProviderSlashCommands,
+  getSlashCommandSourceCopy,
+  resolveProviderSlashCommandPresentation,
+  scoreEnglishSlashCommandQuery,
+  type SlashCommandSourceKind,
+} from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  type CustomCommand,
+  type CustomCommandScopeKind,
+  type CustomCommandWorkspaceScope,
+  formatCustomCommandInsertion,
+  formatCustomCommandParameterLabel,
+  formatCustomCommandSignature,
+  selectEffectiveCustomCommands,
+  selectPersonalCustomCommands,
+  selectWorkspaceCustomCommands,
+  syncCustomCommandParameters,
+  validateCustomCommandDraft,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import {
   AuthFilesystemReadScope,
   type ComposerContextRecord,
   type EnvironmentId,
@@ -76,6 +102,13 @@ import { MACHINE_SYMBOLS } from "../settings/EnvironmentRows.tsx";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { randomUUID } from "../../platform/native.ts";
+import {
+  deleteNitroCustomCommand,
+  readNitroCustomCommandsState,
+  upsertNitroCustomCommand,
+  useNitroCustomCommandsState,
+} from "../../state/composerCustomCommands.ts";
+import { preferencesAtom } from "../../state/preferences.ts";
 import { addComposerDraftRecord, setFreshSessionPending } from "../../state/composerDrafts.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { pullRequests } from "../../state/forge.ts";
@@ -91,7 +124,7 @@ import {
 import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
-import { showAlert } from "../../ui/uikit.ts";
+import { chooseOption, confirmAlert, prompt as promptInput, showAlert } from "../../ui/uikit.ts";
 import { useComposerLocalCommands } from "./composerLocalCommands.ts";
 
 // apps/mobile's useComposerPathSearch.
@@ -104,6 +137,8 @@ type CommandItem =
   | {
       readonly id: string;
       readonly type: "model-picker";
+      readonly sourceKind?: SlashCommandSourceKind | undefined;
+      readonly aliases?: ReadonlyArray<string> | undefined;
       readonly label: string;
       readonly description: string;
     }
@@ -112,6 +147,8 @@ type CommandItem =
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
       readonly command: "side" | "btw" | "clear" | "usage";
+      readonly sourceKind?: SlashCommandSourceKind | undefined;
+      readonly aliases?: ReadonlyArray<string> | undefined;
       readonly label: string;
       readonly description: string;
     }
@@ -119,7 +156,18 @@ type CommandItem =
       readonly id: string;
       readonly type: "provider-slash-command";
       readonly command: ServerProviderSlashCommand;
+      readonly sourceKind?: SlashCommandSourceKind | undefined;
+      readonly aliases?: ReadonlyArray<string> | undefined;
       readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
+      readonly type: "custom-command";
+      readonly command: CustomCommand;
+      readonly sourceKind: "custom-project" | "custom-personal";
+      readonly label: string;
+      readonly parameterHint?: string | undefined;
       readonly description: string;
     }
   | {
@@ -167,8 +215,12 @@ type CommandItem =
       readonly description: string;
     };
 
-/** Replaces the trigger's range of the draft with `replacement`. */
-export type ComposerMenuEdit = (trigger: ComposerTrigger, replacement: string) => void;
+/** Replaces the trigger's range of the draft with `replacement`, optionally setting cursor offset within it. */
+export type ComposerMenuEdit = (
+  trigger: ComposerTrigger,
+  replacement: string,
+  cursorOffset?: number,
+) => void;
 
 const IDLE_REFRESH = Atom.make<unknown>(null);
 const NO_PROJECT = Atom.make(null);
@@ -188,7 +240,11 @@ const NO_PEER_LINK_NAMES = Atom.make(
 );
 
 /** apps/mobile's composerSlashSkillSearch: lower is better, null when the skill does not match. */
-function scoreSlashSkillQuery(skill: ServerProviderSkill, query: string): number | null {
+function scoreSlashSkillQuery(
+  skill: ServerProviderSkill,
+  query: string,
+  presentation: ReturnType<typeof resolveProviderSkillPresentation>,
+): number | null {
   if (!skill.enabled) return null;
   const normalizedQuery = providerSkillSearchText(query);
   const skillQuery =
@@ -206,7 +262,15 @@ function scoreSlashSkillQuery(skill: ServerProviderSkill, query: string): number
       prefixBase: 2,
       boundaryBase: 4,
       includesBase: 6,
-      boundaryMarkers: ["-", "_", "/"],
+      boundaryMarkers: ["-", "_", "/", ":"],
+    }),
+    scoreQueryMatch({
+      value: providerSkillSearchText(presentation.title),
+      query: skillQuery,
+      exactBase: 1,
+      prefixBase: 3,
+      boundaryBase: 5,
+      includesBase: 7,
     }),
     scoreQueryMatch({
       value: providerSkillSearchText(skill.displayName),
@@ -215,6 +279,14 @@ function scoreSlashSkillQuery(skill: ServerProviderSkill, query: string): number
       prefixBase: 3,
       boundaryBase: 5,
       includesBase: 7,
+    }),
+    scoreQueryMatch({
+      value: providerSkillSearchText(presentation.description),
+      query: skillQuery,
+      exactBase: 18,
+      prefixBase: 20,
+      boundaryBase: 22,
+      includesBase: 24,
     }),
     scoreQueryMatch({
       value: providerSkillSearchText(skill.shortDescription),
@@ -232,17 +304,29 @@ function scoreSlashSkillQuery(skill: ServerProviderSkill, query: string): number
       boundaryBase: 34,
       includesBase: 36,
     }),
+    ...presentation.searchTerms.map((term) =>
+      scoreQueryMatch({
+        value: providerSkillSearchText(term),
+        query: skillQuery,
+        exactBase: 38,
+        prefixBase: 40,
+        includesBase: 43,
+      }),
+    ),
   ].filter((score): score is number => score !== null);
   return scores.length > 0 ? Math.min(...scores) : null;
 }
 
-function skillItem(skill: ServerProviderSkill, label: string): CommandItem {
+function skillItem(
+  skill: ServerProviderSkill,
+  presentation: ReturnType<typeof resolveProviderSkillPresentation>,
+): CommandItem {
   return {
     id: `skill:${skill.name}`,
     type: "skill",
     skill,
-    label,
-    description: skill.shortDescription ?? skill.description ?? "",
+    label: presentation.title,
+    description: presentation.description,
   };
 }
 
@@ -254,86 +338,196 @@ const PULL_REQUEST_STATE_LABELS = {
   merged: msg({ context: "pull request state" })`merged`,
 } as const;
 
-/** `/`: apps/mobile's T3 and provider commands, then skills. */
+/** `/`: built-in, custom, provider commands, and (when opted in) skills. */
 function slashItems(input: {
   readonly trigger: ComposerTrigger;
   readonly provider: ServerProvider | null;
   readonly cwd: string | null;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
+  readonly customCommands: ReadonlyArray<CustomCommand>;
+  readonly showSkillsInSlashMenu: boolean;
   readonly resolve: MessageResolver;
 }): CommandItem[] {
   const { resolve } = input;
-  const query = input.trigger.query.toLowerCase();
-  const items: CommandItem[] = "model".includes(query)
-    ? [
-        {
-          id: "cmd:model",
-          type: "model-picker",
-          label: "/model",
-          description: resolve(msg("Switch model")),
-        },
-      ]
-    : [];
+  const query = input.trigger.query.trim();
+  const builtInItems: Array<Extract<CommandItem, { type: "model-picker" | "command" }>> = [
+    {
+      id: "cmd:model",
+      type: "model-picker",
+      sourceKind: "builtin",
+      aliases: BUILTIN_SLASH_COMMAND_ALIASES.model,
+      label: "/model",
+      description: resolve(msg("Switch model")),
+    },
+  ];
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
-  const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
-  const local = (command: "side" | "btw" | "clear" | "usage", description: string) => {
-    if (command.includes(query)) {
-      items.push({
-        id: `cmd:${command}`,
-        type: "command",
-        command,
-        label: `/${command}`,
-        description,
-      });
-    }
+  const visibleSkills = getProviderSkillsForSlashMenu(skills, input.showSkillsInSlashMenu);
+  const addLocal = (
+    command: "side" | "btw" | "clear" | "usage",
+    label: string,
+    description: string,
+    aliases?: ReadonlyArray<string>,
+  ) => {
+    builtInItems.push({
+      id: `cmd:${command}`,
+      type: "command",
+      command,
+      sourceKind: "builtin",
+      aliases,
+      label,
+      description,
+    });
   };
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.trigger.rangeStart === 0 && input.local.sideChatUnavailableReason === null) {
-    local("side", resolve(msg("Ask a side question in a new side chat")));
-    local("btw", resolve(msg("Same as /side")));
+    addLocal(
+      "side",
+      "/side",
+      resolve(msg("Ask a side question in a new side chat")),
+      BUILTIN_SLASH_COMMAND_ALIASES.side,
+    );
+    addLocal("btw", "/btw", resolve(msg("Same as /side")), BUILTIN_SLASH_COMMAND_ALIASES.btw);
   }
   if (input.trigger.rangeStart === 0 && input.local.offersFreshSession) {
-    local("clear", resolve(msg("Start a fresh session")));
-  }
-  if (input.trigger.rangeStart === 0 && input.provider) {
-    const commands = getProviderSlashCommandsForSlashMenu(
-      resolveProviderSlashCommandsForCwd(input.provider, input.cwd),
-      visibleSkills,
+    addLocal(
+      "clear",
+      "/clear",
+      resolve(msg("Start a fresh session")),
+      BUILTIN_SLASH_COMMAND_ALIASES.clear,
     );
+  }
+  const providerItems: Array<Extract<CommandItem, { type: "provider-slash-command" }>> = [];
+  if (input.trigger.rangeStart === 0 && input.provider) {
+    const commands = [
+      ...getProviderSlashCommandsForSlashMenu(
+        resolveProviderSlashCommandsForCwd(input.provider, input.cwd),
+        skills,
+      ),
+    ].sort(compareProviderSlashCommands);
     for (const command of commands) {
-      if (!command.name.toLowerCase().includes(query)) continue;
       if (command.name === "clear" && input.local.offersFreshSession) continue;
-      // Opens the Usage tab; sent as text, the provider would not know it.
-      if (command.name === USAGE_LIMITS_COMMAND.name) {
-        if (input.local.offersUsageLimits) local("usage", command.description ?? "");
-        continue;
-      }
       if (command.name === "compact" && !input.local.hasCompactableConversation) continue;
       if (!input.hasThread && input.provider.driver === "codex" && command.name === "feedback") {
         continue;
       }
-      items.push({
+      const presentation = resolveProviderSlashCommandPresentation(command, {
+        driver: input.provider.driver,
+        providerDisplayName: input.provider.displayName,
+        resolve,
+      });
+      // Opens the Usage tab; sent as text, the provider would not know it.
+      if (command.name === USAGE_LIMITS_COMMAND.name) {
+        if (input.local.offersUsageLimits) {
+          addLocal(
+            "usage",
+            `/${USAGE_LIMITS_COMMAND.name}`,
+            presentation.description,
+            presentation.aliases,
+          );
+        }
+        continue;
+      }
+      providerItems.push({
         id: `pcmd:${command.name}`,
         type: "provider-slash-command",
         command,
+        sourceKind: presentation.sourceKind,
+        aliases: presentation.aliases,
         label: `/${command.name}`,
-        description: command.description ?? "",
+        description: presentation.description,
       });
     }
   }
-  const ranked = visibleSkills
+  const customItems: Array<Extract<CommandItem, { type: "custom-command" }>> =
+    input.customCommands.map((command) => ({
+      id: `ccmd:${command.scope}:${command.id}`,
+      type: "custom-command",
+      command,
+      sourceKind: command.scope === "project" ? "custom-project" : "custom-personal",
+      label: `/${command.name}`,
+      parameterHint:
+        command.parameters.length > 0
+          ? `(${command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`
+          : undefined,
+      description: command.description || resolve(msg("Custom prompt command")),
+    }));
+
+  const orderedCommands: Array<
+    Extract<
+      CommandItem,
+      { type: "model-picker" | "command" | "provider-slash-command" | "custom-command" }
+    >
+  > = [...builtInItems, ...customItems, ...providerItems];
+
+  const matchedCommands = query
+    ? (() => {
+        const ranked: Array<{
+          item: (typeof orderedCommands)[number];
+          score: number;
+          tieBreaker: string;
+        }> = [];
+        for (let index = 0; index < orderedCommands.length; index += 1) {
+          const item = orderedCommands[index]!;
+          const name =
+            item.type === "model-picker"
+              ? "model"
+              : item.type === "command"
+                ? item.command === "usage"
+                  ? USAGE_LIMITS_COMMAND.name
+                  : item.command
+                : item.type === "custom-command"
+                  ? item.command.name
+                  : item.command.name;
+          const score = scoreEnglishSlashCommandQuery({
+            name,
+            aliases: item.type === "custom-command" ? undefined : item.aliases,
+            query,
+          });
+          if (score === null) continue;
+          const groupRank =
+            item.type === "model-picker" || item.type === "command"
+              ? "0"
+              : item.type === "custom-command"
+                ? item.sourceKind === "custom-project"
+                  ? "1"
+                  : "2"
+                : "3";
+          insertRankedSearchResult(
+            ranked,
+            {
+              item,
+              score,
+              tieBreaker: `${groupRank}\u0000${String(index).padStart(5, "0")}\u0000${name}`,
+            },
+            Number.POSITIVE_INFINITY,
+          );
+        }
+        return ranked.map((entry) => entry.item);
+      })()
+    : orderedCommands;
+
+  const rankedSkills = visibleSkills
     .flatMap((skill) => {
-      const score = scoreSlashSkillQuery(skill, query);
-      return score === null ? [] : [{ skill, score }];
+      const presentation = resolveProviderSkillPresentation(skill, {
+        resolve,
+        cwd: input.cwd,
+      });
+      const score = scoreSlashSkillQuery(skill, query.toLowerCase(), presentation);
+      return score === null ? [] : [{ skill, presentation, score }];
     })
     .sort((left, right) => left.score - right.score)
-    .map(({ skill }) => skillItem(skill, `skill:${skill.name}`));
-  return [...items, ...ranked];
+    .map(({ skill, presentation }) => skillItem(skill, presentation));
+  return [...matchedCommands, ...rankedSkills];
 }
 
 /** `$`: apps/mobile's skill ranking, 20 at most. */
-function skillItems(trigger: ComposerTrigger, provider: ServerProvider | null, cwd: string | null) {
+function skillItems(
+  trigger: ComposerTrigger,
+  provider: ServerProvider | null,
+  cwd: string | null,
+  resolve: MessageResolver,
+) {
   const skills = dedupeProviderSkillsByName(
     (provider ? resolveProviderSkillsForCwd(provider, cwd) : []).filter(
       isProviderSkillUserInvocable,
@@ -343,11 +537,21 @@ function skillItems(trigger: ComposerTrigger, provider: ServerProvider | null, c
     normalizeSearchQuery(trigger.query, { trimLeadingPattern: /^\p{Sc}+/u }),
   );
   if (!query) {
-    return skills.slice(0, 20).map((skill) => skillItem(skill, skill.displayName ?? skill.name));
+    return skills
+      .slice(0, 20)
+      .map((skill) => skillItem(skill, resolveProviderSkillPresentation(skill, { resolve, cwd })));
   }
-  const ranked: Array<{ item: ServerProviderSkill; score: number; tieBreaker: string }> = [];
+  const ranked: Array<{
+    item: {
+      readonly skill: ServerProviderSkill;
+      readonly presentation: ReturnType<typeof resolveProviderSkillPresentation>;
+    };
+    score: number;
+    tieBreaker: string;
+  }> = [];
   for (const skill of skills) {
-    const displayLabel = providerSkillSearchText(skill.displayName ?? skill.name);
+    const presentation = resolveProviderSkillPresentation(skill, { resolve, cwd });
+    const displayLabel = providerSkillSearchText(presentation.title);
     const scores = [
       scoreQueryMatch({
         value: providerSkillSearchText(skill.name),
@@ -357,7 +561,7 @@ function skillItems(trigger: ComposerTrigger, provider: ServerProvider | null, c
         boundaryBase: 4,
         includesBase: 6,
         fuzzyBase: 100,
-        boundaryMarkers: ["-", "_", "/"],
+        boundaryMarkers: ["-", "_", "/", ":"],
       }),
       scoreQueryMatch({
         value: displayLabel,
@@ -366,7 +570,24 @@ function skillItems(trigger: ComposerTrigger, provider: ServerProvider | null, c
         prefixBase: 3,
         boundaryBase: 5,
         includesBase: 7,
+        fuzzyBase: 108,
+      }),
+      scoreQueryMatch({
+        value: providerSkillSearchText(skill.displayName),
+        query,
+        exactBase: 1,
+        prefixBase: 3,
+        boundaryBase: 5,
+        includesBase: 7,
         fuzzyBase: 110,
+      }),
+      scoreQueryMatch({
+        value: providerSkillSearchText(presentation.description),
+        query,
+        exactBase: 18,
+        prefixBase: 20,
+        boundaryBase: 22,
+        includesBase: 24,
       }),
       scoreQueryMatch({
         value: providerSkillSearchText(skill.shortDescription),
@@ -384,12 +605,21 @@ function skillItems(trigger: ComposerTrigger, provider: ServerProvider | null, c
         boundaryBase: 34,
         includesBase: 36,
       }),
+      ...presentation.searchTerms.map((term) =>
+        scoreQueryMatch({
+          value: providerSkillSearchText(term),
+          query,
+          exactBase: 38,
+          prefixBase: 40,
+          includesBase: 43,
+        }),
+      ),
     ].filter((score): score is number => score !== null);
     if (scores.length > 0) {
       insertRankedSearchResult(
         ranked,
         {
-          item: skill,
+          item: { skill, presentation },
           score: Math.min(...scores),
           tieBreaker: `${displayLabel}\u0000${skill.name}`,
         },
@@ -397,7 +627,7 @@ function skillItems(trigger: ComposerTrigger, provider: ServerProvider | null, c
       );
     }
   }
-  return ranked.map(({ item }) => skillItem(item, item.displayName ?? item.name));
+  return ranked.map(({ item: { skill, presentation } }) => skillItem(skill, presentation));
 }
 
 /** `@` models: any ready provider's, as apps/mobile mentions them. */
@@ -448,6 +678,8 @@ function replacementFor(item: CommandItem): string {
       return `$${item.skill.name} `;
     case "provider-slash-command":
       return `/${item.command.name} `;
+    case "custom-command":
+      return formatCustomCommandInsertion(item.command).replacement;
     case "model":
       return `${formatComposerModelMention(item.option.selection.instanceId, item.option.selection.model)} `;
     case "model-picker":
@@ -473,6 +705,7 @@ function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: 
             cwd: settledCwd,
             query: settledQuery.slice(0, 256).replace(/[\uD800-\uDBFF]$/, ""),
             limit: PATH_SEARCH_LIMIT,
+            composerMention: true,
           },
         })
       : NO_ENTRIES,
@@ -592,7 +825,11 @@ function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) 
         : fileIconName(item.path)
       : item.type === "skill"
         ? SKILL_SOURCE_SYMBOL[resolveProviderSkillSourceKind(item.skill)]
-        : "terminal";
+        : item.type === "custom-command"
+          ? item.sourceKind === "custom-project"
+            ? "folder"
+            : "person.crop.circle"
+          : "terminal";
   return <Icon name={name} size={item.type === "path" ? 16 : 14} color={theme.iconSubtle} />;
 }
 
@@ -618,6 +855,7 @@ function groupLabel(
 function Row(props: {
   readonly item: CommandItem;
   readonly slashSkill: boolean;
+  readonly sourceBadge: string | null;
   readonly onPress: () => void;
 }) {
   const theme = useTheme();
@@ -654,7 +892,22 @@ function Row(props: {
             numberOfLines={1}
             iosRenderer="label"
           >
-            {formatProviderSkillDisplayName(item.skill)}
+            {item.label || formatProviderSkillDisplayName(item.skill)}
+          </Text>
+        </View>
+      ) : item.type === "custom-command" && item.parameterHint ? (
+        <View layout={{ flexDirection: "row", alignItems: "baseline", flexShrink: 0, gap: 4 }}>
+          <Text
+            fontSize={16}
+            fontWeight="medium"
+            color={theme.foreground}
+            numberOfLines={1}
+            iosRenderer="core-text"
+          >
+            {item.label}
+          </Text>
+          <Text fontSize={12} color={theme.muted} numberOfLines={1} iosRenderer="label">
+            {item.parameterHint}
           </Text>
         </View>
       ) : (
@@ -669,7 +922,11 @@ function Row(props: {
           {item.label}
         </Text>
       )}
-      {item.description === "" ? null : (
+      {item.description === "" ? (
+        props.sourceBadge === null ? null : (
+          <View layout={{ flex: 1 }} />
+        )
+      ) : (
         <Text
           fontSize={13}
           color={theme.muted}
@@ -679,6 +936,18 @@ function Row(props: {
           layout={{ flex: 1, minWidth: 0 }}
         >
           {item.description}
+        </Text>
+      )}
+      {props.sourceBadge === null ? null : (
+        <Text
+          fontSize={11}
+          fontWeight="medium"
+          color={theme.tertiary}
+          numberOfLines={1}
+          iosRenderer="label"
+          layout={{ flexShrink: 0 }}
+        >
+          {props.sourceBadge}
         </Text>
       )}
     </Pressable>
@@ -756,6 +1025,23 @@ function MenuPopover(props: {
       link.label,
     ]),
   );
+  const customCommandsState = useNitroCustomCommandsState();
+  const showSkillsInSlashMenu = useAtomValue(
+    preferencesAtom,
+    (preferences) => preferences.showSkillsInSlashMenu,
+  );
+  const workspaceScope: CustomCommandWorkspaceScope | null = props.cwd
+    ? { environmentId, cwd: props.cwd }
+    : null;
+  const providerSlashCommands = props.provider
+    ? resolveProviderSlashCommandsForCwd(props.provider, props.cwd)
+    : [];
+  const reservedSlashNames = collectReservedSlashCommandNames(providerSlashCommands);
+  const effectiveCustomCommands = selectEffectiveCustomCommands(
+    customCommandsState,
+    workspaceScope,
+    reservedSlashNames,
+  );
   const items: CommandItem[] =
     trigger.kind === "slash-command"
       ? slashItems({
@@ -764,10 +1050,12 @@ function MenuPopover(props: {
           cwd: props.cwd,
           hasThread: props.hasThread,
           local: props.local,
+          customCommands: effectiveCustomCommands,
+          showSkillsInSlashMenu,
           resolve: m,
         })
       : trigger.kind === "skill"
-        ? skillItems(trigger, props.provider, props.cwd)
+        ? skillItems(trigger, props.provider, props.cwd, m)
         : trigger.kind === "pull-request"
           ? pullRequestSearch.entries.map((entry): CommandItem => ({
               id: `pr:${entry.projectId}:${threadPullRequestKeyOf(entry)}`,
@@ -827,15 +1115,124 @@ function MenuPopover(props: {
                 };
               }),
             ];
-  const pullRequestNotice =
-    trigger.kind !== "pull-request" || items.length > 0
+  const emptyNotice =
+    items.length > 0
       ? null
-      : props.projectId === null || props.repository === null
-        ? m(msg("Pull requests are unavailable for this project."))
-        : pullRequestSearch.pending
-          ? m(msg("Loading…"))
-          : m(msg("No matching pull requests."));
-  if (items.length === 0 && pullRequestNotice === null) return null;
+      : trigger.kind === "pull-request"
+        ? props.projectId === null || props.repository === null
+          ? m(msg("Pull requests are unavailable for this project."))
+          : pullRequestSearch.pending
+            ? m(msg("Loading…"))
+            : m(msg("No matching pull requests."))
+        : trigger.kind === "slash-command"
+          ? m(msg("No matching commands."))
+          : null;
+  if (items.length === 0 && emptyNotice === null) return null;
+  const providerCommandNameSet = new Set(
+    providerSlashCommands.map((cmd) => cmd.name.trim().toLowerCase()).filter(Boolean),
+  );
+  const createOrEditCustomCommand = async (existing?: CustomCommand) => {
+    const rawName = await promptInput({
+      title: existing ? m(msg("Edit custom command")) : m(msg("Command name (English)")),
+      initialValue: existing?.name ?? "",
+      confirmText: m(msg("Next")),
+    });
+    if (rawName === undefined) return;
+    let scope: CustomCommandScopeKind = existing?.scope ?? "personal";
+    if (workspaceScope !== null) {
+      const scopeChoice = await chooseOption(m(msg("Scope")), [
+        { title: m(msg("All projects")), selected: scope === "personal" },
+        { title: m(msg("Current project")), selected: scope === "project" },
+      ]);
+      if (scopeChoice < 0) return;
+      scope = scopeChoice === 1 ? "project" : "personal";
+    }
+    const rawDescription = await promptInput({
+      title: m(msg("Description")),
+      initialValue: existing?.description ?? "",
+      confirmText: m(msg("Next")),
+    });
+    if (rawDescription === undefined) return;
+    const rawTemplate = await promptInput({
+      title: m(msg("Prompt template")),
+      initialValue: existing?.template ?? "",
+      confirmText: existing ? m(msg("Save changes")) : m(msg("Create command")),
+    });
+    if (rawTemplate === undefined) return;
+    const validation = validateCustomCommandDraft({
+      rawName,
+      template: rawTemplate,
+      scope,
+      editingId: existing?.id,
+      state: readNitroCustomCommandsState(),
+      workspaceScope,
+      providerCommandNames: providerCommandNameSet,
+      resolve: m,
+    });
+    if (!validation.ok) {
+      void showAlert(
+        m(msg("Invalid custom command")),
+        validation.nameError ?? validation.scopeError ?? validation.templateError ?? "",
+      );
+      return;
+    }
+    const parameters = syncCustomCommandParameters(rawTemplate, existing?.parameters ?? []);
+    upsertNitroCustomCommand(workspaceScope, {
+      id: existing?.id,
+      name: validation.normalizedName,
+      description: rawDescription,
+      template: rawTemplate,
+      parameters,
+      scope,
+    });
+  };
+  const openManageCustomCommands = async () => {
+    const currentState = readNitroCustomCommandsState();
+    const projectList = selectWorkspaceCustomCommands(currentState, workspaceScope);
+    const personalList = selectPersonalCustomCommands(currentState);
+    const all = [
+      ...[...projectList].sort((a, b) => a.name.localeCompare(b.name)),
+      ...[...personalList].sort((a, b) => a.name.localeCompare(b.name)),
+    ];
+    if (all.length === 0) {
+      await createOrEditCustomCommand();
+      return;
+    }
+    const pickedIndex = await chooseOption(m(msg("Custom commands")), [
+      ...all.map((cmd) => ({
+        title: `${formatCustomCommandSignature(cmd)} · ${getSlashCommandSourceCopy(cmd.scope === "project" ? "custom-project" : "custom-personal", m).badge}`,
+        selected: false,
+      })),
+      { title: m(msg("New command")), selected: false },
+    ]);
+    if (pickedIndex < 0) return;
+    if (pickedIndex === all.length) {
+      await createOrEditCustomCommand();
+      return;
+    }
+    const target = all[pickedIndex]!;
+    const action = await chooseOption(formatCustomCommandSignature(target), [
+      { title: m(msg("Insert")), selected: false },
+      { title: m(msg("Edit")), selected: false },
+      { title: m(msg("Delete")), selected: false },
+    ]);
+    if (action === 0) {
+      const insertion = formatCustomCommandInsertion(target);
+      props.onEdit(trigger, insertion.replacement, insertion.cursorOffset);
+    } else if (action === 1) {
+      await createOrEditCustomCommand(target);
+    } else if (action === 2) {
+      const confirmed = await confirmAlert({
+        title: m(msg`Delete /${{ name: target.name }}?`),
+        message: m(msg("This removes the custom command from your local configuration.")),
+        confirmTitle: m(msg("Delete")),
+        destructive: true,
+      });
+      if (confirmed) {
+        deleteNitroCustomCommand(workspaceScope, target.id, target.scope);
+      }
+    }
+  };
   const label = groupLabel(trigger.kind, items, m)?.toLocaleUpperCase() ?? null;
   // Mentions put their chip in the text and the record it names in the draft's context.
   const attach = (record: ComposerContextRecord) => {
@@ -874,6 +1271,11 @@ function MenuPopover(props: {
       default:
         break;
     }
+    if (item.type === "custom-command") {
+      const insertion = formatCustomCommandInsertion(item.command);
+      props.onEdit(trigger, insertion.replacement, insertion.cursorOffset);
+      return;
+    }
     props.onEdit(trigger, replacementFor(item));
     if (item.type === "model-picker") openModelPicker(props.threadRef);
     if (item.type === "command" && item.command === "clear") {
@@ -910,7 +1312,7 @@ function MenuPopover(props: {
           {label}
         </Text>
       )}
-      {pullRequestNotice === null ? (
+      {emptyNotice === null ? (
         <ScrollView layout={{ flex: undefined, maxHeight: MAX_LIST_HEIGHT }}>
           <ScrollViewContent>
             {items.map((item, index) => (
@@ -921,6 +1323,17 @@ function MenuPopover(props: {
                 <Row
                   item={item}
                   slashSkill={trigger.kind === "slash-command" && item.type === "skill"}
+                  sourceBadge={
+                    item.type === "skill"
+                      ? getSkillSourceCopy(resolveProviderSkillSourceKind(item.skill), m).badge
+                      : item.type === "custom-command"
+                        ? getSlashCommandSourceCopy(item.sourceKind, m).badge
+                        : item.type === "model-picker" || item.type === "command"
+                          ? getSlashCommandSourceCopy(item.sourceKind ?? "builtin", m).badge
+                          : item.type === "provider-slash-command"
+                            ? getSlashCommandSourceCopy(item.sourceKind ?? "provider", m).badge
+                            : null
+                  }
                   onPress={() => select(item)}
                 />
               </View>
@@ -933,9 +1346,36 @@ function MenuPopover(props: {
           color={theme.tertiary}
           layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 10 }}
         >
-          {pullRequestNotice}
+          {emptyNotice}
         </Text>
       )}
+      {trigger.kind === "slash-command" ? (
+        <View>
+          <View layout={{ height: 0.5 }} style={{ background: theme.border }} />
+          <View
+            layout={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingLeft: 14,
+              paddingRight: 14,
+              paddingTop: 8,
+              paddingBottom: 8,
+            }}
+          >
+            <Pressable onPress={() => void createOrEditCustomCommand()}>
+              <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+                {m(msg("New command"))}
+              </Text>
+            </Pressable>
+            <Pressable onPress={() => void openManageCustomCommands()}>
+              <Text fontSize={12} fontWeight="medium" color={theme.muted}>
+                {m(msg("Manage commands"))}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }

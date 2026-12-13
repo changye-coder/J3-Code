@@ -22,6 +22,15 @@ import {
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
+import { collectReservedSlashCommandNames } from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  expandCustomCommandsInPrompt,
+  selectEffectiveCustomCommands,
+  shiftCustomCommandInvocationsForPrefixedText,
+  trimExpandedCustomCommands,
+  withCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
 import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
@@ -99,6 +108,7 @@ import {
   collectInlineContextIds,
   ensureInlineContextReferences,
   formatInlineContextReference,
+  removeInlineContextReference,
 } from "../../lib/composerContextReferences";
 import {
   asKnownContextRecord,
@@ -106,6 +116,7 @@ import {
   copyableAttachmentContextRecord,
   previewAnnotationContextReference,
   responseContextReference,
+  terminalContextReference,
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -656,11 +667,68 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
+    const expandCustomCommandsForSend = (rawPrompt: string, ctx: NonNullable<typeof sendCtx>) => {
+      const workspaceCwd =
+        ctx.workspaceCwd ?? activeThread?.worktreePath ?? activeProject?.workspaceRoot ?? null;
+      const reservedNames = collectReservedSlashCommandNames(ctx.selectedProviderSlashCommands);
+      const effectiveCommands = selectEffectiveCustomCommands(
+        useComposerCustomCommandsStore.getState(),
+        workspaceCwd !== null ? { environmentId, cwd: workspaceCwd } : null,
+        reservedNames,
+      );
+      return expandCustomCommandsInPrompt({
+        prompt: rawPrompt,
+        commands: effectiveCommands,
+        reservedNames,
+        resolve: m,
+      });
+    };
+    const reportCustomCommandFailure = (message: string) => {
+      if (isCurrentRouteThread() && composerRef.current) {
+        composerRef.current.reportSubmissionError(message);
+      } else {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Could not expand custom command")),
+            description: message,
+          }),
+        );
+      }
+    };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
-      const prompt = withReplyReference(sideChatCommand.prompt, replyTo);
-      const { sendableTerminalContexts, hasSendableContent } = deriveComposerSendState({
+      const sidePromptWithReply = withReplyReference(sideChatCommand.prompt, replyTo);
+      const { sendableTerminalContexts } = deriveComposerSendState({
+        prompt: sidePromptWithReply,
+        imageCount: sendCtx.images.length + sendCtx.files.length,
+        terminalContexts: sendCtx.terminalContexts,
+        elementContextCount:
+          (replyTo === null ? 0 : 1) +
+          sendCtx.previewAnnotations.length +
+          sendCtx.reviewComments.length +
+          sendCtx.threadContexts.length +
+          sendCtx.environmentContexts.length,
+      });
+      const cleanedSidePrompt = sendCtx.terminalContexts
+        .filter((context) => !sendableTerminalContexts.includes(context))
+        .reduce(
+          (text, context) =>
+            removeInlineContextReference(text, terminalContextReference(context).contextId).prompt,
+          sidePromptWithReply,
+        );
+      const expandedSideChat = expandCustomCommandsForSend(cleanedSidePrompt, sendCtx);
+      if (!expandedSideChat.ok) {
+        reportCustomCommandFailure(expandedSideChat.error);
+        return;
+      }
+      const trimmedSideChat = trimExpandedCustomCommands(
+        expandedSideChat.text,
+        expandedSideChat.invocations,
+      );
+      const prompt = trimmedSideChat.text;
+      const { hasSendableContent } = deriveComposerSendState({
         prompt,
         imageCount: sendCtx.images.length + sendCtx.files.length,
         terminalContexts: sendCtx.terminalContexts,
@@ -699,6 +767,16 @@ export function useComposerSend(input: ComposerSendInput) {
         sendableTerminalContexts,
         replyTo,
       });
+      const sideTitleSnapshot =
+        expandedSideChat.expandedCount > 0
+          ? snapshotComposerSend({
+              ...sendCtx,
+              prompt: sidePromptWithReply,
+              sendableTerminalContexts,
+              replyTo,
+            })
+          : snapshot;
+      const sideCustomCommands = snapshot.messageText ? trimmedSideChat.invocations : [];
       const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files);
       if (capabilities.fileBlockReason !== null) {
         setThreadError(activeThread.id, capabilities.fileBlockReason);
@@ -730,15 +808,18 @@ export function useComposerSend(input: ComposerSendInput) {
           attachments,
           ...withMessageContext({
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-            context: buildMessageContext({
-              ...snapshot,
-              attachments: snapshot.attachments.map((attachment, index) => ({
-                attachment,
-                attachmentId: attachmentIds[index]!,
-              })),
-            }),
+            context: withCustomCommandInvocationsContext(
+              buildMessageContext({
+                ...snapshot,
+                attachments: snapshot.attachments.map((attachment, index) => ({
+                  attachment,
+                  attachmentId: attachmentIds[index]!,
+                })),
+              }),
+              sideCustomCommands,
+            ),
           }),
-          titleSeed: deriveComposerSendTitle(snapshot),
+          titleSeed: deriveComposerSendTitle(sideTitleSnapshot),
         });
       }).finally(() => {
         sendInFlightRef.current = false;
@@ -874,12 +955,24 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         return;
       }
+      const expandedQueuedEdit = expandCustomCommandsForSend(promptForSend, sendCtx);
+      if (!expandedQueuedEdit.ok) {
+        reportCustomCommandFailure(expandedQueuedEdit.error);
+        return;
+      }
+      const trimmedQueuedEdit = trimExpandedCustomCommands(
+        expandedQueuedEdit.text,
+        expandedQueuedEdit.invocations,
+      );
       // Edit mode repurposes the composer: sending saves the queued message
       // in place instead of dispatching a new turn.
       await queuedRunEdit.saveEdit(
         {
           modelSelection: ctxSelectedModelSelection,
-          prompt: promptForSend,
+          prompt: trimmedQueuedEdit.text,
+          ...(trimmedQueuedEdit.invocations.length > 0
+            ? { customCommands: trimmedQueuedEdit.invocations }
+            : {}),
           images: composerImages,
           files: composerFiles,
           terminalContexts: composerTerminalContexts,
@@ -993,7 +1086,38 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
-    if (!hasSendableContent) {
+    const cleanedPromptForSend = composerTerminalContexts
+      .filter((context) => !sendableComposerTerminalContexts.includes(context))
+      .reduce(
+        (text, context) =>
+          removeInlineContextReference(text, terminalContextReference(context).contextId).prompt,
+        promptForSend,
+      );
+    const expandedDraftResult = expandCustomCommandsForSend(cleanedPromptForSend, sendCtx);
+    if (!expandedDraftResult.ok) {
+      reportCustomCommandFailure(expandedDraftResult.error);
+      return;
+    }
+    const trimmedExpandedDraft = trimExpandedCustomCommands(
+      expandedDraftResult.text,
+      expandedDraftResult.invocations,
+    );
+    const expandedPromptForSend =
+      expandedDraftResult.expandedCount > 0 ? trimmedExpandedDraft.text : promptForSend;
+    const effectiveHasSendableContent =
+      expandedDraftResult.expandedCount > 0
+        ? deriveComposerSendState({
+            prompt: expandedPromptForSend,
+            imageCount: composerImages.length + composerFiles.length,
+            terminalContexts: composerTerminalContexts,
+            elementContextCount:
+              composerPreviewAnnotations.length +
+              composerReviewComments.length +
+              composerThreadContexts.length +
+              composerEnvironmentContexts.length,
+          }).hasSendableContent
+        : hasSendableContent;
+    if (!effectiveHasSendableContent) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
@@ -1020,8 +1144,8 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
-    const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+    const expandedSnapshot = snapshotComposerSend({
+      prompt: expandedPromptForSend,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -1032,6 +1156,28 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContexts,
       replyTo,
     });
+    const originalSendSnapshot =
+      expandedDraftResult.expandedCount > 0
+        ? snapshotComposerSend({
+            prompt: promptForSend,
+            images: composerImages,
+            files: composerFiles,
+            terminalContexts: composerTerminalContexts,
+            sendableTerminalContexts: sendableComposerTerminalContexts,
+            previewAnnotations: composerPreviewAnnotations,
+            reviewComments: composerReviewComments,
+            threadContexts: composerThreadContexts,
+            environmentContexts: composerEnvironmentContexts,
+            replyTo,
+          })
+        : expandedSnapshot;
+    const sendSnapshot =
+      expandedDraftResult.expandedCount > 0
+        ? {
+            ...expandedSnapshot,
+            draftText: originalSendSnapshot.draftText,
+          }
+        : expandedSnapshot;
     const {
       files: composerFilesSnapshot,
       attachments: composerAttachmentsSnapshot,
@@ -1156,22 +1302,6 @@ export function useComposerSend(input: ComposerSendInput) {
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
-    const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
-      buildMessageContext({
-        terminalContexts: composerTerminalContextsSnapshot,
-        reviewComments: composerReviewCommentsSnapshot,
-        previewAnnotations: composerPreviewAnnotationsSnapshot,
-        threadContexts: composerThreadContextsSnapshot,
-        environmentContexts: composerEnvironmentContextsSnapshot,
-        replyTo,
-        attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
-          attachment,
-          attachmentId: attachmentIds[index] ?? attachment.id,
-        })),
-      });
-    const outgoingMessageContext = buildOutgoingMessageContext(
-      composerAttachmentsSnapshot.map((attachment) => attachment.id),
-    );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const outgoingMessageText = formatOutgoingPrompt({
@@ -1181,6 +1311,34 @@ export function useComposerSend(input: ComposerSendInput) {
       effort: ctxSelectedPromptEffort,
       text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
+    const baseCustomCommands = messageTextForSend ? trimmedExpandedDraft.invocations : [];
+    const outgoingCustomCommands = shiftCustomCommandInvocationsForPrefixedText(
+      messageTextForSend,
+      outgoingMessageText,
+      baseCustomCommands,
+    );
+    const buildOutgoingMessageContext = (
+      attachmentIds: ReadonlyArray<string>,
+      customCommands = outgoingCustomCommands,
+    ) =>
+      withCustomCommandInvocationsContext(
+        buildMessageContext({
+          terminalContexts: composerTerminalContextsSnapshot,
+          reviewComments: composerReviewCommentsSnapshot,
+          previewAnnotations: composerPreviewAnnotationsSnapshot,
+          threadContexts: composerThreadContextsSnapshot,
+          environmentContexts: composerEnvironmentContextsSnapshot,
+          replyTo,
+          attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
+            attachment,
+            attachmentId: attachmentIds[index] ?? attachment.id,
+          })),
+        }),
+        customCommands,
+      );
+    const outgoingMessageContext = buildOutgoingMessageContext(
+      composerAttachmentsSnapshot.map((attachment) => attachment.id),
+    );
     if (
       isCurrentRouteThread() &&
       composerRef.current?.validateProviderInput(outgoingMessageText) === false
@@ -1371,7 +1529,10 @@ export function useComposerSend(input: ComposerSendInput) {
         respondingRequestIdsRef.current.includes(approval.requestId),
       );
       if (approvalFeedbackTarget !== undefined) {
-        if (composerAttachmentsSnapshot.length > 0 || outgoingMessageContext !== undefined) {
+        if (
+          composerAttachmentsSnapshot.length > 0 ||
+          (outgoingMessageContext !== undefined && outgoingMessageContext.records.length > 0)
+        ) {
           setThreadError(
             threadIdForSend,
             m(msg("Send approval feedback without attachments or added context.")),
@@ -1480,6 +1641,8 @@ export function useComposerSend(input: ComposerSendInput) {
         selections: multipleModelSelections,
         targets: multipleTargets,
         sendSnapshot,
+        titleSnapshot: originalSendSnapshot,
+        customCommands: baseCustomCommands,
         interactionMode: sendInteractionMode,
         ...(sendCollaborationPolicy == null
           ? {}
@@ -1551,7 +1714,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    const title = deriveComposerSendTitle(sendSnapshot);
+    const title = deriveComposerSendTitle(originalSendSnapshot);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,

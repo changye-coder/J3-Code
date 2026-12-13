@@ -17,6 +17,7 @@ import {
   collapseExpandedComposerCursor,
   composerSubmissionIntentForKey,
 } from "../../composer-logic";
+import { resolveShortcutCommand } from "../../keybindings";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
 import { type EnvironmentContextRecord, type ThreadContextRecord } from "@t3tools/contracts";
 import { composerTargetKey } from "../../composerDraftStore";
@@ -74,6 +75,7 @@ export function composerCommandKeyHandler(input: {
   readonly dismissComposerTrigger: (trigger: ComposerTrigger | null) => void;
   readonly nudgeComposerMenuHighlight: (key: "ArrowDown" | "ArrowUp") => void;
   readonly onSelectComposerItem: (item: ComposerCommandItem) => void;
+  readonly onTogglePinComposerItem?: (item: Extract<ComposerCommandItem, { type: "path" }>) => void;
   readonly resolveActiveComposerTrigger: () => { trigger: ComposerTrigger | null };
   readonly readComposerSnapshot: () => { value: string };
   readonly applyPromptReplacement: (
@@ -120,6 +122,7 @@ export function composerCommandKeyHandler(input: {
     dismissComposerTrigger,
     nudgeComposerMenuHighlight,
     onSelectComposerItem,
+    onTogglePinComposerItem,
     resolveActiveComposerTrigger,
     readComposerSnapshot,
     applyPromptReplacement,
@@ -242,7 +245,19 @@ export function composerCommandKeyHandler(input: {
     if (key === "Tab" && event.shiftKey && submissionIntent === null) {
       return applyListEdit(event, listOutdentForTab);
     }
-    // Only menu-navigation keys need the pre-edit trigger; ordinary typing updates suggestions post-edit.
+    const isPinShortcut =
+      !event.repeat &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      resolveShortcutCommand(event, keybindings, {
+        matchCommand: (candidate) => candidate === "thread.pin",
+        readContext: () => ({
+          ...getShortcutContext(event.target),
+          modelPickerOpen: false,
+          editableFocus: true,
+        }),
+      }) === "thread.pin";
+    // Only menu-navigation and pin keys need the pre-edit trigger; ordinary typing updates suggestions post-edit.
     const trigger =
       !isLiteralPendingAnswer &&
       (key === "Escape" ||
@@ -250,10 +265,19 @@ export function composerCommandKeyHandler(input: {
         key === "ArrowUp" ||
         key === "Enter" ||
         key === "Tab" ||
-        key === "ArrowRight")
+        key === "ArrowRight" ||
+        isPinShortcut)
         ? resolveActiveComposerTrigger().trigger
         : null;
     const menuIsActive = trigger !== null;
+    if (menuIsActive && isPinShortcut) {
+      const currentItems = composerMenuItemsRef.current;
+      const selectedItem = activeComposerMenuItemRef.current ?? currentItems[0];
+      if (selectedItem?.type === "path" && selectedItem.pinnable && onTogglePinComposerItem) {
+        onTogglePinComposerItem(selectedItem);
+        return true;
+      }
+    }
     if (key === "Escape") {
       if (event.isComposing || event.keyCode === 229) return false;
       if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {

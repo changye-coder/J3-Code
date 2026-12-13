@@ -1,33 +1,90 @@
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
-import type { EnvironmentId, ScopedThreadRef, ServerProviderSkill } from "@t3tools/contracts";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-import { T, useGT } from "gt-react";
+import {
+  getSkillSourceCopy,
+  isVirtualSkillPath,
+  resolveProviderSkillPresentation,
+} from "@t3tools/client-runtime/skill-presentation";
+import {
+  composerSkillTargetKey,
+  normalizeSkillLocaleKey,
+} from "@t3tools/client-runtime/state/composer-skills";
+import type {
+  EnvironmentId,
+  ProviderDriverKind,
+  ScopedThreadRef,
+  ServerProviderSkill,
+} from "@t3tools/contracts";
+import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 
+import { useSkillLocalizedOverrides } from "~/composerSkillsStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readThreadShell } from "~/state/entities";
+import { serverEnvironment } from "~/state/server";
 import { SKILL_CHIP_ICON_SVG } from "../composerInlineChip";
 import { ContextChipPopover } from "../contextChipParts";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { PopoverClose } from "../ui/popover";
 import { ModelMentionChip } from "./ModelMentionChip";
+
+export function resolveThreadProviderDriver(
+  threadRef: ScopedThreadRef | null | undefined,
+  environmentId: EnvironmentId | null,
+): ProviderDriverKind | undefined {
+  if (!threadRef || !environmentId) return undefined;
+  const instanceId = readThreadShell(threadRef)?.modelSelection.instanceId;
+  if (!instanceId) return undefined;
+  const providers = appAtomRegistry.get(
+    serverEnvironment.configValueAtom(environmentId),
+  )?.providers;
+  return providers?.find((provider) => provider.instanceId === instanceId)?.driver;
+}
 
 function SkillInlineText(props: {
   text: string;
   skills: ReadonlyArray<ServerProviderSkill>;
   threadRef: ScopedThreadRef | undefined;
   environmentId: EnvironmentId | null;
+  cwd?: string | undefined;
 }) {
+  const locale = useLocale();
+  const messages = useMessages();
+  const overrides = useSkillLocalizedOverrides();
+  const normalizedLocale = normalizeSkillLocaleKey(locale);
+  const providerDriver = resolveThreadProviderDriver(props.threadRef, props.environmentId);
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
   for (const { start, end, skill, rawText } of matchInlineSkills(props.text, props.skills)) {
+    const targetKey =
+      props.environmentId && providerDriver
+        ? composerSkillTargetKey({
+            environmentId: props.environmentId,
+            providerDriver,
+            cwd: props.cwd ?? null,
+            skill,
+          })
+        : null;
+    const presentation = resolveProviderSkillPresentation(skill, {
+      resolve: messages,
+      cwd: props.cwd,
+      customOverride: targetKey ? (overrides[targetKey]?.[normalizedLocale] ?? null) : null,
+    });
+    const sourceCopy = getSkillSourceCopy(presentation.origin.sourceKind, messages);
     chips.push({
       start,
       end,
       node: (
         <SkillChipPopover
           key={`${start}:${skill.name}`}
-          label={formatProviderSkillDisplayName(skill)}
-          description={skillPopoverDescription(skill)}
+          label={presentation.title}
+          rawName={skill.name}
+          description={presentation.description || skillPopoverDescription(skill)}
+          sourceLabel={sourceCopy.skillBadge}
+          sourceExplanation={sourceCopy.explanation}
+          pluginName={presentation.origin.pluginName}
+          path={presentation.origin.isVirtualPath ? null : skill.path}
           copyMarkdown={rawText}
           onViewInstructions={skillInstructionsOpener(props.threadRef, skill)}
         />
@@ -74,6 +131,7 @@ export function renderSkillInlineMarkdownChildren(
   skills: ReadonlyArray<ServerProviderSkill>,
   threadRef: ScopedThreadRef | undefined,
   environmentId: EnvironmentId | null,
+  cwd?: string | undefined,
 ): ReactNode {
   return Children.map(children, (child) => {
     if (typeof child === "string") {
@@ -83,6 +141,7 @@ export function renderSkillInlineMarkdownChildren(
           skills={skills}
           threadRef={threadRef}
           environmentId={environmentId}
+          cwd={cwd}
         />
       );
     }
@@ -100,7 +159,13 @@ export function renderSkillInlineMarkdownChildren(
     return cloneElement(
       child,
       undefined,
-      renderSkillInlineMarkdownChildren(child.props.children, skills, threadRef, environmentId),
+      renderSkillInlineMarkdownChildren(
+        child.props.children,
+        skills,
+        threadRef,
+        environmentId,
+        cwd,
+      ),
     );
   });
 }
@@ -115,13 +180,18 @@ export function skillInstructionsOpener(
   threadRef: ScopedThreadRef | null | undefined,
   skill: Pick<ServerProviderSkill, "path"> | undefined,
 ) {
-  if (!threadRef || !skill?.path) return undefined;
+  if (!threadRef || !skill?.path || isVirtualSkillPath(skill.path)) return undefined;
   return () => useRightPanelStore.getState().openFile(threadRef, skill.path);
 }
 
 export function SkillChipPopover(props: {
   label: string;
+  rawName?: string | null | undefined;
   description: string | null | undefined;
+  sourceLabel?: string | null | undefined;
+  sourceExplanation?: string | null | undefined;
+  pluginName?: string | null | undefined;
+  path?: string | null | undefined;
   copyMarkdown?: string | undefined;
   onViewInstructions: (() => void) | undefined;
 }) {
@@ -134,9 +204,30 @@ export function SkillChipPopover(props: {
       accessibleLabel={gt`Skill ${{ label: props.label }}`}
       copyMarkdown={props.copyMarkdown}
     >
-      <div className="space-y-3 p-2 text-sm">
-        <p className="font-medium">{props.label}</p>
-        <p>{props.description || gt`No description is available for this skill.`}</p>
+      <div className="max-w-80 space-y-2.5 p-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-medium">{props.label}</p>
+          {props.sourceLabel ? <Badge variant="secondary">{props.sourceLabel}</Badge> : null}
+        </div>
+        <p className="text-xs leading-relaxed">
+          {props.description || gt`No description is available for this skill.`}
+        </p>
+        {props.rawName || props.sourceExplanation || props.pluginName || props.path ? (
+          <div className="space-y-1 border-t border-border/60 pt-2 text-secondary-label text-xs">
+            {props.rawName ? <p className="font-mono text-2xs">${props.rawName}</p> : null}
+            {props.sourceExplanation ? <p>{props.sourceExplanation}</p> : null}
+            {props.pluginName ? (
+              <p>
+                <T>
+                  Plugin: <Var>{props.pluginName}</Var>
+                </T>
+              </p>
+            ) : null}
+            {props.path ? (
+              <p className="break-all font-mono text-2xs opacity-80">{props.path}</p>
+            ) : null}
+          </div>
+        ) : null}
         {props.onViewInstructions ? (
           <PopoverClose
             render={<Button variant="outline" size="sm" />}

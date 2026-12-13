@@ -1,9 +1,10 @@
-import { ScheduledTaskId } from "@t3tools/contracts";
+import { ComposerContextId, ScheduledTaskId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildComposerPromptHistoryEntries,
   recallableComposerPrompt,
+  recallComposerMessage,
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
@@ -81,5 +82,41 @@ describe("stepComposerPromptHistory", () => {
     expect(backward(position, "third edited")).toBeNull();
     expect(forward(position, "third edited")).toBeNull();
     expect(backward(position, "")?.position).toEqual({ entryId: "m3", recalled: "third" });
+  });
+});
+
+describe("recallComposerMessage with expanded custom commands", () => {
+  it("recalls the original invocation text instead of the expanded prompt", () => {
+    const expanded = "Ultrathink:\n先 请审查前端代码，再 请审查服务端代码，暂时别改代码";
+    const firstStart = "Ultrathink:\n先 ".length;
+    const firstEnd = firstStart + "请审查前端代码".length;
+    const secondStart = firstEnd + "，再 ".length;
+    const secondEnd = secondStart + "请审查服务端代码".length;
+    const recalled = recallComposerMessage({
+      text: expanded,
+      context: {
+        version: 1,
+        records: [],
+        customCommands: [
+          {
+            id: ComposerContextId.make("cmd_1"),
+            commandName: "review",
+            rawInvocation: "/review(前端)",
+            expandedStart: firstStart,
+            expandedEnd: firstEnd,
+            parameters: [{ name: "target", value: "前端", source: "provided" }],
+          },
+          {
+            id: ComposerContextId.make("cmd_2"),
+            commandName: "review",
+            rawInvocation: "/review(服务端)",
+            expandedStart: secondStart,
+            expandedEnd: secondEnd,
+            parameters: [{ name: "target", value: "服务端", source: "provided" }],
+          },
+        ],
+      },
+    });
+    expect(recalled.prompt).toBe("先 /review(前端)，再 /review(服务端)，暂时别改代码");
   });
 });

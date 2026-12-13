@@ -2,6 +2,12 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
+import {
+  getSlashCommandSourceCopy,
+  type SlashCommandSourceKind,
+} from "@t3tools/client-runtime/slash-command-presentation";
+import type { CustomCommand } from "@t3tools/client-runtime/state/composer-custom-commands";
+import { getSkillSourceCopy } from "@t3tools/client-runtime/skill-presentation";
 import type {
   EnvironmentId,
   EnvironmentMachineKind,
@@ -61,6 +67,8 @@ export type ComposerCommandItem =
       readonly id: string;
       readonly type: "slash-command";
       readonly command: string;
+      readonly sourceKind?: SlashCommandSourceKind | undefined;
+      readonly aliases?: ReadonlyArray<string> | undefined;
       readonly label: string;
       readonly description: string;
     }
@@ -68,7 +76,18 @@ export type ComposerCommandItem =
       readonly id: string;
       readonly type: "provider-slash-command";
       readonly command: ServerProviderSlashCommand;
+      readonly sourceKind?: SlashCommandSourceKind | undefined;
+      readonly aliases?: ReadonlyArray<string> | undefined;
       readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
+      readonly type: "custom-command";
+      readonly command: CustomCommand;
+      readonly sourceKind: "custom-project" | "custom-personal";
+      readonly label: string;
+      readonly parameterHint?: string | undefined;
       readonly description: string;
     }
   | {
@@ -92,6 +111,7 @@ interface ComposerCommandPopoverProps {
   readonly isLoading: boolean;
   readonly error?: string | null;
   readonly onSelect: (item: ComposerCommandItem) => void;
+  readonly onManageCustomCommands?: ((initialMode?: "list" | "create") => void) | undefined;
 }
 
 function PopoverSurface(props: { readonly children: React.ReactNode; readonly style?: ViewStyle }) {
@@ -128,6 +148,8 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
     case "slash-command":
     case "provider-slash-command":
       return "terminal";
+    case "custom-command":
+      return item.sourceKind === "custom-project" ? "folder" : "person.crop.circle";
     case "skill":
       return SKILL_SOURCE_SYMBOL_BY_KIND[resolveProviderSkillSourceKind(item.skill)];
     case "path":
@@ -188,6 +210,7 @@ const CommandRow = memo(function CommandRow(props: {
   readonly onPress: () => void;
   readonly isLast: boolean;
   readonly isSlashSkill: boolean;
+  readonly sourceBadge: string | null;
 }) {
   const iconName = itemIcon(props.item);
 
@@ -228,7 +251,12 @@ const CommandRow = memo(function CommandRow(props: {
         {props.isSlashSkill && props.item.type === "skill" ? (
           <>
             <Text className="text-foreground-muted">skill:</Text>
-            {formatProviderSkillDisplayName(props.item.skill)}
+            {props.item.label || formatProviderSkillDisplayName(props.item.skill)}
+          </>
+        ) : props.item.type === "custom-command" && props.item.parameterHint ? (
+          <>
+            {props.item.label}
+            <Text className="text-xs text-foreground-muted">{props.item.parameterHint}</Text>
           </>
         ) : (
           props.item.label
@@ -237,6 +265,17 @@ const CommandRow = memo(function CommandRow(props: {
       {props.item.description ? (
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
           {props.item.description}
+        </Text>
+      ) : null}
+      {props.sourceBadge ? (
+        <Text
+          className={cn(
+            "shrink-0 text-3xs font-t3-medium text-foreground-tertiary",
+            !props.item.description && "ml-auto",
+          )}
+          numberOfLines={1}
+        >
+          {props.sourceBadge}
         </Text>
       ) : null}
     </Pressable>
@@ -271,6 +310,17 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
               onPress={() => props.onSelect(item)}
               isLast={index === props.items.length - 1}
               isSlashSkill={props.triggerKind === "slash-command" && item.type === "skill"}
+              sourceBadge={
+                item.type === "skill"
+                  ? getSkillSourceCopy(resolveProviderSkillSourceKind(item.skill), m).badge
+                  : item.type === "custom-command"
+                    ? getSlashCommandSourceCopy(item.sourceKind, m).badge
+                    : item.type === "slash-command"
+                      ? getSlashCommandSourceCopy(item.sourceKind ?? "builtin", m).badge
+                      : item.type === "provider-slash-command"
+                        ? getSlashCommandSourceCopy(item.sourceKind ?? "provider", m).badge
+                        : null
+              }
             />
           ))}
         </ScrollView>
@@ -281,6 +331,41 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
           </Text>
         </View>
       )}
+      {props.triggerKind === "slash-command" && props.onManageCustomCommands ? (
+        <View
+          className="flex-row items-center justify-between gap-2 border-border px-3.5 py-2"
+          style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => props.onManageCustomCommands?.("create")}
+            className="flex-row items-center gap-1 py-0.5 active:opacity-60"
+          >
+            <SymbolView
+              name="plus"
+              size={12}
+              tintColorClassName="accent-foreground"
+              type="monochrome"
+            />
+            <Text className="text-xs font-t3-medium text-foreground">{m(msg("New command"))}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => props.onManageCustomCommands?.("list")}
+            className="flex-row items-center gap-1 py-0.5 active:opacity-60"
+          >
+            <SymbolView
+              name="gearshape"
+              size={12}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+            <Text className="text-xs font-t3-medium text-foreground-muted">
+              {m(msg("Manage commands"))}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
     </PopoverSurface>
   );
 });

@@ -482,4 +482,42 @@ describe("thread workflows", () => {
       expect(resolveLatestMergeBackRun(projection)).toBeNull();
     },
   );
+
+  it("exposes original custom command text for queued runs while keeping expanded message text intact", () => {
+    const expanded = "请审查前端代码";
+    const stored = `先 ${expanded}，暂时别改代码`;
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
+      runs: [{ id: "queued", status: "queued", userMessageId: "message", ordinal: 1 }],
+      messages: [
+        {
+          id: "message",
+          text: stored,
+          attachments: [],
+          context: {
+            version: 1,
+            records: [],
+            customCommands: [
+              {
+                id: "cmd_1",
+                commandName: "review",
+                rawInvocation: "/review(前端)",
+                expandedStart: 2,
+                expandedEnd: 2 + expanded.length,
+                parameters: [{ name: "target", value: "前端", source: "provided" }],
+              },
+            ],
+          },
+        },
+      ],
+      providerThreads: [],
+      providerTurns: [],
+      providerSessions: [],
+    } as never);
+
+    expect(state.queuedRuns).toHaveLength(1);
+    expect(state.queuedRuns[0]?.text).toBe("先 /review(前端)，暂时别改代码");
+    expect(state.queuedRuns[0]?.message?.text).toBe(stored);
+  });
 });

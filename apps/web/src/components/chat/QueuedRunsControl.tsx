@@ -23,6 +23,7 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { resolveCustomCommandInvocations } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
@@ -99,7 +100,7 @@ export function QueuedRunsControl({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly optimisticMessages: ReadonlyArray<
-    Pick<ChatMessage, "id" | "inputIntent" | "text" | "attachments">
+    Pick<ChatMessage, "id" | "inputIntent" | "text" | "attachments" | "context">
   >;
   readonly editingRunId: RunId | null;
   /** Set while something else holds the composer, such as an open question. */
@@ -183,7 +184,8 @@ export function QueuedRunsControl({
       startsOwnTurn: false,
       stopBlocksPromotion: false,
       serverIndex: null,
-      text: message.text,
+      text: resolveCustomCommandInvocations(message.text, message.context?.customCommands)
+        .originalText,
       editable: true,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
       thumbnails: (message.attachments ?? []).filter(isImageAttachment),

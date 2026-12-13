@@ -265,5 +265,27 @@ export function createProjectEnvironmentAtoms<R, E>(
             fileMetadata.refreshPath(environmentId, path, registry);
         }),
     }),
+    createSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:create-skill",
+      tag: WS_METHODS.projectsCreateSkill,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.cwd, input.root, input.slug]),
+      },
+      execute: (input) => requestGuarded(WS_METHODS.projectsCreateSkill, input),
+    }),
+    deleteSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:delete-skill",
+      tag: WS_METHODS.projectsDeleteSkill,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.cwd, input.root, input.slug]),
+      },
+      execute: (input) => requestGuarded(WS_METHODS.projectsDeleteSkill, input),
+    }),
   };
 }

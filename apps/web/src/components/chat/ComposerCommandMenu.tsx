@@ -5,6 +5,15 @@ import {
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import {
+  getSlashCommandSourceCopy,
+  type SlashCommandSourceKind,
+} from "@t3tools/client-runtime/slash-command-presentation";
+import type { CustomCommand } from "@t3tools/client-runtime/state/composer-custom-commands";
+import {
+  getSkillSourceCopy,
+  type ProviderSkillPresentation,
+} from "@t3tools/client-runtime/skill-presentation";
+import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ProjectEntry,
@@ -20,20 +29,25 @@ import {
   FolderIcon,
   MessagesSquareIcon,
   PackageIcon,
+  PlusIcon,
   SettingsIcon,
+  SlidersHorizontalIcon,
+  TerminalIcon,
   UserRoundIcon,
   type LucideIcon,
 } from "lucide-react";
-import { msg, useGT, useMessages, type Msg } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { ProjectPinButton } from "../ProjectPinButton";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -48,11 +62,16 @@ export type ComposerCommandItem =
       searchTarget: ComposerPathSearchTarget;
       label: string;
       description: string;
+      pinnable?: boolean;
+      pinned?: boolean;
+      isWorkspaceEntry?: boolean;
     }
   | {
       id: string;
       type: "slash-command";
       command: ComposerSlashCommand;
+      sourceKind?: SlashCommandSourceKind | undefined;
+      aliases?: ReadonlyArray<string> | undefined;
       label: string;
       description: string;
     }
@@ -60,8 +79,20 @@ export type ComposerCommandItem =
       id: string;
       type: "provider-slash-command";
       provider: ProviderDriverKind;
+      providerDisplayName?: string | null | undefined;
+      sourceKind?: SlashCommandSourceKind | undefined;
+      aliases?: ReadonlyArray<string> | undefined;
       command: ServerProviderSlashCommand;
       label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "custom-command";
+      command: CustomCommand;
+      sourceKind: "custom-project" | "custom-personal";
+      label: string;
+      parameterHint?: string | undefined;
       description: string;
     }
   | {
@@ -69,6 +100,7 @@ export type ComposerCommandItem =
       type: "skill";
       provider: ProviderDriverKind;
       skill: ServerProviderSkill;
+      presentation?: ProviderSkillPresentation;
       label: string;
       description: string;
     }
@@ -124,8 +156,13 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   triggerKind: ComposerTriggerKind | null;
   emptyStateText?: string;
   activeItemId: string | null;
+  pinShortcutLabel?: string | null | undefined;
+  hiddenSkillCount?: number | undefined;
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
+  onTogglePin?: ((item: Extract<ComposerCommandItem, { type: "path" }>) => void) | undefined;
+  onManageSkills?: ((initialTab?: "list" | "create" | "import") => void) | undefined;
+  onManageCustomCommands?: ((initialMode?: "list" | "create") => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -254,9 +291,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                   resolvedTheme={props.resolvedTheme}
                   isActive={props.activeItemId === item.id}
                   descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
+                  pinShortcutLabel={props.pinShortcutLabel}
                   onDescriptionDismissedChange={setDescriptionDismissed}
                   onPointerHighlight={onPointerHighlight}
                   onSelect={props.onSelect}
+                  onTogglePin={props.onTogglePin}
                 />
               ))}
             </CommandGroup>
@@ -265,11 +304,13 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           <div className="px-5 py-3.5">
             <p className="text-secondary-label text-xs">
               {props.isLoading
-                ? props.triggerKind === "skill" || props.triggerKind === "slash-command"
+                ? props.triggerKind === "skill"
                   ? gt`Searching workspace skills...`
-                  : props.triggerKind === "pull-request"
-                    ? gt`Finding pull request...`
-                    : gt`Searching workspace files...`
+                  : props.triggerKind === "slash-command"
+                    ? gt`Loading commands...`
+                    : props.triggerKind === "pull-request"
+                      ? gt`Finding pull request...`
+                      : gt`Searching workspace files...`
                 : (props.emptyStateText ??
                   (props.triggerKind === "skill"
                     ? gt`No skills found. Try / to browse provider commands.`
@@ -279,6 +320,70 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             </p>
           </div>
         )}
+        {props.triggerKind === "slash-command" && props.onManageCustomCommands ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-3 py-1.5">
+            <span className="truncate text-secondary-label text-xs">
+              <T>Search by English command name</T>
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onManageCustomCommands?.("create")}
+              >
+                <PlusIcon aria-hidden="true" />
+                <T>New command</T>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onManageCustomCommands?.("list")}
+              >
+                <SlidersHorizontalIcon aria-hidden="true" />
+                <T>Manage commands</T>
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {props.triggerKind === "skill" && props.onManageSkills ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-3 py-1.5">
+            <span className="truncate text-secondary-label text-xs">
+              {(props.hiddenSkillCount ?? 0) > 0 ? (
+                <T>
+                  <Var>{props.hiddenSkillCount}</Var> hidden
+                </T>
+              ) : (
+                <T>Search by localized name or $id</T>
+              )}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onManageSkills?.("create")}
+              >
+                <PlusIcon aria-hidden="true" />
+                <T>New skill</T>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onManageSkills?.("list")}
+              >
+                <SlidersHorizontalIcon aria-hidden="true" />
+                <T>Manage skills</T>
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </ComposerBanner.Surface>
     </Command>
   );
@@ -291,13 +396,23 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   resolvedTheme: "light" | "dark";
   isActive: boolean;
   descriptionDismissed: boolean;
+  pinShortcutLabel?: string | null | undefined;
   onDescriptionDismissedChange: (dismissed: boolean) => void;
   onPointerHighlight: (itemId: string) => void;
   onSelect: (item: ComposerCommandItem) => void;
+  onTogglePin?: ((item: Extract<ComposerCommandItem, { type: "path" }>) => void) | undefined;
 }) {
   const m = useMessages();
   const skillSourceKind =
     props.item.type === "skill" ? resolveProviderSkillSourceKind(props.item.skill) : null;
+  const slashSourceKind: SlashCommandSourceKind | null =
+    props.item.type === "slash-command"
+      ? (props.item.sourceKind ?? "builtin")
+      : props.item.type === "provider-slash-command"
+        ? (props.item.sourceKind ?? "provider")
+        : props.item.type === "custom-command"
+          ? props.item.sourceKind
+          : null;
   const isSlashSkill =
     props.triggerKind === "slash-command" && props.item.type === "skill" ? props.item.skill : null;
   const pullRequestPresentation =
@@ -323,6 +438,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       aria-selected={props.isActive}
       value={props.item.id}
       data-composer-item-id={props.item.id}
+      data-composer-item-pinned={
+        props.item.type === "path" && props.item.pinned ? "true" : undefined
+      }
       active={props.isActive}
       onMouseMove={() => {
         if (!props.isActive) props.onPointerHighlight(props.item.id);
@@ -375,15 +493,27 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         />
       ) : null}
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
+        <span className="flex min-w-0 max-w-[48%] shrink-0 items-baseline gap-1.5 truncate font-sans text-xs font-medium">
           {isSlashSkill ? (
-            <>
+            <span className="truncate">
               <span className="text-secondary-label">/skill:</span>
-              {formatProviderSkillDisplayName(isSlashSkill)}
-            </>
+              {props.item.type === "skill" && props.item.presentation
+                ? props.item.presentation.title
+                : formatProviderSkillDisplayName(isSlashSkill)}
+            </span>
           ) : (
-            props.item.label
+            <span className="truncate">{props.item.label}</span>
           )}
+          {props.item.type === "skill" && props.item.presentation?.hasOriginalDiff ? (
+            <span className="hidden truncate font-mono text-2xs font-normal text-secondary-label/80 sm:inline">
+              ${props.item.skill.name}
+            </span>
+          ) : null}
+          {props.item.type === "custom-command" && props.item.parameterHint ? (
+            <span className="hidden truncate font-mono text-2xs font-normal text-secondary-label/80 sm:inline">
+              {props.item.parameterHint}
+            </span>
+          ) : null}
         </span>
         <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
           <TooltipTrigger
@@ -399,10 +529,36 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           </TooltipTrigger>
           <TooltipPopup>{props.item.description}</TooltipPopup>
         </Tooltip>
-        {skillSourceKind ? (
+        {slashSourceKind ? (
+          <SlashCommandSourceBadge
+            kind={slashSourceKind}
+            providerDisplayName={
+              props.item.type === "provider-slash-command"
+                ? (props.item.providerDisplayName ?? props.item.provider)
+                : null
+            }
+          />
+        ) : null}
+        {skillSourceKind && props.item.type === "skill" ? (
           <SkillSourceBadge
             kind={skillSourceKind}
             showSkillSuffix={props.triggerKind === "skill"}
+            presentation={props.item.presentation}
+            rawName={props.item.skill.name}
+            path={props.item.skill.path}
+          />
+        ) : null}
+        {props.item.type === "path" && props.item.pinnable && props.onTogglePin ? (
+          <ProjectPinButton
+            name={props.item.label}
+            pinned={props.item.pinned === true}
+            active={props.isActive}
+            shortcutLabel={props.pinShortcutLabel ?? null}
+            onToggle={() => {
+              if (props.item.type === "path") {
+                props.onTogglePin?.(props.item);
+              }
+            }}
           />
         ) : null}
       </span>
@@ -431,44 +587,92 @@ const SKILL_SOURCE_ICON_BY_KIND: Record<ProviderSkillSourceKind, LucideIcon> = {
   other: PackageIcon,
 };
 
-const SKILL_SOURCE_LABEL_BY_KIND: Record<
-  ProviderSkillSourceKind,
-  { readonly label: string | Msg; readonly skillLabel: string }
-> = {
-  app: {
-    label: msg({ context: "skill source badge" })`App`,
-    skillLabel: msg("App Skill"),
-  },
-  repo: {
-    label: msg({ context: "skill source badge" })`Repo`,
-    skillLabel: msg("Repo Skill"),
-  },
-  project: {
-    label: msg({ context: "skill source badge" })`Project`,
-    skillLabel: msg("Project Skill"),
-  },
-  personal: {
-    label: msg({ context: "skill source badge" })`Personal`,
-    skillLabel: msg("Personal Skill"),
-  },
-  system: {
-    label: msg({ context: "skill source badge" })`System`,
-    skillLabel: msg("System Skill"),
-  },
-  other: {
-    label: msg({ context: "skill source badge" })`Provider`,
-    skillLabel: msg("Provider Skill"),
-  },
+const SLASH_SOURCE_ICON_BY_KIND: Record<SlashCommandSourceKind, LucideIcon> = {
+  builtin: TerminalIcon,
+  "custom-project": FolderIcon,
+  "custom-personal": UserRoundIcon,
+  provider: BlocksIcon,
 };
 
-function SkillSourceBadge(props: { kind: ProviderSkillSourceKind; showSkillSuffix: boolean }) {
+function SlashCommandSourceBadge(props: {
+  kind: SlashCommandSourceKind;
+  providerDisplayName?: string | null | undefined;
+}) {
+  const m = useMessages();
+  const Icon = SLASH_SOURCE_ICON_BY_KIND[props.kind];
+  const copy = getSlashCommandSourceCopy(props.kind, m);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        tabIndex={-1}
+        render={<Badge className="ms-auto shrink-0" variant="secondary" />}
+      >
+        <Icon aria-hidden="true" className="text-current" />
+        {copy.badge}
+      </TooltipTrigger>
+      <TooltipPopup>
+        <div className="max-w-72 space-y-1 text-left text-xs">
+          <p className="font-medium">{copy.badge}</p>
+          <p className="text-secondary-label">{copy.explanation}</p>
+          {props.kind === "provider" && props.providerDisplayName ? (
+            <p className="text-2xs text-secondary-label">
+              <T>
+                Provider: <Var>{props.providerDisplayName}</Var>
+              </T>
+            </p>
+          ) : null}
+        </div>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function SkillSourceBadge(props: {
+  kind: ProviderSkillSourceKind;
+  showSkillSuffix: boolean;
+  presentation?: ProviderSkillPresentation | undefined;
+  rawName: string;
+  path: string;
+}) {
   const m = useMessages();
   const Icon = SKILL_SOURCE_ICON_BY_KIND[props.kind];
-  const labels = SKILL_SOURCE_LABEL_BY_KIND[props.kind];
+  const copy = getSkillSourceCopy(props.kind, m);
+  const origin = props.presentation?.origin;
   return (
-    <Badge className="ms-auto" variant="secondary">
-      <Icon aria-hidden="true" className="text-current" />
-      {m(props.showSkillSuffix ? labels.skillLabel : labels.label)}
-    </Badge>
+    <Tooltip>
+      <TooltipTrigger
+        tabIndex={-1}
+        render={<Badge className="ms-auto shrink-0" variant="secondary" />}
+      >
+        <Icon aria-hidden="true" className="text-current" />
+        {props.showSkillSuffix ? copy.skillBadge : copy.badge}
+      </TooltipTrigger>
+      <TooltipPopup>
+        <div className="max-w-72 space-y-1 text-left text-xs">
+          <p className="font-medium">{copy.skillBadge}</p>
+          <p className="text-secondary-label">{copy.explanation}</p>
+          <p className="font-mono text-2xs text-secondary-label">${props.rawName}</p>
+          {origin?.pluginName ? (
+            <p className="text-2xs text-secondary-label">
+              <T>
+                Plugin: <Var>{origin.pluginName}</Var>
+              </T>
+            </p>
+          ) : null}
+          {origin?.providerName ? (
+            <p className="text-2xs text-secondary-label">
+              <T>
+                Provider: <Var>{origin.providerName}</Var>
+              </T>
+            </p>
+          ) : null}
+          {!origin?.isVirtualPath ? (
+            <p className="break-all font-mono text-2xs text-secondary-label/80">
+              {origin?.workspaceRelativePath ?? props.path}
+            </p>
+          ) : null}
+        </div>
+      </TooltipPopup>
+    </Tooltip>
   );
 }

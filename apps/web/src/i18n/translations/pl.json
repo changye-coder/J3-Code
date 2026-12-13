@@ -20047,7 +20047,7 @@
   "8e312c92e9aaa529": "Wybierz projekt, aby zarządzać jego nazwą, ikoną, checkoutami i akcjami.",
   "067beea7d8f6e2c9": "Pokaż wszystkie środowiska",
   "eb576a5feda7b535": "Otwórz",
-  "c2a156c79373dce9": "Polecenie tworzenia",
+  "c2a156c79373dce9": "Utwórz polecenie",
   "bdcdd717b7d6bdb4": "Polecenie usuwania",
   "fde32582280275c3": "Układ worktree",
   "7acdb0a46d9d1b5b": "Nie udało się wczytać poleceń układu worktree",
@@ -25220,5 +25220,517 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "f183c4a9c7dc7863": "Sterowanie komputerem",
+  "14de79f85c6ba52d": "Bezpośrednio steruj aplikacjami, oknami i akcjami na ekranie.",
+  "2a363c0b3c18f928": "Dokumenty Word",
+  "6d3ce5c30a8e3edd": "Twórz, edytuj i formatuj dokumenty Word (.docx).",
+  "c288dd39ee48dc63": "Dokumenty PDF",
+  "fa80ca5a491724ae": "Czytaj, wyodrębniaj, łącz, adnotuj i generuj pliki PDF.",
+  "d00b8610010fff02": "Prezentacje",
+  "2afb94caf7324dac": "Twórz i edytuj slajdy oraz prezentacje PowerPoint (.pptx).",
+  "c700669bdf734588": "Arkusze kalkulacyjne",
+  "744bb6680a6a81dd": "Twórz, analizuj i formatuj arkusze Excel (.xlsx).",
+  "8c12aaa7d92b69b9": "Sterowanie Excel na żywo",
+  "a6d8941abfb4b699": "Bezpośrednio przeglądaj i aktualizuj otwarte skoroszyty Microsoft Excel.",
+  "7eb98dc711cb346c": "Kreator szablonów",
+  "e098f93adcf105a4": "Twórz szablony dokumentów, prezentacji i arkuszy.",
+  "4a1fca5e1f94f4a3": "Wizualizacja",
+  "f20048bd1df8242f": "Generuj wykresy, diagramy i wizualne podsumowania danych.",
+  "39bad33f0d964612": "Tworzenie paska stanu",
+  "eb313277c85b8ee5": "Konfiguruj i dostosuj wyświetlanie paska stanu CLI.",
+  "4ffc1ea4ab0447bd": "Kreator umiejętności",
+  "7faa115a9b2c95ce": "Prowadzi przez tworzenie i pakowanie nowej umiejętności agenta wielokrotnego użytku.",
+  "bd4a909616d6eab2": "Instalator umiejętności",
+  "460e0a24c935d33d": "Instaluje umiejętności z wyselekcjonowanych kolekcji lub repozytoriów GitHub.",
+  "2ac73027b3d28266": "Utwórz regułę",
+  "233df4abff9c65a3": "Tworzy trwałe reguły przestrzeni roboczej i wytyczne kodowania dla agenta.",
+  "7c458d9ebafae46a": "Zaktualizuj ustawienia Cursor",
+  "5f967f542aac26f1": "Sprawdza i aktualizuje pliki konfiguracji edytora lub agenta Cursor.",
+  "cc01fe1125be01e6": "Migruj do umiejętności",
+  "5ca5268f2f59929e": "Konwertuje starsze reguły lub polecenia ukośnika na umiejętności SKILL.md wielokrotnego użytku.",
+  "edac51ad68c92dc6": "Dostosowania Antigravity",
+  "e9da0701fa384427": "Tworzy i konfiguruje umiejętności, reguły, hooki oraz serwery MCP Antigravity.",
+  "a2a47ca97e1560cc": "Przewodnik Antigravity",
+  "6e7d84bc0f76761b": "Przewodnik referencyjny dla CLI, IDE, przepływów pracy i konfiguracji Antigravity.",
+  "4bb41fa4a7e4eee3": "Rozmowy",
+  "1d08246a148fc056": "Wyświetla, sprawdza, zmienia nazwy, porządkuje i zarządza lokalnymi rozmowami.",
+  "fbd27e109660e838": "Uruchom przepływ pracy",
+  "fcbe6b56d140f861": "Tworzy i uruchamia wieloagentowe skrypty przepływów pracy w języku Python.",
+  "2bcad22b0902f244": "Monitor roju",
+  "eb081aef97b8ea9a": "Monitoruje aktywny rój agentów i odblokowuje wstrzymanych wykonawców.",
+  "46e045c73b3319ec": "Przegląd roju",
+  "83d05c74fa04306b": "Utrzymuje podsumowanie koordynatora i oś postępu dla roju agentów.",
+  "341a507592d33368": "Klasyfikacja wkładu",
+  "3426e9e520b59b98": "Sprawdza zgodność PR z zasadami wkładu repozytorium i kieruje do przeglądu.",
+  "a0c4773173cc6fbd": "Film premierowy",
+  "7c4b301319b79884": "Tworzy dopracowany film premierowy funkcji z planszą końcową na podstawie prawdziwej aplikacji.",
+  "05c096e6b0a21beb": "Nagraj klip funkcji",
+  "c8692d6f4f6eb880": "Nagrywa krótki klip demo lub GIF z aplikacji dla PR lub opisu wydania.",
+  "d916e75ac73adbf1": "Testuj aplikację web i desktop",
+  "97b63109f2a17fdf": "Weryfikuje przepływy UI web i desktop w wbudowanej przeglądarce w odizolowanym stanie.",
+  "878a03f69c099a0a": "Testuj aplikację mobilną",
+  "4135b6199c4153fa": "Weryfikuje przepływy iOS i Android przez panel Urządzenie w odizolowanym stanie.",
+  "5bab4b1c28c2e678": "Przepływy pracy T3",
+  "a8d364c7a604d9c7": "Tworzy, uruchamia i debuguje trwałe wieloetapowe przepływy pracy T3 Code.",
+  "cc8cacc466bda37e": "Nitro UI",
+  "52b78d82b725523d": "Buduje i aktualizuje ekrany w kliencie mobilnym Nitro UI.",
+  "8c0035e3932e492c": "Kod natywny Nitro UI",
+  "488bfd0c8fcb0c44": "Pisze i utrzymuje natywne powiązania Swift/Kotlin dla Nitro UI.",
+  "24de93f7be84ba1a": "Wydajność Nitro UI",
+  "691c4f5f2a5d6520": "Audytuje i optymalizuje renderowanie oraz czas uruchamiania w Nitro UI.",
+  "dd98ce2bcedd1b8e": "Aktualizacja Nitro UI",
+  "01cfcf2a96e11b17": "Aktualizuje pakiety Nitro UI i dopasowuje integrację natywną z JS.",
+  "f49dd07a11c52eb8": "Zapisana w tym repozytorium (np. w .agents/skills) i dostępna w tym repozytorium.",
+  "e8527f06f109dacd": "Dotyczy tego repozytorium",
+  "ae8de9a2c3aba0da": "Zapisana w folderze roboczym tego projektu i dostępna wyłącznie w tym projekcie.",
+  "44cd8317844df8c4": "Dotyczy tego projektu",
+  "1d0fff3b99ff2498": "Udostępniana przez zainstalowaną aplikację lub wtyczkę aktywnego dostawcy.",
+  "599c843ced25f7ce": "Udostępniana przez zainstalowaną wtyczkę",
+  "c187cd3f7f1bfbe7": "Zainstalowana w osobistym katalogu użytkownika i dostępna we wszystkich projektach.",
+  "fe4c9b45893e51d7": "Dotyczy wszystkich projektów",
+  "bcf952e96ae6a6f1": "Wbudowana lub zarządzana przez środowisko uruchomieniowe dostawcy.",
+  "f9e144197a602d39": "Wbudowana w środowisko dostawcy",
+  "d7058c04629163c6": "Zgłoszona bezpośrednio przez aktywnego dostawcę bez węższego zakresu.",
+  "08431cc9c0c2cf4a": "Zgłoszona przez aktywnego dostawcę",
+  "8eae1ec76ce8a908": "Ten dostawca nie wczytuje bezpośrednio lokalnych folderów umiejętności projektu. Przełącz się na dostawcę obsługującego foldery SKILL.md (np. Codex, Claude Code, Cursor, Antigravity, OpenCode, Pi lub fx).",
+  "e42e6dd6a2a95228": "Wbudowane",
+  "136baf8aa337865c": "Wbudowane w aplikację i obsługiwane lokalnie.",
+  "7b989d4bdee3cb59": "Projekt",
+  "beaeaf8995644fe3": "Niestandardowe polecenie promptu zapisane lokalnie dla tego projektu.",
+  "e4aa657f4140808e": "Osobiste",
+  "e649b98403ed58e8": "Niestandardowe polecenie promptu zapisane lokalnie dla wszystkich projektów.",
+  "2fdeea772901ff19": "Dostawca",
+  "3f85d468985f897c": "Udostępniane bezpośrednio przez aktywnego dostawcę.",
+  "eb35637aad586508": "Pokaż limity użycia tego dostawcy",
+  "605409d4dcb43a38": "Podsumuj rozmowę i zmniejsz zużycie kontekstu",
+  "a74b081dcac7995a": "Ustaw cel, nad którym agent będzie pracować aż do ukończenia",
+  "f8831c31e4eb5ed8": "Wyślij ten wątek i logi Codex do OpenAI",
+  "a553d683b7f177c8": "Wyczyść historię rozmowy",
+  "5ca09d2c0b0e0e14": "Zaplanuj zmiany krok po kroku przed wdrożeniem",
+  "7b07472de6b43a2c": "Przejrzyj zmiany w kodzie lub pull request",
+  "764c5bfd60f27a6a": "Zainicjuj instrukcje projektu dla tego repozytorium",
+  "e2ead3b316d5ae42": "Sprawdź bieżące zużycie kontekstu rozmowy",
+  "e80b893948874eb7": "Pokaż zużycie tokenów i szacowany koszt tej sesji",
+  "23fdf24f8de77aef": "Pokaż bieżący stan sesji i dostawcy",
+  "a39edf09fac5b876": "Pokaż dostępne polecenia i pomoc",
+  "19755f932b827a1c": "Sprawdź instalację dostawcy i stan środowiska",
+  "9aaf3ad8f525731a": "Wyświetl lub edytuj pliki trwałej pamięci",
+  "54c191aaa8c30cd5": "Sprawdź lub zarządzaj połączonymi serwerami MCP",
+  "f9f27d90c924306a": "Wyświetl lub zaktualizuj uprawnienia narzędzi",
+  "7c4673a324ea375c": "Przeładuj umiejętności obszaru roboczego",
+  "f6c9eac5f533aecd": "Przeładuj zainstalowane wtyczki",
+  "8d819583aac7aafd": "Uruchom zadanie według harmonogramu lub timera",
+  "e6e4730d28f09751": "Przeglądaj strony internetowe lub wchodź z nimi w interakcję",
+  "41177ac99614ccd5": "Zapisz przepływ pracy lub preferencję do przyszłych zadań",
+  "b2533cd85b098def": "Użyj głębszego planowania i weryfikacji dla złożonych zadań",
+  "d544544b4d441abf": "Doprecyzuj plan poprzez interaktywne pytania i odpowiedzi",
+  "07572ac463fa2a84": "Koordynuj wielu agentów w większym projekcie",
+  "abf0d948f5fbb5af": "Pobierz i przejrzyj komentarze do pull requesta",
+  "a8563220785458e1": "Przeprowadź audyt oczekujących zmian pod kątem bezpieczeństwa",
+  "ae76c71a300893af": "Wyświetl ostatnie informacje o wydaniu",
+  "8af851edf0b75943": "Eksportuj bieżącą rozmowę",
+  "e2665f5411e0a6c4": "Zmień nazwę bieżącej sesji",
+  "65f6abb4a3b32076": "Wznów wcześniejszą sesję",
+  "4bff667d14c9d23d": "Zaloguj się na konto dostawcy",
+  "5d105f432b2fab48": "Wyloguj się z konta dostawcy",
+  "8e5cdc770c1f92dc": "Zarządzaj niestandardowymi podagentami",
+  "a5bfd6723f730d43": "Sprawdź lub skonfiguruj hooki cyklu życia",
+  "f2cd590f5dd8244a": "Wyświetl listę dostępnych umiejętności",
+  "d82cf19d5f349e6d": "Sprawdź bieżące zmiany w repozytorium",
+  "1f903d647d66d38b": "Dodaj katalog roboczy do tej sesji",
+  "aeb8e8c9a701c2d8": "Otwórz obszar roboczy projektu, aby zapisać polecenie w zakresie projektu.",
+  "4a30e22410be7441": "Wpisz angielską nazwę polecenia.",
+  "17b1e51354429b07": "Użyj małych liter angielskich, cyfr, myślników lub podkreśleń (np. review).",
+  "ddac950e2bc56020": [
+    "/",
+    ["name"],
+    " koliduje z wbudowanym poleceniem lub aliasem. Wybierz inną nazwę."
+  ],
+  "1f6deb56fedbc809": [
+    "/",
+    ["name"],
+    " koliduje z aktywnym poleceniem dostawcy. Wybierz inną nazwę."
+  ],
+  "fad69f147dc16ef8": ["/", ["name"], " już istnieje w tym projekcie."],
+  "2a4ba98b115360cb": ["/", ["name"], " już istnieje w poleceniach osobistych."],
+  "1af233d808f8f21f": "Wpisz treść promptu dla tego polecenia.",
+  "6f0cee77a15773a2": ["Niedomknięty cudzysłów w /", ["command"], "."],
+  "f8b434b12b7735b0": [
+    "Nieoczekiwany tekst po zamykającym cudzysłowie w /",
+    ["command"],
+    ". Oddziel argumenty przecinkiem."
+  ],
+  "736ad7331db49e0a": [
+    "Argumenty pozycyjne nie mogą występować po argumentach nazwanych w /",
+    ["command"],
+    "."
+  ],
+  "3e98a1518417b8ad": ["/", ["command"], " nie przyjmuje parametrów."],
+  "69851299a4ecb330": ["/", ["command"], " przyjmuje maksymalnie ", ["max"], " parametrów."],
+  "dfb2f13c62fe4045": [
+    "Nieznany parametr „",
+    ["param"],
+    "” dla /",
+    ["command"],
+    ". Dostępne: ",
+    ["available"],
+    "."
+  ],
+  "827ebe8b57bec68a": [
+    "Parametr „",
+    ["param"],
+    "” został podany więcej niż raz w /",
+    ["command"],
+    "."
+  ],
+  "06d3e657416536dc": ["W /", ["command"], " brakuje wymaganych parametrów: ", ["params"], "."],
+  "8016b44d612f122f": [
+    "Niedomknięty nawias w /",
+    ["command"],
+    "(...). Zamknij go znakiem „)” przed wysłaniem."
+  ],
+  "4641f0980bbfc61f": ["Nieznany parametr „", ["param"], "” dla /", ["command"], "."],
+  "6ddf36d5f8c301be": ["Po argumentach nazwanych w /", ["command"], " użyj formatu nazwa=wartość."],
+  "5f59d5a4ea55d9d3": ["Przypięto ", ["name"]],
+  "deae2f0cfd113ae4": ["Odpięto ", ["name"]],
+  "18f14fab0b50226f": "Ładowanie poleceń...",
+  "dddfd375a7928a6b": "Szukaj według angielskiej nazwy polecenia",
+  "bf455b736b9ab058": "Nowe polecenie",
+  "37d37670d182f4ec": "Zarządzaj poleceniami",
+  "142c469f236337e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ukryte"
+  ],
+  "b1f43f438c672c11": "Szukaj po zlokalizowanej nazwie lub $id",
+  "188008e0210539e9": "Nowa umiejętność",
+  "5ff4f1d264d7c1bb": "Zarządzaj umiejętnościami",
+  "06f1fb97eae742f1": [
+    "Dostawca: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e94bd7afe2c478d8": [
+    "Wtyczka: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f3536de013c3c18d": "Wymagane",
+  "ff2b1b3f373a3e9e": [
+    "Domyślnie: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "173b23f18eb287c8": "Oddziel argumenty przecinkami lub użyj nazwa=wartość.",
+  "08e7054147db8f68": "Oryginalne wywołanie",
+  "a523552a978b9621": "Kopiuj wywołanie",
+  "2e78f998decc4338": "Parametry",
+  "4d84cab59ae67f34": "Kopiuj wartość",
+  "5cb5a0808c04a914": "Rozwinięty prompt",
+  "53d70acb2d24e284": "Kopiuj rozwinięty prompt",
+  "84827b359700cc4f": "Oryginalne wywołanie",
+  "909abb4f1fbd0695": "Parametry",
+  "426f84395873c148": "Dla tego polecenia nie użyto żadnych parametrów.",
+  "affaa9baf4210546": "Domyślna",
+  "dc9325090f8dbb94": "Puste",
+  "708a1cae8be8ac1a": "Rozwinięty prompt",
+  "3b4d8b6071b8eb83": "Filtruj niestandardowe polecenia...",
+  "94f366f4592949b8": "Filtruj niestandardowe polecenia",
+  "9b2d85a9beb66e2b": ["Edytuj /", ["name"]],
+  "531fe8e6c9711e95": ["Usuń /", ["name"]],
+  "6809f301e838c05f": "Krótki opis wyświetlany w menu / (opcjonalnie)",
+  "9a078ce3d42ade31": "Wpisz prompt rozwijany przy wysyłaniu, używając {{parameter}} dla parametrów",
+  "9be42a3720f452c2": ["Wymagany parametr ", ["name"]],
+  "23aa8ce0f3544577": "Opis parametru (opcjonalnie)",
+  "a8b128b576dd1b59": ["Opis dla ", ["name"]],
+  "c8922fcce6d4f5a7": "Wartość domyślna (opcjonalnie)",
+  "1ff2d2d92a98f375": ["Wartość domyślna dla ", ["name"]],
+  "410ad2cdaa959ee2": "Niestandardowe polecenia",
+  "4a7865dba9af3de9": "Edytuj niestandardowe polecenie",
+  "3140a2b550b8eaac": "Nowe niestandardowe polecenie",
+  "e9f11eb273bc161e": "Lokalne szablony promptów wielokrotnego użytku dostępne u wszystkich dostawców. Wpisz / i angielską nazwę polecenia, aby wstawić.",
+  "1babc0b8ad81e3a3": [
+    "Zdefiniuj lokalne polecenie / z opcjonalnymi symbolami zastępczymi ",
+    "{{parameter}}",
+    ". Polecenia rozwijają się dopiero przy wysyłaniu."
+  ],
+  "a20d733abebb9305": "Bieżący projekt",
+  "53aa9d1471a982c5": "Osobiste",
+  "7fed6d16e601c6f1": "Brak niestandardowych poleceń",
+  "3aecbe2671e5a386": "Brak pasujących niestandardowych poleceń",
+  "ef2d1ede1199c22d": "Twórz skróty promptów wielokrotnego użytku, np. /review lub /progress, z opcjonalnymi parametrami.",
+  "210bfe8d73ec6ccc": "Utwórz niestandardowe polecenie",
+  "5e0b981b4bfc534b": "Nadpisuje osobiste",
+  "fef3f738b7422fbe": "Nadpisane w tym projekcie",
+  "18384d5a3924da17": "Konflikt z natywnym poleceniem",
+  "4affa8e4e3ef3e51": "Wstaw",
+  "aba29e77e52bca46": "Usuń",
+  "42162d30cbe9c6c2": "Nazwa polecenia (angielska)",
+  "aaaceecbb4a6934e": [
+    "Nadpisuje Twoje osobiste polecenie /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w tym projekcie."
+  ],
+  "99cad022fe960da1": [
+    "W tym projekcie istnieje już polecenie projektu /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i ma ono pierwszeństwo."
+  ],
+  "5932e39f562fbbdf": "Zakres",
+  "9eda62107551fc6d": "Wszystkie projekty",
+  "42a1639190d57468": [
+    "Bieżący projekt (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "75cc0cb840c0b2c3": "Szablon promptu",
+  "382350314d01dfae": [
+    "Symbole zastępcze takie jak ",
+    "{{target}}",
+    " lub ",
+    "{{审查对象}}",
+    " są automatycznie wyodrębniane w kolejności pierwszego wystąpienia."
+  ],
+  "baebfbe9aab950a9": [
+    "Parametry (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "5417f94e7febf3eb": [
+    "Nie wykryto parametrów. Dodaj ",
+    "{{name}}",
+    " w szablonie promptu, aby skonfigurować argumenty."
+  ],
+  "110d70106f4c6715": "Utwórz polecenie",
+  "eae5702eafb4921e": [
+    "Usunąć /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "824f0b308524ee39": "Spowoduje to usunięcie niestandardowego polecenia z lokalnej konfiguracji.",
+  "dc99c2304329af17": "W tym folderze istnieje już umiejętność o takim ID. Wybierz inny ID, aby nigdy nie nadpisać istniejących plików.",
+  "0d323c173f71fbbd": "Nieprawidłowy ID umiejętności. Użyj małych liter, cyfr, myślników lub podkreśleń.",
+  "9ee55e6cb24df765": "Ten folder umiejętności nie istnieje już na dysku.",
+  "6eea63925a895614": "Nie można usunąć tej umiejętności, ponieważ jej folder zawiera dodatkowe pliki. Zamiast tego użyj Ukryj.",
+  "ca5088172d8d5fe3": "Nie można usunąć tej umiejętności, ponieważ serwer nie może potwierdzić, że utworzono ją tutaj. Zamiast tego użyj Ukryj.",
+  "54e3dc2f4228444b": "Nie można usunąć tej umiejętności, ponieważ plik SKILL.md został zmodyfikowany z zewnątrz po utworzeniu. Zamiast tego użyj Ukryj.",
+  "667b01a4e4d4637f": "Docelowa ścieżka wykracza poza dozwolone katalogi umiejętności tego obszaru roboczego.",
+  "225476762b9f144f": "Nie można wykonywać operacji na dowiązaniach symbolicznych ani punktach połączeń katalogów w folderach umiejętności.",
+  "0bb6535fff38f57a": "Nie udało się ustalić katalogu głównego obszaru roboczego na serwerze.",
+  "e9fb2cd378fe320b": "Nie udało się odświeżyć umiejętności z aktywnego dostawcy.",
+  "ce34e3fbba6a4933": "Zapisano nazwę wyświetlaną dla bieżącego języka. Plik umiejętności i $id pozostały bez zmian.",
+  "c8e8dfc5b78e04e4": "Przywrócono domyślną nazwę wyświetlaną tej umiejętności.",
+  "14beee56bc5c9dce": "Ten plik umiejętności przekracza limit importu 256 KB. Skopiuj go ręcznie do folderu umiejętności projektu.",
+  "4b6c98dbae48ad94": "Do wczytania umiejętności ze ścieżki w tym środowisku wymagane jest uprawnienie odczytu plików.",
+  "7534db98518dc365": "Nie udało się odczytać tego pliku. Sprawdź ścieżkę i uprawnienia odczytu.",
+  "5706135846d4835a": "Nie znaleziono tego pliku umiejętności.",
+  "563a7a7a988889f8": "Ten plik umiejętności został obcięty, ponieważ jest zbyt duży do bezpiecznego importu. Skopiuj go ręcznie do folderu umiejętności projektu.",
+  "004a51076d6373c9": "Wczytano zawartość umiejętności do przeglądu. Zapisanie utworzy kopię w folderze projektu bez zmiany pliku źródłowego.",
+  "02256f099c3d3bfe": [
+    "Przeanalizowano ",
+    ["fileName"],
+    ". Sprawdź ID umiejętności i folder, a następnie zapisz."
+  ],
+  "1271a367269a1468": "Nie udało się odczytać wybranego pliku.",
+  "04c919762ad27ec2": "Nie można zaimportować tego pliku SKILL.md bez utraty pól frontmatter kontrolujących zachowanie. Skopiuj oryginalny plik bezpośrednio do folderu umiejętności projektu.",
+  "45f9b73b43c05620": "Otwórz obszar roboczy projektu z obsługiwanym dostawcą przed zapisaniem umiejętności.",
+  "0d5c31a610d18b22": "Ta sesja nie ma uprawnień do zapisu plików w tym środowisku.",
+  "5c4a1ae17653b245": "Wpisz prawidłowy ID umiejętności z liter, cyfr, myślników lub podkreśleń (np. release-notes).",
+  "8bf723db95c1c7cb": "Podaj zwięzły cel oraz instrukcje dla tej umiejętności.",
+  "e4fb6e9e8da7979e": "Nie udało się zapisać umiejętności. Sprawdź duplikaty nazw lub uprawnienia zapisu.",
+  "03cc4642aac89d1f": "Serwer tego środowiska nie obsługuje jeszcze tworzenia umiejętności projektu. Zaktualizuj serwer lub dodaj SKILL.md bezpośrednio na hoście.",
+  "4d0b465ae9b8a64f": ["Zapisano $", ["slug"], " w ", ["path"], "."],
+  "48e103f0fb26a992": "Nie udało się usunąć tego folderu umiejętności.",
+  "b5a1ed5453d431fe": "Serwer tego środowiska nie obsługuje jeszcze usuwania umiejętności projektu. Zaktualizuj serwer lub użyj Ukryj.",
+  "9f09ebfe1fe187fd": ["Usunięto ", ["path"], "."],
+  "a6eae27b3345310c": "Otwórz obszar roboczy projektu, aby utworzyć lub zaimportować umiejętność projektu.",
+  "fee0aec689282012": "Ten dostawca nie obsługuje lokalnych folderów umiejętności projektu.",
+  "b0985e06f254fca9": "Ta sesja nie ma uprawnień zapisu plików w tym środowisku. Nadal możesz ukrywać umiejętności lub dostosowywać lokalne nazwy wyświetlane.",
+  "6305d937a15c07c3": "Szukaj po zlokalizowanej nazwie, $id, źródle lub ścieżce",
+  "56b74515b80d312a": "Szukaj umiejętności",
+  "11fd1795a59acdad": "Przywrócono wszystkie ukryte umiejętności do menu $.",
+  "cc61c0e08d01bcfe": "Wszystkie",
+  "9bd8769988bcc967": "Widoczne",
+  "b3662f3c76c281d1": ["Ukryte (", ["count"], ")"],
+  "cb12c9f761fea286": "Brak dostępnych umiejętności dla tego dostawcy i obszaru roboczego.",
+  "f2a9ca68b95a5f78": "Żadna umiejętność nie pasuje do bieżącego filtra.",
+  "d4bbf6e8b71b2dd5": "Ta umiejętność nie ma opisu.",
+  "1f912503ffd98000": "Do usunięcia tego folderu umiejętności wymagane jest uprawnienie zapisu plików.",
+  "7f3841b4f93c6910": "Zewnętrznych, wbudowanych ani istniejących umiejętności repozytorium nie można tu usunąć. Użyj Ukryj, aby usunąć je z menu $.",
+  "b3a90d19b22e8ad6": "Krótki opis celu widoczny w menu $",
+  "5428a34dbbbe8b47": "np. release-notes",
+  "4f343e53c40f826d": "np. Asystent notatek wydania",
+  "eb1d840e3f5fc5a4": "Krótkie wyjaśnienie, kiedy i jak używać tej umiejętności",
+  "d6dfc2f9f2794cbe": "Napisz jasne instrukcje krok po kroku, którymi agent ma się kierować po wywołaniu...",
+  "25caacb5dc8765d6": "Lub wczytaj ścieżkę (np. ~/skills/my-skill/SKILL.md)",
+  "5d14f364b24f55b4": "Ścieżka istniejącego pliku umiejętności",
+  "236fb808be79c6b0": "Wklej plik SKILL.md (frontmatter YAML + instrukcje), aby wypełnić pola poniżej...",
+  "af028d367b9c6017": "np. code-audit",
+  "a07fa1a71e239c5f": "Opcjonalna zlokalizowana nazwa wyświetlana",
+  "bfacdc3d61628943": "Krótkie wyjaśnienie tej umiejętności",
+  "11730faa0b9c53a9": "Instrukcje umiejętności do zapisania w SKILL.md",
+  "12d7f44b1ea14c9d": "Sprawdź pochodzenie każdej umiejętności, dostosuj nazwy do swojego języka, ukryj nieużywane pozycje albo utwórz i zaimportuj umiejętności projektu.",
+  "fcfdb7227fcfdcf2": [
+    "Zainstalowane (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fc54d2660eaa4264": "Utwórz umiejętność",
+  "81ac26736d9a7f3e": "Importuj umiejętność",
+  "67366941f63dae46": "Przewodnik źródeł",
+  "6c818732ea7e67bf": [
+    "Przywróć ukryte (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "db9929e0c418527e": "Co oznaczają źródła umiejętności?",
+  "917a2ab840a8bcd4": "Ukryj jedynie usuwa umiejętność z menu $ i / bez modyfikacji plików. Usuń trwale kasuje folder umiejętności utworzony lub zaimportowany w tym obszarze roboczym.",
+  "3fe9728594a7340c": "Wyczyść filtry",
+  "96c61afe645221d1": "Własna etykieta",
+  "baa7f4c5029d2c34": "Ukryta",
+  "1c1ddbbd4567f2ab": "Wyłączona",
+  "744e1d8bceea42f3": "Tylko agent",
+  "dbc89be871663f92": "Użyj",
+  "4fc630d6b2bf647f": "Przywróć",
+  "d95c0ec500affcbd": "Ukryj",
+  "12213bee093a9859": "Etykieta",
+  "00513a3b28638818": "Podgląd",
+  "83d97ea3321d9a4a": [
+    "ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "254eab4fec9e2b52": [
+    "Oryginał: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6647bceb8fc7a6f0": "Zarządzana bezpośrednio przez środowisko dostawcy (brak lokalnego pliku).",
+  "4e44faa8a583a4a1": "Dostosuj sposób wyświetlania tej umiejętności w bieżącym języku aplikacji. Zmiany pozostają lokalne i nie modyfikują SKILL.md ani $id.",
+  "65788a6765d80d36": "Krótki opis",
+  "f9e65169fb27534a": "Przywróć domyślne",
+  "4df7bf23a4c37861": "Zapisz etykietę",
+  "92ae226d36b6813e": "Nie można tu utworzyć umiejętności projektu",
+  "78238240d179372c": "ID umiejętności ($name)",
+  "5a1451e2e96ba2fa": [
+    "ID wywołania:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "4c6202201f1e99be": "Nazwa wyświetlana (opcjonalnie, bieżący język)",
+  "a80f6d931edef872": "Folder roboczy",
+  "5933d3199794d67b": "Przeznaczenie",
+  "770091050c4d0f29": "Instrukcje (Markdown)",
+  "a50bb832d4b083b7": "Utwórz i odśwież umiejętności",
+  "f0999dac145e26c0": "Nie można tu zaimportować umiejętności projektu",
+  "4a54e3f9609e11c0": "Zaimportuj istniejący plik SKILL.md z komputera, ze ścieżki w tym środowisku lub wklejając Markdown. Istniejące pliki nigdy nie zostaną nadpisane.",
+  "8e191002abe4ce06": "Wybierz plik SKILL.md",
+  "b4d66bc37d4ef86d": "Wczytaj",
+  "1f08fd0e9ef35d9e": "Do wczytania ścieżki z tego środowiska wymagane jest uprawnienie odczytu plików. Nadal możesz wybrać plik lokalny lub wkleić Markdown poniżej.",
+  "d317b481f61169da": "Nieprawidłowy frontmatter SKILL.md",
+  "d86fd5fd45254cae": "Otwierający znacznik frontmatter YAML (---) nie został zamknięty. Popraw frontmatter przed importem.",
+  "d4e18411a4adb020": "Nie można bezpiecznie zaimportować ograniczonego frontmatter",
+  "2aeee0301007244f": [
+    "Ten plik ustawia pola sterujące zachowaniem (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "), których ten importer nie zachowuje. Skopiuj oryginalny plik bezpośrednio do folderu umiejętności projektu, aby zachować te ograniczenia."
+  ],
+  "070fda0dcb7bc625": [
+    "Dodatkowe metadane frontmatter (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") nie zostaną skopiowane do zaimportowanego pliku SKILL.md."
+  ],
+  "e6bec87c8778d7b7": "Wklej Markdown SKILL.md",
+  "d4b3fe97dd0501a8": "Instrukcje",
+  "7b903c34f52d5a48": "Importuj do obszaru roboczego",
+  "336c76d984bbb3a0": "Usunąć umiejętność z obszaru roboczego?",
+  "b0447d3c96b0b030": [
+    "Spowoduje to trwałe usunięcie",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "z folderu projektu. Jeśli chcesz tylko usunąć ją z menu $ bez kasowania plików, wybierz Ukryj."
+  ],
+  "d283c9861e0bef80": "Usuń trwale",
+  "768ea59d9a37e946": ["Wyświetl rozwinięty prompt dla /", ["command"]],
+  "a6bc415715a77fa0": "Wyświetl szczegóły rozwiniętego polecenia",
+  "09872e60275d423e": "Niestandardowe polecenie promptu",
+  "3445f25695a944ad": "Wszystkie umiejętności są ukryte. Otwórz Zarządzaj umiejętnościami, aby je przywrócić lub utworzyć nową.",
+  "7bffdef31b4c26a6": "Brak pasujących umiejętności. Spróbuj innej nazwy, $id lub otwórz Zarządzaj umiejętnościami.",
+  "2e53f5cbd8880299": "Nie znaleziono jeszcze umiejętności dla tego obszaru roboczego. Utwórz lub zaimportuj je w Zarządzaj umiejętnościami.",
+  "90ffdccef3b46637": "Brak pasującego polecenia. Wyszukaj po angielskiej nazwie lub utwórz własne polecenie.",
+  "06fbb7359db6d908": "Nie udało się rozwinąć niestandardowego polecenia"
 }

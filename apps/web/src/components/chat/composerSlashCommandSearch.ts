@@ -1,15 +1,12 @@
-import {
-  insertRankedSearchResult,
-  normalizeSearchQuery,
-  scoreQueryMatch,
-} from "@t3tools/shared/searchRanking";
+import { scoreEnglishSlashCommandQuery } from "@t3tools/client-runtime/slash-command-presentation";
+import { insertRankedSearchResult, normalizeSearchQuery } from "@t3tools/shared/searchRanking";
 
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { scoreProviderSkill } from "../../providerSkillSearch";
 
 type SlashSearchItem = Extract<
   ComposerCommandItem,
-  { type: "slash-command" | "provider-slash-command" | "skill" }
+  { type: "slash-command" | "provider-slash-command" | "custom-command" | "skill" }
 >;
 
 /** Provider commands, `/side`, `/btw` and `/clear` work only at the message start. */
@@ -23,6 +20,7 @@ export function slashCommandItemsForPromptPosition(
   return items.filter(
     (item) =>
       item.type === "skill" ||
+      item.type === "custom-command" ||
       (item.type === "slash-command" &&
         item.command !== "side" &&
         item.command !== "btw" &&
@@ -36,46 +34,49 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
       return 0;
     }
     const skillQuery = query.startsWith("skill:") ? query.slice("skill:".length) : query;
-    const skillScore = skillQuery ? scoreProviderSkill(item.skill, skillQuery) : 0;
+    const skillScore = skillQuery
+      ? scoreProviderSkill(item.skill, skillQuery, {
+          localizedTitle: item.presentation?.title,
+          localizedDescription: item.presentation?.description,
+          extraTerms: item.presentation?.searchTerms,
+        })
+      : 0;
     if (skillScore !== null) {
       return skillScore;
     }
     return "skill".startsWith(query) ? Number.MAX_SAFE_INTEGER : null;
   }
 
-  const primaryValue =
+  const name =
     item.type === "slash-command"
-      ? item.command.toLowerCase()
-      : item.command.name.normalize("NFC").toLowerCase();
-  const description = item.description.normalize("NFC").toLowerCase();
-  const commandQuery = query.normalize("NFC");
+      ? item.command
+      : item.type === "custom-command"
+        ? item.command.name
+        : item.command.name;
 
-  const scores = [
-    scoreQueryMatch({
-      value: primaryValue,
-      query: commandQuery,
-      exactBase: 0,
-      prefixBase: 2,
-      boundaryBase: 4,
-      includesBase: 6,
-      fuzzyBase: 100,
-      boundaryMarkers: ["-", "_", "/"],
-    }),
-    scoreQueryMatch({
-      value: description,
-      query: commandQuery,
-      exactBase: 20,
-      prefixBase: 22,
-      boundaryBase: 24,
-      includesBase: 26,
-    }),
-  ].filter((score): score is number => score !== null);
+  return scoreEnglishSlashCommandQuery({
+    name,
+    aliases: item.type === "custom-command" ? undefined : item.aliases,
+    query,
+  });
+}
 
-  if (scores.length === 0) {
-    return null;
+function slashCommandTieBreaker(item: SlashSearchItem, index: number): string {
+  const paddedIndex = String(index).padStart(5, "0");
+  if (item.type === "slash-command") {
+    return `0\u0000${paddedIndex}\u0000${item.command}`;
   }
-
-  return Math.min(...scores);
+  if (item.type === "provider-slash-command" && item.sourceKind === "builtin") {
+    return `0\u0000${paddedIndex}\u0000${item.command.name}`;
+  }
+  if (item.type === "custom-command") {
+    const scopeRank = item.sourceKind === "custom-project" ? "1" : "2";
+    return `${scopeRank}\u0000${item.command.name}\u0000${item.command.id}`;
+  }
+  if (item.type === "provider-slash-command") {
+    return `3\u0000${paddedIndex}\u0000${item.command.name}\u0000${item.provider}`;
+  }
+  return `4\u0000${item.skill.name}\u0000${item.provider}`;
 }
 
 export function searchSlashCommandItems(
@@ -93,7 +94,8 @@ export function searchSlashCommandItems(
     tieBreaker: string;
   }> = [];
 
-  for (const item of items) {
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!;
     const score = scoreSlashCommandItem(item, normalizedQuery);
     if (score === null) {
       continue;
@@ -104,12 +106,7 @@ export function searchSlashCommandItems(
       {
         item,
         score,
-        tieBreaker:
-          item.type === "slash-command"
-            ? `0\u0000${item.command}`
-            : item.type === "provider-slash-command"
-              ? `1\u0000${item.command.name}\u0000${item.provider}`
-              : `2\u0000${item.skill.name}\u0000${item.provider}`,
+        tieBreaker: slashCommandTieBreaker(item, index),
       },
       Number.POSITIVE_INFINITY,
     );

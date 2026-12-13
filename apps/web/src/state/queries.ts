@@ -64,6 +64,7 @@ const THREAD_SEARCH_MULTI_ENV_DEBOUNCE_MS = 180;
 const VCS_REF_LIST_LIMIT = 100;
 const EMPTY_REFS: ReadonlyArray<VcsRef> = [];
 const EMPTY_PROJECT_ENTRIES: ReadonlyArray<ProjectEntry> = [];
+const EMPTY_MISSING_PRIORITY_PATHS: ReadonlyArray<string> = [];
 const EMPTY_CONTENT_MATCHES: ReadonlyArray<ProjectContentMatch> = [];
 const INITIAL_BRANCH_CURSORS = [undefined] as const;
 const EMPTY_THREAD_SEARCH_MATCHES: ReadonlyArray<EnvironmentThreadSearchMatch> = Object.freeze([]);
@@ -379,6 +380,7 @@ export function usePaginatedBranches(
 type ProjectPathSearchTarget = ComposerPathSearchTarget & {
   readonly kind?: ProjectEntryKind | undefined;
   readonly imageOnly?: boolean | undefined;
+  readonly priorityPaths?: ReadonlyArray<string> | undefined;
 };
 
 function areProjectPathSearchTargetsEqual(
@@ -397,10 +399,14 @@ function areProjectPathSearchTargetsEqual(
 export function useProjectPathSearch(
   target: ProjectPathSearchTarget,
   limit: number,
-  options?: { readonly allowEmptyQuery?: boolean },
+  options?: {
+    readonly allowEmptyQuery?: boolean;
+    readonly composerMention?: boolean;
+  },
   resolve: MessageResolver = m,
 ) {
   const allowEmptyQuery = options?.allowEmptyQuery === true;
+  const composerMention = options?.composerMention === true;
   const normalizedTarget = {
     environmentId: target.environmentId,
     cwd: target.cwd,
@@ -409,9 +415,19 @@ export function useProjectPathSearch(
     imageOnly: target.imageOnly,
   };
   const debouncedTarget = useDebouncedValue(normalizedTarget, PROJECT_PATH_SEARCH_DEBOUNCE_MS);
-  const fileAccess = useFilesystemReadAccess(debouncedTarget.environmentId, resolve);
+  const scopeMatches =
+    normalizedTarget.environmentId === debouncedTarget.environmentId &&
+    normalizedTarget.cwd === debouncedTarget.cwd &&
+    normalizedTarget.kind === debouncedTarget.kind &&
+    normalizedTarget.imageOnly === debouncedTarget.imageOnly;
+  const fileAccess = useFilesystemReadAccess(normalizedTarget.environmentId, resolve);
   const { canReadFiles } = fileAccess;
+  const priorityPaths =
+    scopeMatches && composerMention && target.priorityPaths && target.priorityPaths.length > 0
+      ? target.priorityPaths
+      : undefined;
   const searchTarget =
+    scopeMatches &&
     debouncedTarget.environmentId !== null &&
     debouncedTarget.cwd !== null &&
     debouncedTarget.query !== null &&
@@ -424,6 +440,8 @@ export function useProjectPathSearch(
             limit,
             ...(debouncedTarget.kind ? { kind: debouncedTarget.kind } : {}),
             ...(debouncedTarget.imageOnly ? { imageOnly: true } : {}),
+            ...(composerMention ? { composerMention: true } : {}),
+            ...(priorityPaths ? { priorityPaths } : {}),
           },
         }
       : null;
@@ -441,25 +459,53 @@ export function useProjectPathSearch(
           searchTarget.input.cwd,
           debouncedTarget.kind ?? null,
           debouncedTarget.imageOnly === true,
+          composerMention,
         ]);
   const [settled, setSettled] = useState<{
     readonly sourceKey: string;
     readonly data: NonNullable<typeof result.data>;
     readonly target: typeof debouncedTarget;
   } | null>(null);
-  if (result.data !== null && sourceKey !== null && settled?.data !== result.data) {
+  if (scopeMatches && result.data !== null && sourceKey !== null && settled?.data !== result.data) {
     setSettled({ sourceKey, data: result.data, target: debouncedTarget });
   }
   const kept =
-    result.data === null && result.isPending && !result.error && settled?.sourceKey === sourceKey
+    scopeMatches &&
+    result.data === null &&
+    result.isPending &&
+    !result.error &&
+    settled?.sourceKey === sourceKey
       ? settled
       : null;
-  const shownData = kept?.data ?? result.data;
+  const shownData = scopeMatches ? (kept?.data ?? result.data) : null;
   // Kept entries answer the earlier query, so stale picks stay rejectable by their target.
-  const shownTarget = kept?.target ?? debouncedTarget;
+  const shownTarget = scopeMatches ? (kept?.target ?? debouncedTarget) : normalizedTarget;
+  const hasFreshMissingPriorityPaths =
+    scopeMatches &&
+    hasTarget &&
+    canReadFiles &&
+    normalizedTarget.query === debouncedTarget.query &&
+    !fileAccess.isPending &&
+    !result.isPending &&
+    !result.error &&
+    result.data !== null &&
+    (result.data.missingPriorityPaths?.length ?? 0) > 0;
+  const missingPriorityPaths = hasFreshMissingPriorityPaths
+    ? (result.data.missingPriorityPaths ?? EMPTY_MISSING_PRIORITY_PATHS)
+    : EMPTY_MISSING_PRIORITY_PATHS;
+  const missingPriorityPathsScope =
+    hasFreshMissingPriorityPaths && searchTarget !== null
+      ? {
+          environmentId: searchTarget.environmentId,
+          cwd: searchTarget.input.cwd,
+          requestedPaths: priorityPaths ?? EMPTY_MISSING_PRIORITY_PATHS,
+        }
+      : null;
 
   return {
     entries: shownData?.entries ?? EMPTY_PROJECT_ENTRIES,
+    missingPriorityPaths,
+    missingPriorityPathsScope,
     error:
       !hasTarget || fileAccess.isPending
         ? null
@@ -477,13 +523,15 @@ export function useProjectPathSearch(
 }
 
 export function useComposerPathSearch(
-  target: ComposerPathSearchTarget,
+  target: ComposerPathSearchTarget & {
+    readonly priorityPaths?: ReadonlyArray<string> | undefined;
+  },
   resolve: MessageResolver = m,
 ) {
   return useProjectPathSearch(
     target,
     COMPOSER_PATH_SEARCH_LIMIT,
-    { allowEmptyQuery: true },
+    { allowEmptyQuery: true, composerMention: true },
     resolve,
   );
 }

@@ -91,6 +91,7 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
+import { parseCustomCommandHref } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
@@ -281,6 +282,7 @@ interface ChatMarkdownProps {
   /** Keep one object per configuration (a module constant): it keys the shared parse cache. */
   extensions?: MarkdownExtensions | undefined;
   renderContextReference?: ((reference: ChatMarkdownContextReference) => ReactNode) | undefined;
+  renderCustomCommand?: ((invocationId: string, token: string) => ReactNode) | undefined;
   /** Loads media a source control host keeps behind a credential through the server, which holds
       `cwd`'s; without it a private repository's uploads load unauthenticated and 404. */
   sourceControlMedia?: boolean | undefined;
@@ -451,6 +453,7 @@ function safeUrl(value: string): string {
 function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
+  if (parseCustomCommandHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
@@ -516,7 +519,7 @@ function blockFileLinkSources(
   imageBaseDir: string | undefined,
 ): BlockFileLinkSources {
   const hrefs = extractMarkdownLinkHrefs(renderCodexInlineDirectivesAsMarkdown(text))
-    .filter((href) => !parseComposerContextHref(href))
+    .filter((href) => !parseComposerContextHref(href) && !parseCustomCommandHref(href))
     .map((href) => encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), false))
     .map(normalizeMarkdownLinkHrefKey)
     .filter((href) => resolveMarkdownFileLinkMeta(href, cwd, imageBaseDir ?? cwd));
@@ -608,6 +611,7 @@ function useChatMarkdownState(
     workspaceMutationId,
     onImageExpand,
     renderContextReference,
+    renderCustomCommand,
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
@@ -1144,6 +1148,7 @@ function useChatMarkdownState(
     sourceControlMedia,
     sourceControlMediaRepository,
     renderContextReference,
+    renderCustomCommand,
     headingLevelOffset,
     imageBaseDir,
     workspaceMutationId,
@@ -1265,10 +1270,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
     return <div {...props}>{children}</div>;
   },
   p: function MarkdownParagraph({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, cwd } = use(ChatMarkdownRendererContext);
     return (
       <p {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId, cwd)}
       </p>
     );
   },
@@ -1309,28 +1314,28 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   li: function MarkdownListItem({ node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, cwd } = use(ChatMarkdownRendererContext);
     // Resolve checkbox markers by offset to avoid rerendering list items on every streamed token.
     const isTaskItem = String(props.className ?? "").includes("task-list-item");
     return (
       <li {...props} data-list-item-offset={isTaskItem ? node?.position?.start.offset : undefined}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId, cwd)}
       </li>
     );
   },
   th: function MarkdownTableHeaderCell({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, cwd } = use(ChatMarkdownRendererContext);
     return (
       <th {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId, cwd)}
       </th>
     );
   },
   td: function MarkdownTableCell({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+    const { skills, threadRef, environmentId, cwd } = use(ChatMarkdownRendererContext);
     return (
       <td {...props}>
-        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
+        {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId, cwd)}
       </td>
     );
   },
@@ -1394,6 +1399,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      renderCustomCommand,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
@@ -1428,6 +1434,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
       ) : (
         <span>{label}</span>
       );
+    }
+    const customCommand = href ? parseCustomCommandHref(href) : null;
+    if (customCommand) {
+      const rendered =
+        renderCustomCommand?.(customCommand.invocationId, customCommand.token) ?? null;
+      if (rendered !== null) return rendered;
+      return <span>{hastPlainTextDeep(node) || customCommand.invocationId}</span>;
     }
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref

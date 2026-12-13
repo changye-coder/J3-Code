@@ -19,6 +19,13 @@ vi.mock("../../state/use-composer-drafts", async () => {
   };
 });
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "context-id" }));
+vi.mock("../../state/preferences", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  return {
+    mobilePreferencesAtom: Atom.make(AsyncResult.success({})),
+    saveMobilePreferences: Symbol("saveMobilePreferences"),
+  };
+});
 vi.mock("../../state/projects", () => ({ projectEnvironment: { readFile: vi.fn() } }));
 vi.mock("../../state/server", () => ({
   serverEnvironment: {

@@ -195,6 +195,8 @@ import {
 } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
+import { useComposerFileMentionsStore } from "../../composerFileMentionsStore";
+import { announce } from "~/lib/announce";
 import {
   type TerminalContextDraft,
   type TerminalContextSelection,
@@ -361,6 +363,21 @@ import {
   useProviderRuntimeModeLimits,
 } from "../../state/runtimeModeLimits";
 import { useComposerProviderModel } from "./useComposerProviderModel";
+import { isVirtualSkillPath } from "@t3tools/client-runtime/skill-presentation";
+import { collectReservedSlashCommandNames } from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  type CustomCommand,
+  detectActiveCustomCommandCall,
+  formatCustomCommandInsertion,
+  selectEffectiveCustomCommands,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
+import { ComposerCustomCommandHint } from "./ComposerCustomCommandHint";
+import {
+  CustomCommandManagerDialog,
+  type CustomCommandManagerMode,
+} from "./CustomCommandManagerDialog";
+import { SkillManagerDialog, type SkillManagerTab } from "./SkillManagerDialog";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
@@ -469,9 +486,12 @@ export interface ChatComposerHandle {
     selectedProvider: ProviderDriverKind;
     selectedModel: string;
     selectedProviderModels: ReadonlyArray<ServerProvider["models"][number]>;
+    selectedProviderSlashCommands: ServerProvider["slashCommands"];
+    workspaceCwd: string | null;
     shownPendingApprovalIds: ReadonlyArray<RuntimeRequestId>;
   };
   validateProviderInput: (providerInput: string) => boolean;
+  reportSubmissionError: (message: string) => void;
   setMultipleModelSelections: (selections: ReadonlyArray<ModelSelection>) => void;
 }
 
@@ -1396,6 +1416,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  const [skillManagerState, setSkillManagerState] = useState<{
+    readonly open: boolean;
+    readonly tab: SkillManagerTab;
+  }>({ open: false, tab: "list" });
+  const [customCommandManagerState, setCustomCommandManagerState] = useState<{
+    readonly open: boolean;
+    readonly mode: CustomCommandManagerMode;
+  }>({ open: false, mode: "list" });
+  const customCommandsState = useComposerCustomCommandsStore();
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
@@ -1516,6 +1545,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    hiddenSkillCount: composerHiddenSkillCount,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
@@ -1530,6 +1560,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     selectedProvider,
+    selectedProviderDisplayName: selectedProviderEntry?.displayName,
     selectedProviderSkills:
       composerTrigger &&
       (activePendingProgress?.customAnswer ?? prompt)[composerTrigger.rangeStart] === ":"
@@ -1543,6 +1574,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
+  const effectiveCustomCommands = selectEffectiveCustomCommands(
+    customCommandsState,
+    gitCwd !== null ? { environmentId, cwd: gitCwd } : null,
+    collectReservedSlashCommandNames(selectedProviderSlashCommands),
+  );
+  const activeCustomCommandCall =
+    !isLiteralPendingAnswer && !activePendingProgress
+      ? detectActiveCustomCommandCall({
+          text: prompt,
+          cursor: expandCollapsedComposerCursor(prompt, composerCursor),
+          commands: effectiveCustomCommands,
+          reservedNames: collectReservedSlashCommandNames(selectedProviderSlashCommands),
+          resolve: m,
+        })
+      : null;
   const composerMenuSearchKey = composerTrigger
     ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
     : null;
@@ -2592,6 +2638,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
       });
       if (applied) {
+        if (gitCwd !== null && item.isWorkspaceEntry) {
+          useComposerFileMentionsStore
+            .getState()
+            .recordManualMention(
+              { environmentId, cwd: gitCwd },
+              { path: item.path, kind: item.pathKind },
+            );
+        }
         setComposerHighlightedItemId(null);
       }
       return;
@@ -2651,6 +2705,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
       const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
         expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+      });
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "custom-command") {
+      const { replacement, cursorOffset } = formatCustomCommandInsertion(item.command);
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+        expandedCursorAfterReplace: trigger.rangeStart + cursorOffset,
       });
       if (applied) {
         setComposerHighlightedItemId(null);
@@ -2785,6 +2855,41 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const onSelectComposerItemStable = useStableCallback(onSelectComposerItem);
+
+  const onTogglePinComposerItem = (item: Extract<ComposerCommandItem, { type: "path" }>) => {
+    const { trigger } = resolveActiveComposerTrigger();
+    if (
+      !item.pinnable ||
+      gitCwd === null ||
+      !isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)
+    ) {
+      return;
+    }
+    const pinned = useComposerFileMentionsStore
+      .getState()
+      .togglePin({ environmentId, cwd: gitCwd }, { path: item.path, kind: item.pathKind });
+    announce(
+      pinned ? gt`Pinned ${{ name: item.label }}` : gt`Unpinned ${{ name: item.label }}`,
+      "composer-mention-pin",
+    );
+  };
+  const onTogglePinComposerItemStable = useStableCallback(onTogglePinComposerItem);
+
+  const onOpenSkillManager = (initialTab: SkillManagerTab = "list") => {
+    setSkillManagerState({ open: true, tab: initialTab });
+  };
+  const onOpenSkillManagerStable = useStableCallback(onOpenSkillManager);
+
+  const onOpenCustomCommandManager = (initialMode: CustomCommandManagerMode = "list") => {
+    setCustomCommandManagerState({ open: true, mode: initialMode });
+  };
+  const onOpenCustomCommandManagerStable = useStableCallback(onOpenCustomCommandManager);
+
+  const onViewManagedSkillInstructions = (skillPath: string) => {
+    if (!routeThreadRef || isVirtualSkillPath(skillPath)) return;
+    useRightPanelStore.getState().openFile(routeThreadRef, skillPath);
+  };
+  const onViewManagedSkillInstructionsStable = useStableCallback(onViewManagedSkillInstructions);
 
   const onComposerMenuItemHighlighted = (itemId: string | null) => {
     setComposerHighlightedItemId(itemId);
@@ -3190,6 +3295,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       dismissComposerTrigger,
       nudgeComposerMenuHighlight,
       onSelectComposerItem,
+      onTogglePinComposerItem,
       resolveActiveComposerTrigger,
       readComposerSnapshot,
       applyPromptReplacement,
@@ -3533,6 +3639,53 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
+
+  const onInsertManagedSkill = (skill: ServerProvider["skills"][number]) => {
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    const replacement = `$${skill.name} `;
+    if (trigger?.kind === "skill") {
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+      });
+      setComposerHighlightedItemId(null);
+      return;
+    }
+    insertComposerTextStable(replacement, "cursor", { ensureLeadingBoundary: true });
+    setComposerHighlightedItemId(null);
+  };
+  const onInsertManagedSkillStable = useStableCallback(onInsertManagedSkill);
+
+  const onInsertManagedCustomCommand = (command: CustomCommand) => {
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    const { replacement, cursorOffset } = formatCustomCommandInsertion(command);
+    if (trigger?.kind === "slash-command") {
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+        expandedCursorAfterReplace: trigger.rangeStart + cursorOffset,
+      });
+      setComposerHighlightedItemId(null);
+      return;
+    }
+    const insertAt = snapshot.expandedCursor;
+    const prefix = leadingBoundary(snapshot.value, insertAt);
+    const fullReplacement = `${prefix}${replacement}`;
+    applyPromptReplacement(insertAt, insertAt, fullReplacement, {
+      expectedText: "",
+      expandedCursorAfterReplace: insertAt + prefix.length + cursorOffset,
+    });
+    setComposerHighlightedItemId(null);
+  };
+  const onInsertManagedCustomCommandStable = useStableCallback(onInsertManagedCustomCommand);
 
   const insertAttachmentReferences = (
     references: ReadonlyArray<ComposerContextReference>,
@@ -4446,8 +4599,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedProvider,
         selectedModel,
         selectedProviderModels,
+        selectedProviderSlashCommands,
+        workspaceCwd: gitCwd,
       }),
       setMultipleModelSelections,
+      reportSubmissionError: (message: string) => {
+        providerInputRejectedRef.current = true;
+        setProviderInputSubmissionError({
+          message,
+          inputs: [
+            composerPreviewAnnotations,
+            composerReviewComments,
+            composerTerminalContexts,
+            promptRef.current,
+            selectedModel,
+            selectedPromptEffort,
+            selectedProvider,
+          ] as const,
+        });
+      },
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage({
           prompt: promptRef.current,
@@ -4751,6 +4921,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       skills={selectedProviderSkills}
                       contextRecords={composerContextRecords}
                       theme={resolvedTheme}
+                      environmentId={environmentId}
+                      providerDriver={selectedProvider}
+                      cwd={gitCwd}
                     />
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
@@ -4854,9 +5027,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ? isComposerMenuLoading
                     ? composerTriggerKind === "pull-request"
                       ? gt`Finding pull request...`
-                      : composerTriggerKind === "skill" || composerTriggerKind === "slash-command"
+                      : composerTriggerKind === "skill"
                         ? gt`Searching workspace skills...`
-                        : gt`Searching workspace files...`
+                        : composerTriggerKind === "slash-command"
+                          ? gt`Loading commands...`
+                          : gt`Searching workspace files...`
                     : composerMenuEmptyState
                   : ""}
               </div>
@@ -4872,10 +5047,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   triggerKind={composerTriggerKind}
                   emptyStateText={composerMenuEmptyState}
                   activeItemId={activeComposerMenuItem?.id ?? null}
+                  pinShortcutLabel={shortcutLabelForCommand(keybindings, "thread.pin")}
+                  hiddenSkillCount={composerHiddenSkillCount}
                   onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                   onSelect={onSelectComposerItemStable}
+                  onTogglePin={onTogglePinComposerItemStable}
+                  onManageSkills={onOpenSkillManagerStable}
+                  onManageCustomCommands={onOpenCustomCommandManagerStable}
                 />
               </DeferredComposerCommandMenuLayer>
+
+              {activeCustomCommandCall !== null && !composerSuggestionsVisible ? (
+                <ComposerCustomCommandHint hint={activeCustomCommandCall} />
+              ) : null}
 
               {!isComposerCollapsedMobile &&
                 activeEditingQueuedAttachments !== null &&
@@ -4918,7 +5102,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {/* The draft keeps its place and height under the level row; only its text hides.
                     Opacity, not visibility: a hidden editor hands a thread switch's focus to Attach. */}
                 <div className={cn(dictationCoversDraft && "opacity-0")}>
-                  <ComposerContextActionsContext value={composerContextActions}>
+                  <ComposerContextActionsContext
+                    value={{ ...composerContextActions, providerDriver: selectedProvider }}
+                  >
                     <ComposerPromptEditor
                       draftKey={composerDraftTargetKey}
                       answeringQuestion={activePendingProgress !== null}
@@ -5174,6 +5360,37 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           />
         </Suspense>
       ) : null}
+      <SkillManagerDialog
+        open={skillManagerState.open}
+        initialTab={skillManagerState.tab}
+        environmentId={environmentId}
+        providerDriver={selectedProvider}
+        providerInstanceId={selectedProviderEntry?.instanceId}
+        providerDisplayName={selectedProviderEntry?.displayName ?? selectedProvider}
+        cwd={gitCwd}
+        skills={selectedProviderSkills}
+        onOpenChange={(open) =>
+          setSkillManagerState((current) =>
+            current.open === open ? current : { ...current, open },
+          )
+        }
+        onInsertSkill={onInsertManagedSkillStable}
+        onViewInstructions={routeThreadRef ? onViewManagedSkillInstructionsStable : undefined}
+      />
+      <CustomCommandManagerDialog
+        open={customCommandManagerState.open}
+        initialMode={customCommandManagerState.mode}
+        environmentId={environmentId}
+        cwd={gitCwd}
+        projectName={projectName}
+        providerSlashCommands={selectedProviderSlashCommands}
+        onOpenChange={(open) =>
+          setCustomCommandManagerState((current) =>
+            current.open === open ? current : { ...current, open },
+          )
+        }
+        onInsertCommand={onInsertManagedCustomCommandStable}
+      />
     </>
   );
 });

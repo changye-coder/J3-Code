@@ -171,6 +171,87 @@ describe("OrchestrationMessageContext", () => {
     });
     expect(context.records.map((record) => record.kind)).toEqual(["skill", "terminal"]);
   });
+
+  it("decodes valid customCommands snapshots and drops malformed entries while keeping backward compatibility", () => {
+    const legacy = decodeContext({ version: 1, records: [] });
+    expect(legacy.customCommands).toBeUndefined();
+
+    const decoded = decodeContext({
+      version: 1,
+      records: [],
+      customCommands: [
+        {
+          id: "cmd_1",
+          commandName: "review",
+          rawInvocation: "/review(前端)",
+          expandedStart: 2,
+          expandedEnd: 20,
+          parameters: [
+            { name: "target", value: "前端", source: "provided" },
+            { name: "focus", value: "边界与正确性", source: "default" },
+          ],
+        },
+        {
+          id: "cmd_bad",
+          commandName: "review",
+          rawInvocation: "/review",
+          expandedStart: 10,
+          expandedEnd: 2,
+          parameters: [],
+        },
+      ],
+    });
+    expect(decoded.customCommands).toEqual([
+      {
+        id: "cmd_1",
+        commandName: "review",
+        rawInvocation: "/review(前端)",
+        expandedStart: 2,
+        expandedEnd: 20,
+        parameters: [
+          { name: "target", value: "前端", source: "provided" },
+          { name: "focus", value: "边界与正确性", source: "default" },
+        ],
+      },
+    ]);
+  });
+
+  it("preserves 35k+ rawInvocation and parameter values without truncation and enforces serialized size bounds", () => {
+    const longArg = "x".repeat(36_000);
+    const rawInvocation = `/review(${longArg})`;
+    const decoded = decodeContext({
+      version: 1,
+      records: [],
+      customCommands: [
+        {
+          id: "cmd_long",
+          commandName: "review",
+          rawInvocation,
+          expandedStart: 0,
+          expandedEnd: 36_020,
+          parameters: [{ name: "target", value: longArg, source: "provided" }],
+        },
+      ],
+    });
+    expect(decoded.customCommands?.[0]?.rawInvocation).toBe(rawInvocation);
+    expect(decoded.customCommands?.[0]?.parameters[0]?.value).toBe(longArg);
+
+    const oversized = Array.from({ length: 20 }, (_, index) => ({
+      id: `cmd_${index}`,
+      commandName: "review",
+      rawInvocation: `/review(${"a".repeat(60_000)})`,
+      expandedStart: index,
+      expandedEnd: index + 1,
+      parameters: [],
+    }));
+    expect(() =>
+      decodeContext({
+        version: 1,
+        records: [],
+        customCommands: oversized,
+      }),
+    ).toThrow();
+  });
 });
 
 describe("ReviewCommentContextRecord", () => {

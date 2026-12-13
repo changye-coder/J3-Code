@@ -1,3 +1,5 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { useProject } from "./entities";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
@@ -112,7 +114,17 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
+import { resolveProviderSlashCommandsForCwd } from "@t3tools/client-runtime/providerSkills";
+import { collectReservedSlashCommandNames } from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  expandCustomCommandsInPrompt,
+  selectEffectiveCustomCommands,
+  trimExpandedCustomCommands,
+  withCustomCommandInvocationsContext,
+  withoutCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import { readMobileCustomCommandsState } from "./composer-custom-commands";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   compactionBlocksSteering,
@@ -249,6 +261,12 @@ export function useThreadComposerState(input: {
     selectedThreadDetailRef,
     selectedEnvironmentRuntime,
   } = useThreadSelection();
+  const selectedProject = useProject(
+    selectedThreadShell
+      ? scopeProjectRef(selectedThreadShell.environmentId, selectedThreadShell.projectId)
+      : null,
+  );
+  const projectCwd = selectedProject?.workspaceRoot ?? null;
   const resolve = useMessages();
   const locale = useLocale();
   const selectedThreadProjection = useSelectedThreadProjection();
@@ -581,6 +599,34 @@ export function useThreadComposerState(input: {
       );
       return;
     }
+    const editModelSelection = draft.modelSelection ?? thread.modelSelection;
+    const editProvider = selectedEnvironmentRuntime?.serverConfig?.providers.find(
+      (entry) => entry.instanceId === editModelSelection.instanceId,
+    );
+    const editCwd = thread.worktreePath ?? projectCwd;
+    const editReservedNames = collectReservedSlashCommandNames(
+      editProvider ? resolveProviderSlashCommandsForCwd(editProvider, editCwd) : [],
+    );
+    const expandedEditText = expandCustomCommandsInPrompt({
+      prompt: text,
+      commands: selectEffectiveCustomCommands(
+        readMobileCustomCommandsState(),
+        editCwd !== null ? { environmentId: thread.environmentId, cwd: editCwd } : null,
+        editReservedNames,
+      ),
+      reservedNames: editReservedNames,
+      resolve: m,
+    });
+    if (!expandedEditText.ok) {
+      Dialog.alert(m(msg("Could not expand custom command")), expandedEditText.error);
+      return;
+    }
+    const trimmedEdit = trimExpandedCustomCommands(
+      expandedEditText.text,
+      expandedEditText.invocations,
+    );
+    const textToSave = trimmedEdit.text;
+    const editCustomCommands = textToSave.length > 0 ? trimmedEdit.invocations : [];
     const finishSave = startQueuedRunEditSave(threadKey);
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
@@ -620,19 +666,27 @@ export function useThreadComposerState(input: {
       draftAttachments: draft.attachments,
       uploaded: prepared.value.attachments,
     });
+    const baseEditContext = withoutCustomCommandInvocationsContext(payload.context);
+    const editContext =
+      editCustomCommands.length > 0
+        ? withCustomCommandInvocationsContext(baseEditContext, editCustomCommands)
+        : (baseEditContext ??
+          (edit.context?.customCommands !== undefined
+            ? { version: 1 as const, records: [] }
+            : undefined));
     const result = await editQueuedRun({
       environmentId: thread.environmentId,
       input: {
         threadId: thread.id,
         runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+        text: restoreAttachmentOnlyBootstrapPrompt(textToSave, payload.attachments.length > 0),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),
         edit: {
           messageId: edit.messageId,
           attachments: payload.attachments,
-          ...(payload.context ? { context: payload.context } : {}),
+          ...(editContext ? { context: editContext } : {}),
         },
       },
     });
@@ -737,13 +791,44 @@ export function useThreadComposerState(input: {
       return null;
     }
 
+    const expandMobileCustomCommands = (rawText: string) => {
+      const activeProvider = serverConfig?.providers.find(
+        (entry) => entry.instanceId === modelSelection.instanceId,
+      );
+      const workspaceCwd = thread.worktreePath ?? projectCwd;
+      const reservedNames = collectReservedSlashCommandNames(
+        activeProvider ? resolveProviderSlashCommandsForCwd(activeProvider, workspaceCwd) : [],
+      );
+      return expandCustomCommandsInPrompt({
+        prompt: rawText,
+        commands: selectEffectiveCustomCommands(
+          readMobileCustomCommandsState(),
+          workspaceCwd !== null ? { environmentId: thread.environmentId, cwd: workspaceCwd } : null,
+          reservedNames,
+        ),
+        reservedNames,
+        resolve: m,
+      });
+    };
+
     // A redirect's text answers its approval, so `/side` there is that text, not the command.
     const sideChatCommand = beforeDispatch === undefined ? parseSideChatCommand(text) : null;
     if (sideChatCommand) {
+      const expandedSideChat = expandMobileCustomCommands(sideChatCommand.prompt);
+      if (!expandedSideChat.ok) {
+        Dialog.alert(m(msg("Could not expand custom command")), expandedSideChat.error);
+        return null;
+      }
+      const trimmedSideChat = trimExpandedCustomCommands(
+        expandedSideChat.text,
+        expandedSideChat.invocations,
+      );
+      const sideChatPrompt = trimmedSideChat.text;
+      const sideChatCustomCommands = sideChatPrompt.length > 0 ? trimmedSideChat.invocations : [];
       if (sideChatUnavailableReason !== null) {
         Dialog.alert(m(msg("Side chat not started")), sideChatUnavailableReason);
       } else if (
-        sideChatCommand.prompt.length === 0 &&
+        sideChatPrompt.length === 0 &&
         attachments.length === 0 &&
         (draft.context?.records.length ?? 0) === 0
       ) {
@@ -777,10 +862,13 @@ export function useThreadComposerState(input: {
             {
               ...serializeComposerMessageForServer(
                 restoreAttachmentOnlyBootstrapPrompt(
-                  sideChatCommand.prompt,
+                  sideChatPrompt,
                   prepared.attachments.length > 0,
                 ),
-                uploadedComposerContext(draft.context, attachments, prepared.attachments),
+                withCustomCommandInvocationsContext(
+                  uploadedComposerContext(draft.context, attachments, prepared.attachments),
+                  sideChatCustomCommands,
+                ),
               ),
               attachments: prepared.attachments,
               titleSeed: deriveThreadTitleSeed({ text: sideChatCommand.prompt, attachments }, m),
@@ -882,9 +970,31 @@ export function useThreadComposerState(input: {
       return null;
     }
 
+    const expandedSendResult = expandMobileCustomCommands(text);
+    if (!expandedSendResult.ok) {
+      Dialog.alert(m(msg("Could not expand custom command")), expandedSendResult.error);
+      return null;
+    }
+    const trimmedSendResult = trimExpandedCustomCommands(
+      expandedSendResult.text,
+      expandedSendResult.invocations,
+    );
+    const textForSend = trimmedSendResult.text;
+    const sendContext = withCustomCommandInvocationsContext(
+      draft.context,
+      textForSend.length > 0 ? trimmedSendResult.invocations : [],
+    );
+    if (
+      textForSend.length === 0 &&
+      attachments.length === 0 &&
+      (draft.context?.records.length ?? 0) === 0
+    ) {
+      return null;
+    }
+
     if (beforeDispatch !== undefined) {
       const response = await beforeDispatch(
-        text,
+        textForSend,
         attachments.length > 0 || draft.context !== undefined,
       );
       if (!response) return null;
@@ -936,7 +1046,7 @@ export function useThreadComposerState(input: {
       !freshContext &&
       followUpDispatchMode === null &&
       appAtomRegistry.get(fullHistoryThreadKeysAtom)[threadKey] !== true &&
-      resumeCompactionTokens(modelSelection, text, metadata.createdAt) !== null;
+      resumeCompactionTokens(modelSelection, textForSend, metadata.createdAt) !== null;
     const messageId = MessageId.make(metadata.messageId);
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);
@@ -945,9 +1055,9 @@ export function useThreadComposerState(input: {
       threadId: selectedThreadShell.id,
       messageId,
       commandId: CommandId.make(metadata.commandId),
-      text,
+      text: textForSend,
       attachments,
-      context: draft.context,
+      context: sendContext,
       modelSelection,
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
       interactionMode: draft.interactionMode ?? thread.interactionMode,

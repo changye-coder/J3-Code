@@ -39,6 +39,16 @@ import {
   collectComposerInlineTokens,
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
+import { resolveProviderSlashCommandsForCwd } from "@t3tools/client-runtime/providerSkills";
+import { collectReservedSlashCommandNames } from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  detectActiveCustomCommandCall,
+  expandCustomCommandsInPrompt,
+  formatCustomCommandParameterLabel,
+  selectEffectiveCustomCommands,
+  trimExpandedCustomCommands,
+  withCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import {
   type ComposerTrigger,
   detectComposerTrigger,
@@ -46,6 +56,10 @@ import {
   parseSideChatCommand,
   replaceTextRange,
 } from "@t3tools/shared/composerTrigger";
+import {
+  readNitroCustomCommandsState,
+  useNitroCustomCommandsState,
+} from "../../state/composerCustomCommands.ts";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { trimMessageText } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
@@ -607,6 +621,8 @@ export function Composer(props: {
   const selection = useRef<Selection | null>(null);
   // Changes only when the `/`, `$` or `@` word under the caret does, not on every keystroke.
   const [trigger, setTrigger] = useState<ComposerTrigger | null>(null);
+  const [selectionPos, setSelectionPos] = useState<number>(draft.length);
+  const nitroCustomCommandsState = useNitroCustomCommandsState();
   const [error, setError] = useState<string | null>(null);
   const [usageOpenedAt, setUsageOpenedAt] = useState<number | null>(null);
   const [resuming, setResuming] = useState(false);
@@ -670,6 +686,7 @@ export function Composer(props: {
 
   const track = (text: string, range: Selection | null) => {
     selection.current = range;
+    setSelectionPos(range ? range.end : text.length);
     const next = triggerAt(text, range);
     setTrigger((current) => (sameTrigger(current, next) ? current : next));
   };
@@ -698,19 +715,21 @@ export function Composer(props: {
 
   const latestMenuEdit = useRef<ComposerMenuEdit>(() => {});
   useLayoutEffect(() => {
-    latestMenuEdit.current = (menuTrigger, replacement) => {
+    latestMenuEdit.current = (menuTrigger, replacement, cursorOffset) => {
       const result = replaceTextRange(
         draftRef.current,
         menuTrigger.rangeStart,
         menuTrigger.rangeEnd,
         replacement,
       );
-      replaceDraft(result.text, result.cursor);
+      const nextCursor =
+        cursorOffset === undefined ? result.cursor : menuTrigger.rangeStart + cursorOffset;
+      replaceDraft(result.text, nextCursor);
     };
   });
   const [menuEdit] = useState(() => {
-    const edit: ComposerMenuEdit = (menuTrigger, replacement) =>
-      latestMenuEdit.current(menuTrigger, replacement);
+    const edit: ComposerMenuEdit = (menuTrigger, replacement, cursorOffset) =>
+      latestMenuEdit.current(menuTrigger, replacement, cursorOffset);
     return edit;
   });
 
@@ -851,6 +870,26 @@ export function Composer(props: {
       props.onSend === undefined &&
       queuedEdit === null &&
       approvals.length === 0;
+    const providerForSend =
+      picks.config?.providers.find(
+        (candidate) => candidate.instanceId === picks.selection?.instanceId,
+      ) ?? null;
+    const providerSlashForSend = providerForSend
+      ? resolveProviderSlashCommandsForCwd(providerForSend, cwd)
+      : [];
+    const reservedForSend = collectReservedSlashCommandNames(providerSlashForSend);
+    const expandNitroCustomCommands = (rawText: string) =>
+      expandCustomCommandsInPrompt({
+        prompt: rawText,
+        commands: selectEffectiveCustomCommands(
+          readNitroCustomCommandsState(),
+          cwd !== null ? { environmentId, cwd } : null,
+          reservedForSend,
+        ),
+        reservedNames: reservedForSend,
+        resolve: m,
+      });
+
     if (queuedEdit !== null && parseSideChatCommand(text)) {
       void showAlert(
         "Queued message not updated",
@@ -864,12 +903,27 @@ export function Composer(props: {
       return;
     }
     const sideChat = threadCommand ? parseSideChatCommand(text) : null;
+    let expandedSideChatPrompt: string | null = null;
+    let sideChatCustomCommands: ReadonlyArray<
+      import("@t3tools/contracts").CustomCommandInvocation
+    > = [];
     if (sideChat) {
+      const expandedSideChat = expandNitroCustomCommands(sideChat.prompt);
+      if (!expandedSideChat.ok) {
+        void showAlert(m(msg("Could not expand custom command")), expandedSideChat.error);
+        return;
+      }
+      const trimmedSideChat = trimExpandedCustomCommands(
+        expandedSideChat.text,
+        expandedSideChat.invocations,
+      );
+      expandedSideChatPrompt = trimmedSideChat.text;
+      sideChatCustomCommands = trimmedSideChat.text.length > 0 ? trimmedSideChat.invocations : [];
       if (local.sideChatUnavailableReason !== null) {
         void showAlert("Side chat not started", local.sideChatUnavailableReason);
         return;
       }
-      if (sideChat.prompt === "" && sending.length === 0 && records.length === 0) {
+      if (expandedSideChatPrompt === "" && sending.length === 0 && records.length === 0) {
         void showAlert("Ask a side question", "Type the question after /side, then send it.");
         return;
       }
@@ -903,6 +957,30 @@ export function Composer(props: {
       });
       return;
     }
+    let textToSend = text;
+    let sendCustomCommands: ReadonlyArray<import("@t3tools/contracts").CustomCommandInvocation> =
+      [];
+    if (!sideChat) {
+      const expandedText = expandNitroCustomCommands(text);
+      if (!expandedText.ok) {
+        void showAlert(m(msg("Could not expand custom command")), expandedText.error);
+        return;
+      }
+      const trimmedExpanded = trimExpandedCustomCommands(
+        expandedText.text,
+        expandedText.invocations,
+      );
+      textToSend = trimmedExpanded.text;
+      sendCustomCommands = textToSend.length > 0 ? trimmedExpanded.invocations : [];
+      if (
+        queuedEdit === null &&
+        textToSend.length === 0 &&
+        sending.length === 0 &&
+        records.length === 0
+      ) {
+        return;
+      }
+    }
     let references: ReadonlyArray<ChatAttachment> = [];
     if (sending.length > 0 && props.onSend === undefined) {
       setUploading(true);
@@ -928,19 +1006,32 @@ export function Composer(props: {
       restoreDraftAttachments(composerKey, environmentId, sending);
     };
     if (queuedEdit !== null) {
-      const failure = await saveQueuedRunEdit(props.threadRef, text, references);
+      const failure = await saveQueuedRunEdit(
+        props.threadRef,
+        textToSend,
+        references,
+        sendCustomCommands,
+      );
       if (failure === null) clearDraft();
       settle(failure, false);
       return;
     }
     clearDraft();
     editor.current?.blur();
-    const context: OrchestrationMessageContext | undefined =
+    const baseContext: OrchestrationMessageContext | undefined =
       records.length > 0 ? { version: 1, records } : undefined;
+    const context = withCustomCommandInvocationsContext(
+      baseContext,
+      sideChat ? sideChatCustomCommands : sendCustomCommands,
+    );
     if (sideChat) {
       const started = await startSideChat({
         source: props.threadRef,
-        prompt: restoreAttachmentOnlyBootstrapPrompt(sideChat.prompt, references.length > 0),
+        prompt: restoreAttachmentOnlyBootstrapPrompt(
+          expandedSideChatPrompt ?? sideChat.prompt,
+          references.length > 0,
+        ),
+        titleText: sideChat.prompt,
         attachments: references,
         context,
         modelSelection: picks.selection,
@@ -960,13 +1051,13 @@ export function Composer(props: {
     }
     if (props.onSend) {
       // Held until it answers, so an upload already running finishes for its send.
-      const failure = await props.onSend(text, sending, context);
+      const failure = await props.onSend(textToSend, sending, context);
       if (failure === null) release();
       else settle(failure);
       return;
     }
     if (approvals.length > 0) {
-      const declined = await declineForSend(props.threadRef, approvals, text);
+      const declined = await declineForSend(props.threadRef, approvals, textToSend);
       // Feedback answered the request with the text alone, so the attachments stay for later.
       if (declined === "responded") {
         release();
@@ -981,8 +1072,12 @@ export function Composer(props: {
       }
     }
     // Review comments ride on a send to the thread, after its text, like apps/mobile's draft chips.
-    const reviewComments = takeReviewComments(props.threadRef, text);
+    const reviewComments = takeReviewComments(props.threadRef, textToSend);
     const mergedRecords = [...records, ...(reviewComments.context?.records ?? [])];
+    const sendContext = withCustomCommandInvocationsContext(
+      mergedRecords.length > 0 ? { version: 1, records: mergedRecords } : undefined,
+      sendCustomCommands,
+    );
     // A redirect belongs to the approval it answers; the armed session waits for the next message.
     const freshContext = freshSession && local.offersFreshSession && approvals.length === 0;
     // A fresh session drops what a compaction would summarize; a picked follow-up mode sends as is.
@@ -995,7 +1090,7 @@ export function Composer(props: {
       ...props.threadRef,
       text: reviewComments.text,
       attachments: references,
-      ...(mergedRecords.length > 0 ? { context: { version: 1, records: mergedRecords } } : {}),
+      ...(sendContext ? { context: sendContext } : {}),
       ...(approvals.length > 0 ? { followUp: "steer" as const } : followUp ? { followUp } : {}),
       ...(controls ? { canSteer: controls.canSteer } : {}),
       ...(freshContext ? { freshContext: true } : {}),
@@ -1273,6 +1368,29 @@ export function Composer(props: {
       )}
     </>
   );
+  const activeProviderForHint =
+    picks.config?.providers.find(
+      (candidate) => candidate.instanceId === picks.selection?.instanceId,
+    ) ?? null;
+  const activeSlashForHint = activeProviderForHint
+    ? resolveProviderSlashCommandsForCwd(activeProviderForHint, cwd)
+    : [];
+  const activeReservedForHint = collectReservedSlashCommandNames(activeSlashForHint);
+  const activeCustomCommandCall =
+    !dictating && editable && trigger === null
+      ? detectActiveCustomCommandCall({
+          text: draft,
+          cursor: selectionPos,
+          commands: selectEffectiveCustomCommands(
+            nitroCustomCommandsState,
+            cwd !== null ? { environmentId, cwd } : null,
+            activeReservedForHint,
+          ),
+          reservedNames: activeReservedForHint,
+          resolve: m,
+        })
+      : null;
+
   return (
     <View
       ref={(view) => {
@@ -1299,6 +1417,45 @@ export function Composer(props: {
         hasThread={props.run !== undefined}
         onEdit={menuEdit}
       />
+      {activeCustomCommandCall === null ? null : (
+        <View
+          style={{
+            cornerRadius: 12,
+            background: theme.glassFallback,
+            borderColor: theme.border,
+          }}
+          layout={{
+            paddingLeft: 12,
+            paddingRight: 12,
+            paddingTop: 8,
+            paddingBottom: 8,
+            gap: 2,
+          }}
+        >
+          <Text fontSize={12} fontWeight="medium" color={theme.foreground} numberOfLines={2}>
+            {`/${activeCustomCommandCall.command.name}(${activeCustomCommandCall.command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`}
+          </Text>
+          {activeCustomCommandCall.warning ? (
+            <Text fontSize={11} color={theme.danger} numberOfLines={2}>
+              {activeCustomCommandCall.warning}
+            </Text>
+          ) : activeCustomCommandCall.activeParameter ? (
+            <Text fontSize={11} color={theme.muted} numberOfLines={2}>
+              {[
+                activeCustomCommandCall.activeParameter.name,
+                activeCustomCommandCall.activeParameter.description,
+                activeCustomCommandCall.activeParameter.defaultValue
+                  ? m(
+                      msg`Default: ${{ value: activeCustomCommandCall.activeParameter.defaultValue }}`,
+                    )
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          ) : null}
+        </View>
+      )}
       {levelFloats ? <DictationLevelPill levels={dictation.levels} /> : null}
       {props.accessory}
       {queuedEdit === null ? null : (

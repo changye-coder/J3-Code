@@ -24,6 +24,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useDiffPanelStore } from "../../diffPanelStore";
+import { useComposerFileMentionsStore } from "../../composerFileMentionsStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectSelectedRightPanelSurface,
@@ -366,6 +367,27 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
           }),
     [embedded, togglePreviewPanelStable],
   );
+
+  const mentionWorkspaceRoot = gitCwd ?? activeProjectCwd;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records user-initiated file opens for composer @ mention ranking
+  useEffect(() => {
+    if (!activeThreadRef || !mentionWorkspaceRoot) return;
+    const activeKey = scopedThreadKey(activeThreadRef);
+    let lastRecordedSequence = useRightPanelStore.getState().lastUserOpenedFile?.sequence ?? 0;
+    return useRightPanelStore.subscribe((state) => {
+      const event = state.lastUserOpenedFile;
+      if (!event || event.sequence === lastRecordedSequence || event.threadKey !== activeKey) {
+        return;
+      }
+      lastRecordedSequence = event.sequence;
+      useComposerFileMentionsStore
+        .getState()
+        .recordOpenedFile(
+          { environmentId: activeThreadRef.environmentId, cwd: mentionWorkspaceRoot },
+          event.relativePath,
+        );
+    });
+  }, [activeThreadRef, mentionWorkspaceRoot]);
 
   const shortcuts = {
     "rightPanel.toggle": () => toggleRightPanel(),

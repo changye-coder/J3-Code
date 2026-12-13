@@ -5,6 +5,7 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { resolveCustomCommandInvocations } from "@t3tools/client-runtime/state/composer-custom-commands";
 import {
   type CodexFeedbackSubmission,
   submitCodexFeedback,
@@ -132,6 +133,7 @@ export async function startSideChat(
   input: {
     readonly source: ScopedThreadRef;
     readonly prompt: string;
+    readonly titleText?: string | undefined;
     readonly attachments: ReadonlyArray<ChatAttachment>;
     readonly context: OrchestrationMessageContext | undefined;
     readonly modelSelection: ModelSelection | null;
@@ -243,7 +245,11 @@ export async function startSideChat(
         ...(input.modelSelection === null ? {} : { modelSelection: input.modelSelection }),
         titleSeed: deriveThreadTitleSeed(
           {
-            text: stripAttachmentOnlyBootstrapPrompt(input.prompt),
+            text: stripAttachmentOnlyBootstrapPrompt(
+              input.titleText ??
+                resolveCustomCommandInvocations(input.prompt, input.context?.customCommands)
+                  .originalText,
+            ),
             attachments: input.attachments.map((attachment) => ({
               type: attachment.type,
               name: attachment.name,

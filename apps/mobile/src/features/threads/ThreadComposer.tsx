@@ -106,7 +106,12 @@ import {
   type ComposerSendPresentation,
 } from "./composerSendPresentation";
 import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
+import { formatCustomCommandParameterLabel } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
+import {
+  CustomCommandManagerModal,
+  type MobileCustomCommandManagerMode,
+} from "./CustomCommandManagerModal";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
@@ -298,6 +303,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
+  const [customCommandModal, setCustomCommandModal] = useState<{
+    readonly visible: boolean;
+    readonly mode: MobileCustomCommandManagerMode;
+  }>({ visible: false, mode: "list" });
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
@@ -817,7 +826,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         {props.draftControls}
         {!isSubmissionLocked &&
         composerMenu.trigger &&
-        (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
+        (composerMenu.items.length > 0 ||
+          composerMenu.trigger.kind === "pull-request" ||
+          composerMenu.trigger.kind === "slash-command") ? (
           <ComposerPopoverAnchor>
             <ComposerCommandPopover
               items={composerMenu.items}
@@ -825,7 +836,35 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               isLoading={composerMenu.isLoading}
               error={composerMenu.error}
               onSelect={composerMenu.onSelect}
+              onManageCustomCommands={(mode = "list") =>
+                setCustomCommandModal({ visible: true, mode })
+              }
             />
+          </ComposerPopoverAnchor>
+        ) : !isSubmissionLocked && composerMenu.activeCustomCommandCall !== null ? (
+          <ComposerPopoverAnchor>
+            <View className="rounded-2xl border border-border bg-surface px-3.5 py-2">
+              <Text className="text-xs font-t3-medium text-foreground" numberOfLines={2}>
+                {`/${composerMenu.activeCustomCommandCall.command.name}(${composerMenu.activeCustomCommandCall.command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`}
+              </Text>
+              {composerMenu.activeCustomCommandCall.warning ? (
+                <Text className="mt-0.5 text-xs text-danger">
+                  {composerMenu.activeCustomCommandCall.warning}
+                </Text>
+              ) : composerMenu.activeCustomCommandCall.activeParameter ? (
+                <Text className="mt-0.5 text-xs text-foreground-muted" numberOfLines={2}>
+                  {[
+                    composerMenu.activeCustomCommandCall.activeParameter.name,
+                    composerMenu.activeCustomCommandCall.activeParameter.description,
+                    composerMenu.activeCustomCommandCall.activeParameter.defaultValue
+                      ? gt`Default: ${{ value: composerMenu.activeCustomCommandCall.activeParameter.defaultValue }}`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              ) : null}
+            </View>
           </ComposerPopoverAnchor>
         ) : dictationLevelFloats ? (
           <ComposerPopoverAnchor passthrough>
@@ -1206,6 +1245,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
       <VideoPreviewModal source={previewVideo} onRequestClose={closePreview} />
       <FilePreviewModal source={previewFile} onRequestClose={closePreview} />
+      <CustomCommandManagerModal
+        visible={customCommandModal.visible}
+        initialMode={customCommandModal.mode}
+        environmentId={props.environmentId}
+        cwd={props.projectCwd}
+        providerSlashCommands={composerMenu.providerSlashCommands}
+        onClose={() => setCustomCommandModal((current) => ({ ...current, visible: false }))}
+        onInsertCommand={composerMenu.insertCustomCommand}
+      />
     </Animated.View>
   );
 };

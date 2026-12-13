@@ -86,4 +86,20 @@ describe("buildRuntimeInstructions", () => {
     assert.include(block, `\n- Not listed: ${128 - shown} more\n</workspace_folders>`);
     assert.isBelow(new TextEncoder().encode(block).length, 4000);
   });
+
+  it("identifies J3 Code as the host AI coding app without T3 Code leaks", () => {
+    const instructions = buildRuntimeInstructions({
+      harness: "acpRegistry",
+      model: "deepseek-chat",
+      agentFeedback: "auto",
+    });
+    assert.include(instructions, "J3 Code");
+    assert.include(instructions, "AI coding app");
+    assert.include(instructions, "acpRegistry harness");
+    assert.include(instructions, "deepseek-chat");
+    assert.include(instructions, "J3 Code's files viewer");
+    assert.notInclude(instructions, "T3 Code");
+    // Internal tool/CLI names stay untouched.
+    assert.include(instructions, "`t3_feedback`");
+  });
 });

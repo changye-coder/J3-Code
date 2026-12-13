@@ -1,3 +1,7 @@
+import {
+  resolveCustomCommandInvocations,
+  withCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -236,9 +240,15 @@ export async function startNewChat(input: {
   // Context chips added to the draft, such as the pull request it starts from.
   const chips = takeReviewComments({ environmentId, threadId: draft.threadId }, text);
   const records = [...(input.mentions?.records ?? []), ...(chips.context?.records ?? [])];
+  const customCommands = input.mentions?.customCommands ?? [];
+  const nextContext = withCustomCommandInvocationsContext(
+    records.length > 0 ? { version: 1 as const, records } : undefined,
+    customCommands,
+  );
+  const titleText = resolveCustomCommandInvocations(text, customCommands).originalText;
   const title = deriveThreadTitleSeed(
     {
-      text,
+      text: titleText,
       attachments: input.attachments.map((attachment) => ({
         type: attachment.kind === "image" ? "image" : "file",
         name: attachment.name,
@@ -252,7 +262,7 @@ export async function startNewChat(input: {
     messageId: MessageId.make(randomUUID()),
     commandId: CommandId.make(randomUUID()),
     text: chips.text,
-    ...(records.length > 0 ? { context: { version: 1 as const, records } } : {}),
+    ...(nextContext ? { context: nextContext } : {}),
     ...(workspaceMode === "worktree" && draft.pullRequestReference
       ? { pullRequestReference: draft.pullRequestReference }
       : {}),

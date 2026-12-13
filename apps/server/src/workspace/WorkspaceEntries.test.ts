@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { FileFinder } from "@ff-labs/fff-node";
 import { it, afterEach, describe, expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -11,6 +12,7 @@ import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
@@ -669,6 +671,538 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           { name: "real-dir", fullPath: path.join(cwd, "real-dir") },
         ]);
       }),
+    );
+  });
+
+  describe("composerMention search", () => {
+    it.effect(
+      "finds gitignored local materials like .plans/j3-progress.md only for @ mentions while excluding sensitive files and heavy directories",
+      () =>
+        Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const cwd = yield* makeTempDir({
+            prefix: "t3code-composer-mention-",
+            git: true,
+          });
+          yield* writeTextFile(
+            cwd,
+            ".gitignore",
+            ".plans/\nresults/\n.env\n.env.local\nsecrets.json\nnode_modules/\ndist/\n.t3/\n",
+          );
+          yield* writeTextFile(cwd, ".plans/j3-progress.md", "# Progress\n");
+          yield* writeTextFile(cwd, "results/metrics.csv", "a,b\n1,2\n");
+          yield* writeTextFile(cwd, "src/index.ts", "export const x = 1;\n");
+          yield* writeTextFile(cwd, "src/j3Helper.ts", "export const y = 2;\n");
+          yield* writeTextFile(cwd, ".env", "API_KEY=secret\n");
+          yield* writeTextFile(cwd, ".env.local", "TOKEN=secret\n");
+          yield* writeTextFile(cwd, "secrets.json", '{"token":"secret"}\n');
+          yield* writeTextFile(cwd, "node_modules/pkg/j3-progress.md", "dep\n");
+          yield* writeTextFile(cwd, "dist/j3-progress.md", "build\n");
+          yield* writeTextFile(cwd, ".t3/j3-progress.md", "cache\n");
+
+          // Default (non-@) search stays unchanged and does not surface gitignored .plans files.
+          const defaultSearch = yield* workspaceEntries.search({
+            cwd,
+            query: "j3-pr",
+            limit: 50,
+          });
+          expect(defaultSearch.entries.map((entry) => entry.path)).not.toContain(
+            ".plans/j3-progress.md",
+          );
+
+          // Empty @ query surfaces recent docs/results including gitignored .plans/j3-progress.md ahead of source.
+          const emptyMention = yield* workspaceEntries.search({
+            cwd,
+            query: "",
+            limit: 50,
+            composerMention: true,
+          });
+          const emptyPaths = emptyMention.entries.map((entry) => entry.path);
+          expect(emptyPaths).toContain(".plans/j3-progress.md");
+          expect(emptyPaths).toContain("results/metrics.csv");
+          expect(emptyPaths.indexOf(".plans/j3-progress.md")).toBeLessThan(
+            emptyPaths.indexOf("src/index.ts"),
+          );
+          expect(emptyPaths).not.toContain(".env");
+          expect(emptyPaths).not.toContain(".env.local");
+          expect(emptyPaths).not.toContain("secrets.json");
+          expect(emptyPaths).not.toContain("node_modules/pkg/j3-progress.md");
+          expect(emptyPaths).not.toContain("dist/j3-progress.md");
+          expect(emptyPaths).not.toContain(".t3/j3-progress.md");
+
+          // Query variants: prefix, omitted extension, full filename, relative path, multi-segment.
+          for (const query of [
+            "j3-pr",
+            "j3-progress",
+            "j3-progress.md",
+            ".plans/j3-progress.md",
+            "./.plans/j3-progress.md",
+            "plans/j3-pr",
+          ]) {
+            const matched = yield* workspaceEntries.search({
+              cwd,
+              query,
+              limit: 20,
+              composerMention: true,
+            });
+            expect(matched.entries[0]?.path, `query=${query}`).toBe(".plans/j3-progress.md");
+            expect(matched.entries.map((entry) => entry.path)).not.toContain(
+              "node_modules/pkg/j3-progress.md",
+            );
+          }
+
+          // Sensitive files are never proactively recommended even for matching queries.
+          for (const sensitiveQuery of ["env", ".env", "secrets", "secrets.json"]) {
+            const sensitiveResult = yield* workspaceEntries.search({
+              cwd,
+              query: sensitiveQuery,
+              limit: 20,
+              composerMention: true,
+            });
+            expect(sensitiveResult.entries.map((entry) => entry.path)).not.toContain(".env");
+            expect(sensitiveResult.entries.map((entry) => entry.path)).not.toContain(".env.local");
+            expect(sensitiveResult.entries.map((entry) => entry.path)).not.toContain(
+              "secrets.json",
+            );
+          }
+        }),
+    );
+
+    it.effect(
+      "resolves explicit in-project normal relative paths, validates priorityPaths, and reuses cached snapshots between keystrokes",
+      () =>
+        Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const NodeFSP = yield* Effect.promise(() => import("node:fs/promises"));
+          const cwd = yield* makeTempDir({
+            prefix: "t3code-composer-mention-cache-",
+            git: true,
+          });
+          yield* writeTextFile(cwd, ".gitignore", ".plans/\n.env\n");
+          yield* writeTextFile(cwd, ".plans/j3-progress.md", "# Progress\n");
+          yield* writeTextFile(cwd, "deep/a/b/c/d/e/f/g/report.csv", "col\n1\n");
+          yield* writeTextFile(cwd, ".env", "SECRET=1\n");
+
+          // Explicit deep normal relative path resolves directly even beyond shallow BFS depth.
+          const explicitDeep = yield* workspaceEntries.search({
+            cwd,
+            query: "deep/a/b/c/d/e/f/g/report.csv",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(explicitDeep.entries[0]?.path).toBe("deep/a/b/c/d/e/f/g/report.csv");
+
+          // Subsequent keystrokes reuse the cached local snapshot without calling readdir again.
+          const readdirMock = vi.mocked(NodeFSP.readdir);
+          readdirMock.mockClear();
+          const cachedQuery = yield* workspaceEntries.search({
+            cwd,
+            query: "j3-pr",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(cachedQuery.entries[0]?.path).toBe(".plans/j3-progress.md");
+          expect(readdirMock).not.toHaveBeenCalled();
+
+          // Priority paths are validated: existing ones return, missing/sensitive/escape ones are reported in missingPriorityPaths.
+          const validated = yield* workspaceEntries.search({
+            cwd,
+            query: "",
+            limit: 10,
+            composerMention: true,
+            priorityPaths: [
+              "deep/a/b/c/d/e/f/g/report.csv",
+              ".plans/deleted-file.md",
+              "../outside.txt",
+              ".env",
+            ],
+          });
+          expect(validated.entries[0]?.path).toBe("deep/a/b/c/d/e/f/g/report.csv");
+          expect(validated.missingPriorityPaths).toEqual([
+            ".plans/deleted-file.md",
+            "../outside.txt",
+            ".env",
+          ]);
+
+          // Refresh invalidates the cached snapshot so newly added gitignored files appear.
+          yield* writeTextFile(cwd, ".plans/new-report.md", "# New\n");
+          yield* workspaceEntries.refresh(cwd);
+          const afterRefresh = yield* workspaceEntries.search({
+            cwd,
+            query: "new-report",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(afterRefresh.entries[0]?.path).toBe(".plans/new-report.md");
+
+          // Enforce symlink boundaries when the host supports symlinks.
+          if (symlinksSupported) {
+            const externalDir = yield* makeTempDir({ prefix: "t3code-composer-mention-outside-" });
+            yield* writeTextFile(externalDir, "secret-outside.md", "outside\n");
+            yield* fileSystem.symlink(
+              path.join(externalDir, "secret-outside.md"),
+              path.join(cwd, ".plans/escape-link.md"),
+            );
+            yield* fileSystem.symlink(
+              path.join(cwd, ".git/config"),
+              path.join(cwd, ".plans/git-link.txt"),
+            );
+            yield* fileSystem.symlink(
+              path.join(cwd, ".plans/j3-progress.md"),
+              path.join(cwd, "progress-link.md"),
+            );
+            yield* workspaceEntries.refresh(cwd);
+
+            const escapeSearch = yield* workspaceEntries.search({
+              cwd,
+              query: ".plans/escape-link.md",
+              limit: 10,
+              composerMention: true,
+              priorityPaths: [".plans/escape-link.md", ".plans/git-link.txt"],
+            });
+            expect(escapeSearch.entries.map((entry) => entry.path)).not.toContain(
+              ".plans/escape-link.md",
+            );
+            expect(escapeSearch.entries.map((entry) => entry.path)).not.toContain(
+              ".plans/git-link.txt",
+            );
+            expect(escapeSearch.missingPriorityPaths).toEqual([
+              ".plans/escape-link.md",
+              ".plans/git-link.txt",
+            ]);
+
+            const safeLink = yield* workspaceEntries.search({
+              cwd,
+              query: "progress-link.md",
+              limit: 10,
+              composerMention: true,
+            });
+            expect(safeLink.entries[0]?.path).toBe("progress-link.md");
+          }
+        }),
+    );
+
+    it.effect(
+      "does not let 2,000 ignored loose files in a tracked folder starve .plans/j3-progress.md on cold search",
+      () =>
+        Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const path = yield* Path.Path;
+          const NodeFSP = yield* Effect.promise(() => import("node:fs/promises"));
+          const cwd = yield* makeTempDir({
+            prefix: "t3code-composer-mention-2000-ignored-",
+            git: true,
+          });
+          yield* writeTextFile(cwd, ".gitignore", ".plans/\n*.tmp\n");
+          yield* writeTextFile(cwd, ".plans/j3-progress.md", "# Progress\n");
+          yield* writeTextFile(cwd, "gen/keep.ts", "export const keep = 1;\n");
+          yield* git(cwd, ["add", ".gitignore", "gen/keep.ts"]);
+
+          // Create 2,000 ignored *.tmp files inside tracked gen/ in parallel batches.
+          yield* Effect.promise(async () => {
+            const genDir = path.join(cwd, "gen");
+            for (let offset = 0; offset < 2_000; offset += 100) {
+              await Promise.all(
+                Array.from({ length: 100 }, (_, i) =>
+                  NodeFSP.writeFile(
+                    path.join(genDir, `item-${String(offset + i).padStart(4, "0")}.tmp`),
+                    "x",
+                  ),
+                ),
+              );
+            }
+          });
+
+          const coldQuery = yield* workspaceEntries.search({
+            cwd,
+            query: "j3-pr",
+            limit: 20,
+            composerMention: true,
+          });
+          expect(coldQuery.entries[0]?.path).toBe(".plans/j3-progress.md");
+
+          const emptyQuery = yield* workspaceEntries.search({
+            cwd,
+            query: "",
+            limit: 30,
+            composerMention: true,
+          });
+          expect(emptyQuery.entries.map((entry) => entry.path)).toContain(".plans/j3-progress.md");
+        }),
+    );
+
+    it.effect(
+      "coalesces concurrent cold builds and prevents an in-flight stale build from overwriting cache after refresh",
+      () =>
+        Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const path = yield* Path.Path;
+          const NodeFSP = yield* Effect.promise(() => import("node:fs/promises"));
+          const cwd = yield* makeTempDir({
+            prefix: "t3code-composer-mention-race-",
+            git: true,
+          });
+          yield* writeTextFile(cwd, ".gitignore", ".plans/\n");
+          yield* writeTextFile(cwd, ".plans/j3-progress.md", "# Progress\n");
+
+          const actualNodeFSP = yield* Effect.promise(() =>
+            vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+          );
+          const actualReaddir = actualNodeFSP.readdir;
+          const readdirMock = vi.mocked(NodeFSP.readdir);
+          let plansReaddirCount = 0;
+          let pauseNextPlansRead = false;
+          let releasePausedRead: (() => void) | null = null;
+          let markPausedReadEntered: (() => void) | null = null;
+          const armPause = () => {
+            pauseNextPlansRead = true;
+            const entered = new Promise<void>((resolve) => {
+              markPausedReadEntered = resolve;
+            });
+            const gate = new Promise<void>((resolve) => {
+              releasePausedRead = resolve;
+            });
+            return { entered, gate };
+          };
+          let currentGate: Promise<void> | null = null;
+
+          readdirMock.mockImplementation((async (
+            dirPath: Parameters<typeof actualReaddir>[0],
+            options?: Parameters<typeof actualReaddir>[1],
+          ) => {
+            const target = String(dirPath);
+            if (target.endsWith(`${path.sep}.plans`) || target.endsWith("/.plans")) {
+              plansReaddirCount += 1;
+              if (pauseNextPlansRead) {
+                pauseNextPlansRead = false;
+                markPausedReadEntered?.();
+                await currentGate;
+              }
+            }
+            return actualReaddir(dirPath, options as never);
+          }) as typeof actualReaddir);
+
+          yield* Effect.gen(function* () {
+            // 1. Two concurrent cold searches coalesce into a single local snapshot build.
+            const firstPause = armPause();
+            currentGate = firstPause.gate;
+            const concurrentColdFiber = yield* Effect.forkChild(
+              Effect.all(
+                [
+                  workspaceEntries.search({
+                    cwd,
+                    query: "j3-pr",
+                    limit: 10,
+                    composerMention: true,
+                  }),
+                  workspaceEntries.search({
+                    cwd,
+                    query: "j3-pr",
+                    limit: 10,
+                    composerMention: true,
+                  }),
+                ],
+                { concurrency: "unbounded" },
+              ),
+            );
+            yield* Effect.promise(() => firstPause.entered);
+            releasePausedRead?.();
+            const [first, second] = yield* Fiber.join(concurrentColdFiber);
+            expect(first.entries[0]?.path).toBe(".plans/j3-progress.md");
+            expect(second.entries[0]?.path).toBe(".plans/j3-progress.md");
+            expect(plansReaddirCount).toBe(1);
+
+            // 2. Refreshing mid-build prevents the stale in-flight build from writing back to cache.
+            yield* workspaceEntries.refresh(cwd);
+            const secondPause = armPause();
+            currentGate = secondPause.gate;
+            const staleBuildFiber = yield* Effect.forkChild(
+              workspaceEntries.search({ cwd, query: "j3-pr", limit: 10, composerMention: true }),
+            );
+            yield* Effect.promise(() => secondPause.entered);
+            yield* writeTextFile(cwd, ".plans/after-refresh.md", "# New\n");
+            yield* workspaceEntries.refresh(cwd);
+            releasePausedRead?.();
+            const staleResult = yield* Fiber.join(staleBuildFiber);
+            expect(staleResult.entries[0]?.path).toBe(".plans/j3-progress.md");
+
+            // Next search builds fresh post-refresh and immediately finds the new file.
+            const afterRefresh = yield* workspaceEntries.search({
+              cwd,
+              query: "after-refresh",
+              limit: 10,
+              composerMention: true,
+            });
+            expect(afterRefresh.entries[0]?.path).toBe(".plans/after-refresh.md");
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                releasePausedRead?.();
+                readdirMock.mockImplementation(actualReaddir);
+              }),
+            ),
+          );
+        }),
+    );
+
+    it.effect(
+      "blocks Windows junction / symlink bypass into node_modules or .env, drops mid-TTL deleted files, ranks trailing slash dirs first, and supports nested worktree explicit paths",
+      () =>
+        Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const platform = yield* HostProcess.Platform;
+          const NodeFSP = yield* Effect.promise(() => import("node:fs/promises"));
+          const cwd = yield* makeTempDir({
+            prefix: "t3code-composer-mention-junction-",
+            git: true,
+          });
+          yield* writeTextFile(
+            cwd,
+            ".gitignore",
+            ".plans/\nresults/\n.env\nnode_modules/\n.worktrees/\n",
+          );
+          yield* writeTextFile(cwd, ".plans/j3-progress.md", "# Progress\n");
+          yield* writeTextFile(cwd, ".plans/ephemeral.md", "# Temp\n");
+          yield* writeTextFile(cwd, "results/metrics.csv", "a,b\n1,2\n");
+          yield* writeTextFile(cwd, "docs/test-results.md", "# Docs\n");
+          yield* writeTextFile(cwd, "src/index.ts", "export const ok = true;\n");
+          yield* writeTextFile(cwd, ".env", "SECRET=123\n");
+          yield* writeTextFile(cwd, "node_modules/pkg/j3-progress.md", "dep\n");
+          yield* git(cwd, ["add", ".gitignore", "docs/test-results.md", "src/index.ts"]);
+          yield* git(cwd, [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "init",
+          ]);
+
+          // Create directory junction on Windows (works without Developer Mode) or symlink on POSIX.
+          const junctionPath = path.join(cwd, ".plans/dep-link");
+          if (platform === "win32") {
+            yield* Effect.promise(() =>
+              NodeFSP.symlink(path.join(cwd, "node_modules"), junctionPath, "junction"),
+            );
+          } else if (symlinksSupported) {
+            yield* fileSystem.symlink(path.join(cwd, "node_modules"), junctionPath);
+          }
+
+          if (symlinksSupported) {
+            yield* fileSystem.symlink(path.join(cwd, ".env"), path.join(cwd, "docs/env-alias.md"));
+          }
+
+          // Junction into node_modules and tracked symlink into .env must never be recommended.
+          const junctionSearch = yield* workspaceEntries.search({
+            cwd,
+            query: "j3-progress",
+            limit: 30,
+            composerMention: true,
+          });
+          const junctionPaths = junctionSearch.entries.map((entry) => entry.path);
+          expect(junctionPaths).toContain(".plans/j3-progress.md");
+          expect(junctionPaths.some((entryPath) => entryPath.includes("dep-link"))).toBe(false);
+          expect(junctionPaths.some((entryPath) => entryPath.includes("node_modules"))).toBe(false);
+
+          const explicitJunction = yield* workspaceEntries.search({
+            cwd,
+            query: ".plans/dep-link/pkg/j3-progress.md",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(explicitJunction.entries.map((entry) => entry.path)).not.toContain(
+            ".plans/dep-link/pkg/j3-progress.md",
+          );
+
+          if (symlinksSupported) {
+            const aliasSearch = yield* workspaceEntries.search({
+              cwd,
+              query: "env-alias",
+              limit: 10,
+              composerMention: true,
+            });
+            expect(aliasSearch.entries.map((entry) => entry.path)).not.toContain(
+              "docs/env-alias.md",
+            );
+          }
+
+          // Deleting a cached file during TTL immediately removes it from validated results.
+          yield* fileSystem.remove(path.join(cwd, ".plans/ephemeral.md"));
+          const afterDelete = yield* workspaceEntries.search({
+            cwd,
+            query: "ephemeral",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(afterDelete.entries.map((entry) => entry.path)).not.toContain(
+            ".plans/ephemeral.md",
+          );
+
+          // Trailing slash query prioritizes files inside results/ ahead of docs/test-results.md.
+          const trailingSlash = yield* workspaceEntries.search({
+            cwd,
+            query: "results/",
+            limit: 20,
+            composerMention: true,
+          });
+          const trailingPaths = trailingSlash.entries.map((entry) => entry.path);
+          expect(trailingPaths[0]).toBe("results/metrics.csv");
+          if (trailingPaths.includes("docs/test-results.md")) {
+            expect(trailingPaths.indexOf("results/metrics.csv")).toBeLessThan(
+              trailingPaths.indexOf("docs/test-results.md"),
+            );
+          }
+
+          // On Windows, explicit mixed-case path deduplicates with on-disk casing.
+          if (platform === "win32") {
+            const mixedCase = yield* workspaceEntries.search({
+              cwd,
+              query: "SRC/Index.ts",
+              limit: 10,
+              composerMention: true,
+            });
+            const matches = mixedCase.entries.filter(
+              (entry) => entry.path.toLowerCase() === "src/index.ts",
+            );
+            expect(matches).toHaveLength(1);
+          }
+
+          // Nested git worktree explicit relative path stays reachable while worktree .env stays blocked.
+          const worktreeDir = path.join(cwd, ".worktrees/wt-1");
+          yield* git(cwd, ["worktree", "add", "-b", "wt-branch", worktreeDir]);
+          yield* writeTextFile(worktreeDir, "src/wt-only.ts", "export const wt = 1;\n");
+          yield* writeTextFile(worktreeDir, ".env", "WT_SECRET=1\n");
+
+          const worktreeMatch = yield* workspaceEntries.search({
+            cwd,
+            query: "src/wt-only.ts",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(worktreeMatch.entries[0]?.path).toBe(".worktrees/wt-1/src/wt-only.ts");
+          const pinned = yield* workspaceEntries.search({
+            cwd,
+            query: "",
+            limit: 10,
+            composerMention: true,
+            priorityPaths: [".worktrees/wt-1/src/wt-only.ts", ".worktrees/wt-1/.env"],
+          });
+          expect(pinned.entries[0]?.path).toBe(".worktrees/wt-1/src/wt-only.ts");
+          expect(pinned.missingPriorityPaths).toEqual([".worktrees/wt-1/.env"]);
+
+          const worktreeSensitive = yield* workspaceEntries.search({
+            cwd,
+            query: ".worktrees/wt-1/.env",
+            limit: 10,
+            composerMention: true,
+          });
+          expect(worktreeSensitive.entries).toEqual([]);
+        }),
     );
   });
 });

@@ -18612,7 +18612,7 @@
   "8e312c92e9aaa529": "Elige un proyecto para gestionar su nombre, icono, checkouts y acciones.",
   "067beea7d8f6e2c9": "Mostrar todos los entornos",
   "eb576a5feda7b535": "Abrir",
-  "c2a156c79373dce9": "Comando de creación",
+  "c2a156c79373dce9": "Crear comando",
   "bdcdd717b7d6bdb4": "Comando de eliminación",
   "fde32582280275c3": "Diseño de worktrees",
   "7acdb0a46d9d1b5b": "No se pudieron cargar los comandos de diseño de worktrees",
@@ -23584,5 +23584,521 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "f183c4a9c7dc7863": "Control del equipo",
+  "14de79f85c6ba52d": "Controla aplicaciones de escritorio, ventanas y acciones en pantalla directamente.",
+  "2a363c0b3c18f928": "Documentos Word",
+  "6d3ce5c30a8e3edd": "Crea, edita y da formato a documentos Word (.docx).",
+  "c288dd39ee48dc63": "Documentos PDF",
+  "fa80ca5a491724ae": "Lee, extrae, combina, anota y genera archivos PDF.",
+  "d00b8610010fff02": "Presentaciones",
+  "2afb94caf7324dac": "Crea y edita diapositivas y presentaciones de PowerPoint (.pptx).",
+  "c700669bdf734588": "Hojas de cálculo",
+  "744bb6680a6a81dd": "Crea, analiza y da formato a hojas de cálculo Excel (.xlsx).",
+  "8c12aaa7d92b69b9": "Control en vivo de Excel",
+  "a6d8941abfb4b699": "Inspecciona y actualiza libros de Microsoft Excel abiertos en tiempo real.",
+  "7eb98dc711cb346c": "Creador de plantillas",
+  "e098f93adcf105a4": "Crea plantillas reutilizables de documentos, presentaciones u hojas de cálculo.",
+  "4a1fca5e1f94f4a3": "Visualizar",
+  "f20048bd1df8242f": "Genera gráficos, diagramas y resúmenes visuales a partir de datos.",
+  "39bad33f0d964612": "Crear barra de estado",
+  "eb313277c85b8ee5": "Configura y personaliza la barra de estado de la CLI.",
+  "4ffc1ea4ab0447bd": "Creador de habilidades",
+  "7faa115a9b2c95ce": "Guía la creación y el empaquetado de una nueva habilidad reutilizable para el agente.",
+  "bd4a909616d6eab2": "Instalador de habilidades",
+  "460e0a24c935d33d": "Instala habilidades desde colecciones seleccionadas o repositorios de GitHub.",
+  "2ac73027b3d28266": "Crear regla",
+  "233df4abff9c65a3": "Crea reglas persistentes del espacio de trabajo y guías de código para el agente.",
+  "7c458d9ebafae46a": "Actualizar ajustes de Cursor",
+  "5f967f542aac26f1": "Inspecciona y actualiza archivos de configuración del editor o agente Cursor.",
+  "cc01fe1125be01e6": "Migrar a habilidades",
+  "5ca5268f2f59929e": "Convierte reglas antiguas o comandos de barra en habilidades reutilizables SKILL.md.",
+  "edac51ad68c92dc6": "Personalizaciones de Antigravity",
+  "e9da0701fa384427": "Crea y configura habilidades, reglas, hooks y servidores MCP de Antigravity.",
+  "a2a47ca97e1560cc": "Guía de Antigravity",
+  "6e7d84bc0f76761b": "Guía de referencia de la CLI, IDE, flujos de trabajo y configuración de Antigravity.",
+  "4bb41fa4a7e4eee3": "Conversaciones",
+  "1d08246a148fc056": "Lista, inspecciona, renombra, organiza y gestiona conversaciones locales.",
+  "fbd27e109660e838": "Ejecutar flujo de trabajo",
+  "fcbe6b56d140f861": "Escribe y ejecuta scripts Python de flujo de trabajo multiagente.",
+  "2bcad22b0902f244": "Monitor de enjambre",
+  "eb081aef97b8ea9a": "Supervisa un enjambre de agentes activo y desbloquea trabajadores detenidos.",
+  "46e045c73b3319ec": "Resumen de enjambre",
+  "83d05c74fa04306b": "Mantiene el resumen de coordinación y la cronología de progreso de un enjambre.",
+  "341a507592d33368": "Triaje de contribuciones",
+  "3426e9e520b59b98": "Comprueba la elegibilidad de PR según las reglas del repositorio y asigna revisiones.",
+  "a0c4773173cc6fbd": "Video de lanzamiento",
+  "7c4b301319b79884": "Crea un video de lanzamiento pulido y cierre a partir de la aplicación real.",
+  "05c096e6b0a21beb": "Grabar clip de función",
+  "c8692d6f4f6eb880": "Captura un breve clip o GIF de demostración real para un PR o nota de versión.",
+  "d916e75ac73adbf1": "Probar app web y escritorio",
+  "97b63109f2a17fdf": "Verifica flujos de UI web y de escritorio en el navegador integrado con estado aislado.",
+  "878a03f69c099a0a": "Probar app móvil",
+  "4135b6199c4153fa": "Verifica flujos de iOS y Android mediante el panel Dispositivo con estado aislado.",
+  "5bab4b1c28c2e678": "Flujos de trabajo T3",
+  "a8d364c7a604d9c7": "Crea, ejecuta y depura flujos de trabajo T3 Code duraderos de varios pasos.",
+  "cc8cacc466bda37e": "Nitro UI",
+  "52b78d82b725523d": "Crea y actualiza pantallas en el cliente móvil Nitro UI.",
+  "8c0035e3932e492c": "Código nativo Nitro UI",
+  "488bfd0c8fcb0c44": "Escribe y mantiene enlaces nativos Swift/Kotlin para Nitro UI.",
+  "24de93f7be84ba1a": "Rendimiento Nitro UI",
+  "691c4f5f2a5d6520": "Audita y optimiza el rendimiento de renderizado e inicio en Nitro UI.",
+  "dd98ce2bcedd1b8e": "Actualización Nitro UI",
+  "01cfcf2a96e11b17": "Actualiza paquetes de Nitro UI y alinea la integración nativa/JS.",
+  "f49dd07a11c52eb8": "Guardada en este repositorio (por ejemplo en .agents/skills) y disponible en él.",
+  "e8527f06f109dacd": "Se aplica a este repositorio",
+  "ae8de9a2c3aba0da": "Guardada en la carpeta del espacio de trabajo de este proyecto y disponible solo aquí.",
+  "44cd8317844df8c4": "Se aplica a este proyecto",
+  "1d0fff3b99ff2498": "Proporcionada por una app o complemento instalado del proveedor activo.",
+  "599c843ced25f7ce": "Proporcionada por un complemento instalado",
+  "c187cd3f7f1bfbe7": "Instalada en tu directorio personal de usuario y disponible en todos los proyectos.",
+  "fe4c9b45893e51d7": "Se aplica a todos los proyectos",
+  "bcf952e96ae6a6f1": "Integrada o administrada por el entorno de ejecución del proveedor.",
+  "f9e144197a602d39": "Integrada en el proveedor",
+  "d7058c04629163c6": "Informada directamente por el proveedor activo sin un ámbito más específico.",
+  "08431cc9c0c2cf4a": "Informada por el proveedor activo",
+  "8eae1ec76ce8a908": "Este proveedor no carga directamente carpetas locales de habilidades de proyecto. Cambia a un proveedor que admita carpetas SKILL.md del espacio de trabajo (como Codex, Claude Code, Cursor, Antigravity, OpenCode, Pi o fx).",
+  "e42e6dd6a2a95228": "Integrado",
+  "136baf8aa337865c": "Integrado en la aplicación y gestionado localmente.",
+  "7b989d4bdee3cb59": "Proyecto",
+  "beaeaf8995644fe3": "Comando de prompt personalizado guardado localmente para este proyecto.",
+  "e4aa657f4140808e": "Personal",
+  "e649b98403ed58e8": "Comando de prompt personalizado guardado localmente para todos los proyectos.",
+  "2fdeea772901ff19": "Proveedor",
+  "3f85d468985f897c": "Proporcionado directamente por el proveedor activo.",
+  "eb35637aad586508": "Mostrar los límites de uso de este proveedor",
+  "605409d4dcb43a38": "Resumir la conversación y reducir el uso de contexto",
+  "a74b081dcac7995a": "Establecer un objetivo en el que el agente siga trabajando hasta completarlo",
+  "f8831c31e4eb5ed8": "Enviar este hilo y los registros de Codex a OpenAI",
+  "a553d683b7f177c8": "Borrar el historial de conversación",
+  "5ca09d2c0b0e0e14": "Planificar los cambios paso a paso antes de implementarlos",
+  "7b07472de6b43a2c": "Revisar cambios de código o una solicitud de extracción",
+  "764c5bfd60f27a6a": "Inicializar las instrucciones del proyecto para este repositorio",
+  "e2ead3b316d5ae42": "Inspeccionar el uso actual del contexto de la conversación",
+  "e80b893948874eb7": "Mostrar el uso de tokens y el costo estimado de esta sesión",
+  "23fdf24f8de77aef": "Mostrar el estado actual de la sesión y del proveedor",
+  "a39edf09fac5b876": "Mostrar los comandos disponibles y la ayuda de uso",
+  "19755f932b827a1c": "Comprobar la instalación del proveedor y el estado del entorno",
+  "9aaf3ad8f525731a": "Ver o editar archivos de memoria persistente",
+  "54c191aaa8c30cd5": "Inspeccionar o gestionar servidores MCP conectados",
+  "f9f27d90c924306a": "Ver o actualizar permisos de herramientas",
+  "7c4673a324ea375c": "Recargar habilidades del espacio de trabajo",
+  "f6c9eac5f533aecd": "Recargar complementos instalados",
+  "8d819583aac7aafd": "Ejecutar una tarea con un horario recurrente o temporizador",
+  "e6e4730d28f09751": "Explorar o interactuar con páginas web",
+  "41177ac99614ccd5": "Guardar un flujo de trabajo o preferencia para futuras tareas",
+  "b2533cd85b098def": "Usar planificación y verificación más profundas para tareas complejas",
+  "d544544b4d441abf": "Refinar un plan mediante preguntas y respuestas interactivas",
+  "07572ac463fa2a84": "Coordinar múltiples agentes en un proyecto más grande",
+  "abf0d948f5fbb5af": "Obtener y revisar comentarios de solicitudes de extracción",
+  "a8563220785458e1": "Auditar cambios pendientes en busca de problemas de seguridad",
+  "ae76c71a300893af": "Ver notas de la versión recientes",
+  "8af851edf0b75943": "Exportar la conversación actual",
+  "e2665f5411e0a6c4": "Renombrar la sesión actual",
+  "65f6abb4a3b32076": "Reanudar una sesión anterior",
+  "4bff667d14c9d23d": "Iniciar sesión en la cuenta del proveedor",
+  "5d105f432b2fab48": "Cerrar sesión en la cuenta del proveedor",
+  "8e5cdc770c1f92dc": "Gestionar subagentes personalizados",
+  "a5bfd6723f730d43": "Inspeccionar o configurar hooks del ciclo de vida",
+  "f2cd590f5dd8244a": "Listar habilidades disponibles",
+  "d82cf19d5f349e6d": "Inspeccionar cambios actuales del repositorio",
+  "1f903d647d66d38b": "Añadir un directorio de trabajo a esta sesión",
+  "aeb8e8c9a701c2d8": "Abre un espacio de trabajo del proyecto para guardar un comando de ámbito de proyecto.",
+  "4a30e22410be7441": "Introduce un nombre de comando en inglés.",
+  "17b1e51354429b07": "Usa letras minúsculas en inglés, números, guiones o guiones bajos (por ejemplo: review).",
+  "ddac950e2bc56020": [
+    "/",
+    ["name"],
+    " entra en conflicto con un comando integrado o un alias. Elige otro nombre."
+  ],
+  "1f6deb56fedbc809": [
+    "/",
+    ["name"],
+    " entra en conflicto con un comando activo del proveedor. Elige otro nombre."
+  ],
+  "fad69f147dc16ef8": ["/", ["name"], " ya existe en este proyecto."],
+  "2a4ba98b115360cb": ["/", ["name"], " ya existe en los comandos personales."],
+  "1af233d808f8f21f": "Introduce el texto del prompt para este comando.",
+  "6f0cee77a15773a2": ["Comillas sin cerrar en /", ["command"], "."],
+  "f8b434b12b7735b0": [
+    "Texto inesperado tras el cierre de comillas en /",
+    ["command"],
+    ". Separa los argumentos con una coma."
+  ],
+  "736ad7331db49e0a": [
+    "Los argumentos posicionales no pueden ir después de los argumentos con nombre en /",
+    ["command"],
+    "."
+  ],
+  "3e98a1518417b8ad": ["/", ["command"], " no acepta parámetros."],
+  "69851299a4ecb330": ["/", ["command"], " acepta como máximo ", ["max"], " parámetros."],
+  "dfb2f13c62fe4045": [
+    "Parámetro desconocido «",
+    ["param"],
+    "» para /",
+    ["command"],
+    ". Disponibles: ",
+    ["available"],
+    "."
+  ],
+  "827ebe8b57bec68a": [
+    "El parámetro «",
+    ["param"],
+    "» se proporcionó más de una vez en /",
+    ["command"],
+    "."
+  ],
+  "06d3e657416536dc": ["A /", ["command"], " le faltan parámetros obligatorios: ", ["params"], "."],
+  "8016b44d612f122f": [
+    "Paréntesis sin cerrar en /",
+    ["command"],
+    "(...). Ciérralo con \")\" antes de enviar."
+  ],
+  "4641f0980bbfc61f": ["Parámetro desconocido «", ["param"], "» para /", ["command"], "."],
+  "6ddf36d5f8c301be": [
+    "Usa nombre=valor después de los argumentos con nombre en /",
+    ["command"],
+    "."
+  ],
+  "5f59d5a4ea55d9d3": ["Se fijó ", ["name"]],
+  "deae2f0cfd113ae4": ["Se desfijó ", ["name"]],
+  "18f14fab0b50226f": "Cargando comandos...",
+  "dddfd375a7928a6b": "Buscar por nombre de comando en inglés",
+  "bf455b736b9ab058": "Nuevo comando",
+  "37d37670d182f4ec": "Gestionar comandos",
+  "142c469f236337e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ocultas"
+  ],
+  "b1f43f438c672c11": "Buscar por nombre localizado o $id",
+  "188008e0210539e9": "Nueva skill",
+  "5ff4f1d264d7c1bb": "Gestionar skills",
+  "06f1fb97eae742f1": [
+    "Proveedor: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e94bd7afe2c478d8": [
+    "Complemento: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f3536de013c3c18d": "Obligatorio",
+  "ff2b1b3f373a3e9e": [
+    "Predeterminado: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "173b23f18eb287c8": "Separa los argumentos con comas o usa nombre=valor.",
+  "08e7054147db8f68": "Invocación original",
+  "a523552a978b9621": "Copiar invocación",
+  "2e78f998decc4338": "Parámetros",
+  "4d84cab59ae67f34": "Copiar valor",
+  "5cb5a0808c04a914": "Prompt expandido",
+  "53d70acb2d24e284": "Copiar prompt expandido",
+  "84827b359700cc4f": "Invocación original",
+  "909abb4f1fbd0695": "Parámetros",
+  "426f84395873c148": "No se usaron parámetros para este comando.",
+  "affaa9baf4210546": "Predeterminado",
+  "dc9325090f8dbb94": "Vacío",
+  "708a1cae8be8ac1a": "Prompt expandido",
+  "3b4d8b6071b8eb83": "Filtrar comandos personalizados...",
+  "94f366f4592949b8": "Filtrar comandos personalizados",
+  "9b2d85a9beb66e2b": ["Editar /", ["name"]],
+  "531fe8e6c9711e95": ["Eliminar /", ["name"]],
+  "6809f301e838c05f": "Breve resumen mostrado en el menú / (opcional)",
+  "9a078ce3d42ade31": "Escribe el prompt que se expandirá al enviar, usando {{parameter}} para entradas reutilizables",
+  "9be42a3720f452c2": ["Parámetro obligatorio ", ["name"]],
+  "23aa8ce0f3544577": "Descripción del parámetro (opcional)",
+  "a8b128b576dd1b59": ["Descripción de ", ["name"]],
+  "c8922fcce6d4f5a7": "Valor predeterminado (opcional)",
+  "1ff2d2d92a98f375": ["Valor predeterminado de ", ["name"]],
+  "410ad2cdaa959ee2": "Comandos personalizados",
+  "4a7865dba9af3de9": "Editar comando personalizado",
+  "3140a2b550b8eaac": "Nuevo comando personalizado",
+  "e9f11eb273bc161e": "Plantillas de prompt locales reutilizables disponibles en todos los proveedores. Escribe / seguido de un nombre en inglés para insertar una.",
+  "1babc0b8ad81e3a3": [
+    "Define un comando / local con marcadores ",
+    "{{parameter}}",
+    " opcionales. Los comandos solo se expanden al enviar."
+  ],
+  "a20d733abebb9305": "Proyecto actual",
+  "53aa9d1471a982c5": "Personal",
+  "7fed6d16e601c6f1": "Aún no hay comandos personalizados",
+  "3aecbe2671e5a386": "No hay comandos personalizados coincidentes",
+  "ef2d1ede1199c22d": "Crea atajos de prompt reutilizables como /review o /progress con parámetros opcionales.",
+  "210bfe8d73ec6ccc": "Crear comando personalizado",
+  "5e0b981b4bfc534b": "Sobrescribe comando personal",
+  "fef3f738b7422fbe": "Sobrescrito en este proyecto",
+  "18384d5a3924da17": "Conflicto con comando nativo",
+  "4affa8e4e3ef3e51": "Insertar",
+  "aba29e77e52bca46": "Eliminar",
+  "42162d30cbe9c6c2": "Nombre del comando (inglés)",
+  "aaaceecbb4a6934e": [
+    "Sobrescribe tu comando personal /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en este proyecto."
+  ],
+  "99cad022fe960da1": [
+    "Ya existe un comando de proyecto llamado /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " y tiene prioridad en este proyecto."
+  ],
+  "5932e39f562fbbdf": "Ámbito",
+  "9eda62107551fc6d": "Todos los proyectos",
+  "42a1639190d57468": [
+    "Proyecto actual (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "75cc0cb840c0b2c3": "Plantilla de prompt",
+  "382350314d01dfae": [
+    "Los marcadores como ",
+    "{{target}}",
+    " o ",
+    "{{审查对象}}",
+    " se extraen automáticamente según su orden de aparición."
+  ],
+  "baebfbe9aab950a9": [
+    "Parámetros (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "5417f94e7febf3eb": [
+    "No se detectaron parámetros. Añade ",
+    "{{name}}",
+    " en la plantilla del prompt para configurar argumentos."
+  ],
+  "110d70106f4c6715": "Crear comando",
+  "eae5702eafb4921e": [
+    "¿Eliminar /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "824f0b308524ee39": "Esto elimina el comando personalizado de tu configuración local.",
+  "dc99c2304329af17": "Ya existe una habilidad con ese ID en esta carpeta. Elige otro ID para no sobrescribir archivos existentes.",
+  "0d323c173f71fbbd": "ID de habilidad no válido. Usa letras minúsculas, números, guiones o guiones bajos.",
+  "9ee55e6cb24df765": "Esa carpeta de habilidad ya no existe en el disco.",
+  "6eea63925a895614": "No se puede eliminar esta habilidad porque su carpeta contiene archivos adicionales. Usa Ocultar en su lugar.",
+  "ca5088172d8d5fe3": "No se puede eliminar esta habilidad porque el servidor no puede verificar que se creara aquí. Usa Ocultar en su lugar.",
+  "54e3dc2f4228444b": "No se puede eliminar esta habilidad porque SKILL.md se modificó externamente desde su creación. Usa Ocultar en su lugar.",
+  "667b01a4e4d4637f": "La ruta de destino está fuera de los directorios de habilidades permitidos en este espacio de trabajo.",
+  "225476762b9f144f": "No se puede operar sobre enlaces simbólicos o uniones de directorio dentro de carpetas de habilidades.",
+  "0bb6535fff38f57a": "No se pudo resolver la raíz del espacio de trabajo en el servidor.",
+  "e9fb2cd378fe320b": "No se pudieron actualizar las habilidades del proveedor activo.",
+  "ce34e3fbba6a4933": "Nombre visible guardado para el idioma actual. El archivo de habilidad y $id no se modificaron.",
+  "c8e8dfc5b78e04e4": "Se restauró el nombre visible predeterminado de esta habilidad.",
+  "14beee56bc5c9dce": "Ese archivo de habilidad supera el límite de importación de 256 KB. Cópialo manualmente en la carpeta de habilidades del proyecto.",
+  "4b6c98dbae48ad94": "Se requiere permiso de lectura de archivos para cargar una habilidad desde una ruta de este entorno.",
+  "7534db98518dc365": "No se pudo leer ese archivo. Comprueba la ruta y el permiso de lectura.",
+  "5706135846d4835a": "No se encontró ese archivo de habilidad.",
+  "563a7a7a988889f8": "Ese archivo se truncó por ser demasiado grande para importarlo con seguridad. Cópialo manualmente en la carpeta de habilidades del proyecto.",
+  "004a51076d6373c9": "Contenido de la habilidad cargado para revisión. Al guardar se crea una copia en tu carpeta de habilidades sin alterar el archivo original.",
+  "02256f099c3d3bfe": [
+    "Se analizó ",
+    ["fileName"],
+    ". Revisa el ID de habilidad y la carpeta, y luego guarda."
+  ],
+  "1271a367269a1468": "No se pudo leer el archivo seleccionado.",
+  "04c919762ad27ec2": "No se puede importar este SKILL.md sin perder frontmatter que controla el comportamiento. Copia el archivo original directamente a la carpeta de habilidades del proyecto.",
+  "45f9b73b43c05620": "Abre un espacio de trabajo de proyecto con un proveedor compatible antes de guardar una habilidad.",
+  "0d5c31a610d18b22": "Esta sesión no tiene permiso para escribir archivos en este entorno.",
+  "5c4a1ae17653b245": "Introduce un ID de habilidad válido usando letras, números, guiones o guiones bajos (por ejemplo: release-notes).",
+  "8bf723db95c1c7cb": "Proporciona tanto un propósito breve como instrucciones para esta habilidad.",
+  "e4fb6e9e8da7979e": "No se pudo guardar la habilidad. Comprueba si el nombre ya existe o los permisos de escritura.",
+  "03cc4642aac89d1f": "El servidor de este entorno aún no admite la creación de habilidades de proyecto. Actualiza el servidor o añade SKILL.md directamente en ese equipo.",
+  "4d0b465ae9b8a64f": ["Se guardó $", ["slug"], " en ", ["path"], "."],
+  "48e103f0fb26a992": "No se pudo eliminar esa carpeta de habilidad.",
+  "b5a1ed5453d431fe": "El servidor de este entorno aún no admite la eliminación de habilidades de proyecto. Actualiza el servidor o usa Ocultar en su lugar.",
+  "9f09ebfe1fe187fd": ["Se eliminó ", ["path"], "."],
+  "a6eae27b3345310c": "Abre un espacio de trabajo de proyecto para crear o importar una habilidad de proyecto.",
+  "fee0aec689282012": "Este proveedor no admite carpetas locales de habilidades de proyecto.",
+  "b0985e06f254fca9": "Esta sesión no tiene permiso de escritura de archivos en este entorno. Aún puedes ocultar habilidades o personalizar sus nombres locales.",
+  "6305d937a15c07c3": "Buscar por nombre localizado, $id, origen o ruta",
+  "56b74515b80d312a": "Buscar habilidades",
+  "11fd1795a59acdad": "Se restauraron todas las habilidades ocultas en el menú $.",
+  "cc61c0e08d01bcfe": "Todas",
+  "9bd8769988bcc967": "Visibles",
+  "b3662f3c76c281d1": ["Ocultas (", ["count"], ")"],
+  "cb12c9f761fea286": "Aún no hay habilidades disponibles para este proveedor y espacio de trabajo.",
+  "f2a9ca68b95a5f78": "Ninguna habilidad coincide con el filtro actual.",
+  "d4bbf6e8b71b2dd5": "Esta habilidad no proporciona descripción.",
+  "1f912503ffd98000": "Se requiere permiso de escritura de archivos para eliminar esta carpeta de habilidad.",
+  "7f3841b4f93c6910": "Las habilidades externas, integradas o preexistentes del repositorio no se pueden eliminar aquí. Usa Ocultar para quitarlas del menú $.",
+  "b3a90d19b22e8ad6": "Propósito breve mostrado en el menú $",
+  "5428a34dbbbe8b47": "p. ej., release-notes",
+  "4f343e53c40f826d": "p. ej., Asistente de notas de versión",
+  "eb1d840e3f5fc5a4": "Explicación breve de cuándo y cómo usar esta habilidad",
+  "d6dfc2f9f2794cbe": "Escribe instrucciones claras paso a paso que el agente deba seguir al invocar esta habilidad...",
+  "25caacb5dc8765d6": "O cargar ruta (p. ej., ~/skills/my-skill/SKILL.md)",
+  "5d14f364b24f55b4": "Ruta del archivo de habilidad existente",
+  "236fb808be79c6b0": "Pega un archivo SKILL.md (frontmatter YAML + instrucciones) para completar los campos de abajo...",
+  "af028d367b9c6017": "p. ej., code-audit",
+  "a07fa1a71e239c5f": "Nombre visible localizado opcional",
+  "bfacdc3d61628943": "Explicación breve de esta habilidad",
+  "11730faa0b9c53a9": "Instrucciones de habilidad para escribir en SKILL.md",
+  "12d7f44b1ea14c9d": "Consulta de dónde proviene cada habilidad, personaliza los nombres para tu idioma, oculta elementos sin uso o crea e importa habilidades de proyecto.",
+  "fcfdb7227fcfdcf2": [
+    "Instaladas (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fc54d2660eaa4264": "Crear habilidad",
+  "81ac26736d9a7f3e": "Importar habilidad",
+  "67366941f63dae46": "Guía de orígenes",
+  "6c818732ea7e67bf": [
+    "Restaurar ocultas (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "db9929e0c418527e": "¿Qué significan los orígenes de habilidades?",
+  "917a2ab840a8bcd4": "Ocultar solo quita una habilidad de los menús $ y / sin tocar archivos. Eliminar borra permanentemente una carpeta de habilidad creada o importada en este espacio de trabajo.",
+  "3fe9728594a7340c": "Limpiar filtros",
+  "96c61afe645221d1": "Nombre personalizado",
+  "baa7f4c5029d2c34": "Oculta",
+  "1c1ddbbd4567f2ab": "Desactivada",
+  "744e1d8bceea42f3": "Solo agente",
+  "dbc89be871663f92": "Usar",
+  "4fc630d6b2bf647f": "Restaurar",
+  "d95c0ec500affcbd": "Ocultar",
+  "12213bee093a9859": "Etiqueta",
+  "00513a3b28638818": "Ver",
+  "83d97ea3321d9a4a": [
+    "ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "254eab4fec9e2b52": [
+    "Original: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6647bceb8fc7a6f0": "Administrada directamente por el entorno del proveedor (sin ruta local).",
+  "4e44faa8a583a4a1": "Personaliza cómo aparece esta habilidad en el idioma actual de la app. Tus cambios son locales y nunca modifican SKILL.md ni $id.",
+  "65788a6765d80d36": "Descripción corta",
+  "f9e65169fb27534a": "Restaurar predeterminado",
+  "4df7bf23a4c37861": "Guardar etiqueta",
+  "92ae226d36b6813e": "No se puede crear una habilidad de proyecto aquí",
+  "78238240d179372c": "ID de habilidad ($name)",
+  "5a1451e2e96ba2fa": [
+    "ID de invocación:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "4c6202201f1e99be": "Nombre visible (opcional, idioma actual)",
+  "a80f6d931edef872": "Carpeta del espacio de trabajo",
+  "5933d3199794d67b": "Propósito",
+  "770091050c4d0f29": "Instrucciones (Markdown)",
+  "a50bb832d4b083b7": "Crear y actualizar habilidades",
+  "f0999dac145e26c0": "No se puede importar una habilidad de proyecto aquí",
+  "4a54e3f9609e11c0": "Importa un archivo SKILL.md existente desde tu equipo, desde una ruta de este entorno o pegando Markdown. Nunca se sobrescriben archivos existentes.",
+  "8e191002abe4ce06": "Elegir archivo SKILL.md",
+  "b4d66bc37d4ef86d": "Cargar",
+  "1f08fd0e9ef35d9e": "Se requiere permiso de lectura de archivos para cargar una ruta de este entorno. Aún puedes elegir un archivo local o pegar Markdown abajo.",
+  "d317b481f61169da": "Frontmatter de SKILL.md con formato incorrecto",
+  "d86fd5fd45254cae": "El delimitador de apertura del frontmatter YAML (---) no está cerrado. Corrige el frontmatter antes de importar.",
+  "d4e18411a4adb020": "No se puede importar con seguridad frontmatter con restricciones",
+  "2aeee0301007244f": [
+    "Este archivo define campos que controlan el comportamiento (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") que este importador no conserva. Copia el archivo original directamente a la carpeta de habilidades del proyecto para mantener esas restricciones."
+  ],
+  "070fda0dcb7bc625": [
+    "Los metadatos adicionales del frontmatter (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") no se copiarán al SKILL.md importado."
+  ],
+  "e6bec87c8778d7b7": "Pegar Markdown de SKILL.md",
+  "d4b3fe97dd0501a8": "Instrucciones",
+  "7b903c34f52d5a48": "Importar al espacio de trabajo",
+  "336c76d984bbb3a0": "¿Eliminar habilidad del espacio de trabajo?",
+  "b0447d3c96b0b030": [
+    "Esto elimina permanentemente",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "de la carpeta de tu proyecto. Si solo quieres quitarla del menú $ sin borrar archivos, elige Ocultar."
+  ],
+  "d283c9861e0bef80": "Eliminar permanentemente",
+  "768ea59d9a37e946": ["Inspeccionar el prompt expandido de /", ["command"]],
+  "a6bc415715a77fa0": "Ver detalles del comando expandido",
+  "09872e60275d423e": "Comando de prompt personalizado",
+  "3445f25695a944ad": "Todas las habilidades están ocultas. Abre Gestionar habilidades para restaurarlas o crear una nueva.",
+  "7bffdef31b4c26a6": "No hay habilidades coincidentes. Prueba otro nombre, $id o abre Gestionar habilidades.",
+  "2e53f5cbd8880299": "Aún no se encontraron habilidades en este espacio de trabajo. Crea o importa una en Gestionar habilidades.",
+  "90ffdccef3b46637": "No hay comandos coincidentes. Busca por nombre en inglés o crea un comando personalizado.",
+  "06fbb7359db6d908": "No se pudo expandir el comando personalizado"
 }

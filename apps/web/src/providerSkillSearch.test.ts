@@ -38,4 +38,62 @@ describe("searchProviderSkills", () => {
     expect(searchProviderSkills([korean, french], "café")).toEqual([french]);
     expect(searchProviderSkills([composed], "café".normalize("NFD"))).toEqual([composed]);
   });
+
+  it("matches localized names/descriptions alongside original identifiers and filters hidden or non-invocable skills", () => {
+    const computerUse = makeSkill({
+      name: "computer-use:computer-use",
+      displayName: "Computer Use",
+      description: "Control desktop apps",
+    });
+    const excelLive = makeSkill({
+      name: "office:excel-live-control",
+      displayName: "Excel Live Control",
+    });
+    const agentOnly = makeSkill({
+      name: "internal-only",
+      userInvocable: false,
+    });
+    const disabled = makeSkill({
+      name: "disabled-skill",
+      enabled: false,
+    });
+
+    const contexts = new Map([
+      [
+        computerUse.name,
+        {
+          localizedTitle: "电脑操控",
+          localizedDescription: "直接操作桌面应用与界面",
+          extraTerms: ["应用技能", "computer-use"],
+        },
+      ],
+      [
+        excelLive.name,
+        {
+          localizedTitle: "Excel 实时控制",
+          localizedDescription: "实时查看与更新 Microsoft Excel 工作簿",
+          extraTerms: ["应用技能", "office"],
+        },
+      ],
+    ]);
+
+    expect(
+      searchProviderSkills([computerUse, excelLive, agentOnly, disabled], "电脑操控", 10, {
+        getContext: (skill) => contexts.get(skill.name),
+      }).map((skill) => skill.name),
+    ).toEqual(["computer-use:computer-use"]);
+
+    expect(
+      searchProviderSkills([computerUse, excelLive, agentOnly, disabled], "computer-use", 10, {
+        getContext: (skill) => contexts.get(skill.name),
+      }).map((skill) => skill.name),
+    ).toEqual(["computer-use:computer-use"]);
+
+    expect(
+      searchProviderSkills([computerUse, excelLive, agentOnly, disabled], "", 10, {
+        getContext: (skill) => contexts.get(skill.name),
+        hiddenNames: new Set(["computer-use:computer-use"]),
+      }).map((skill) => skill.name),
+    ).toEqual(["office:excel-live-control"]);
+  });
 });

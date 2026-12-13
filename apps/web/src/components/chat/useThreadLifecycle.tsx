@@ -744,10 +744,11 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     },
     "thread.pin": ({ event }) => {
       if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
-      // An open project list pins its highlighted project with this key instead.
+      // An open project list or composer mention menu pins its highlighted item with this key instead.
       if (
-        event.target instanceof Element &&
-        event.target.closest('[role="combobox"][aria-expanded="true"]') !== null
+        document.querySelector('[data-composer-command-drawer="true"]') !== null ||
+        (event.target instanceof Element &&
+          event.target.closest('[role="combobox"][aria-expanded="true"]') !== null)
       ) {
         return false;
       }

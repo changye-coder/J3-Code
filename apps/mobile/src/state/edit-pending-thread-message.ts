@@ -1,3 +1,7 @@
+import {
+  resolveCustomCommandInvocations,
+  withoutCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
@@ -50,7 +54,12 @@ export async function editPendingThreadMessage(message: QueuedThreadMessage): Pr
       throw new Error(m(msg("Remove attachments from the composer before editing this message.")));
     }
     try {
-      await mergeComposerDraftContent(draftKey, message);
+      await mergeComposerDraftContent(draftKey, {
+        ...message,
+        text: resolveCustomCommandInvocations(message.text, message.context?.customCommands)
+          .originalText,
+        context: withoutCustomCommandInvocationsContext(message.context),
+      });
     } finally {
       rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     }

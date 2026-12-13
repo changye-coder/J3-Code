@@ -30,6 +30,7 @@ import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { makeComposerMentionSearcher } from "./ComposerMentionSearch.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
@@ -187,6 +188,7 @@ export const make = Effect.gen(function* () {
       });
   };
   const vcsProcess = yield* VcsProcess.VcsProcess;
+  const composerMentionSearcher = makeComposerMentionSearcher({ path, vcsProcess });
   let windowsDrivesCache: {
     readonly drives: ReadonlyArray<string>;
     readonly expiresAt: number;
@@ -239,6 +241,7 @@ export const make = Effect.gen(function* () {
       const normalizedCwd = yield* normalizeWorkspaceRoot(cwd).pipe(
         Effect.orElseSucceed(() => cwd),
       );
+      composerMentionSearcher.invalidate(normalizedCwd);
       for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
         const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant);
         if (!(yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey))) {
@@ -354,11 +357,40 @@ export const make = Effect.gen(function* () {
   const search: WorkspaceEntries["Service"]["search"] = Effect.fn("WorkspaceEntries.search")(
     function* (input) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
+      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
+      markSearched(indexKey, yield* Clock.currentTimeMillis);
+      if (input.composerMention && !input.imageOnly) {
+        const result = yield* Effect.gen(function* () {
+          const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
+          return yield* composerMentionSearcher.search({
+            normalizedCwd,
+            request: input,
+            searchIndex,
+          });
+        }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
+        if (input.kind === "directory" || input.query.trim().length === 0) return result;
+        const rawWorktreeFiles = yield* findNestedWorktreeFiles(
+          normalizedCwd,
+          input.query,
+          result.entries,
+        );
+        if (rawWorktreeFiles.length === 0) return result;
+        const validatedWorktreeFiles = (yield* Effect.forEach(
+          rawWorktreeFiles,
+          (entry) => composerMentionSearcher.validateWorktreeEntry(normalizedCwd, entry.path),
+          { concurrency: 8 },
+        )).filter((entry): entry is ProjectEntry => entry !== null);
+        if (validatedWorktreeFiles.length === 0) return result;
+        const entries = [...validatedWorktreeFiles, ...result.entries];
+        return {
+          ...result,
+          entries: entries.slice(0, input.limit),
+          truncated: result.truncated || entries.length > input.limit,
+        };
+      }
       const normalizedQuery = normalizeSearchQuery(input.query, {
         trimLeadingPattern: PATH_QUERY_PREFIX_PATTERN,
       });
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
-      markSearched(indexKey, yield* Clock.currentTimeMillis);
       const result = yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
         return yield* searchIndex.search(normalizedQuery, input.limit, input.kind, input.imageOnly);

@@ -1736,6 +1736,12 @@ it.effect(
               ),
             });
             if (initialize.status !== 200) return initialize.status;
+            if (limit === undefined) {
+              const initBody = (yield* initialize.json) as {
+                readonly result?: { readonly serverInfo?: { readonly name?: string } };
+              };
+              expect(initBody.result?.serverInfo?.name).toBe("J3 Code");
+            }
             const response = yield* httpClient.post("/mcp", {
               headers: {
                 ...headers,

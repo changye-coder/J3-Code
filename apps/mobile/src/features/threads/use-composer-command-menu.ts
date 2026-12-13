@@ -58,6 +58,25 @@ import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
+import { resolveProviderSkillPresentation } from "@t3tools/client-runtime/skill-presentation";
+import {
+  BUILTIN_SLASH_COMMAND_ALIASES,
+  collectReservedSlashCommandNames,
+  compareProviderSlashCommands,
+  resolveProviderSlashCommandPresentation,
+  scoreEnglishSlashCommandQuery,
+} from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  type CustomCommand,
+  detectActiveCustomCommandCall,
+  formatCustomCommandInsertion,
+  formatCustomCommandParameterLabel,
+  selectEffectiveCustomCommands,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import {
+  useMobileCustomCommandsState,
+  useMobileShowSkillsInSlashMenu,
+} from "../../state/composer-custom-commands";
 import {
   formatComposerModelMention,
   rankComposerModelMentions,
@@ -136,72 +155,168 @@ export function buildComposerSlashCommandItems(
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
+    readonly customCommands?: ReadonlyArray<CustomCommand> | undefined;
   },
   resolve: MessageResolver = m,
 ): ComposerCommandItem[] {
-  const query = input.query.toLowerCase();
-  const items: ComposerCommandItem[] = "model".includes(query)
-    ? [
-        {
-          id: "cmd:model",
-          type: "slash-command",
-          command: "model",
-          label: "/model",
-          description: resolve(msg("Switch model")),
-        },
-      ]
-    : [];
+  const query = input.query.trim();
+  const builtInItems: Array<Extract<ComposerCommandItem, { type: "slash-command" }>> = [
+    {
+      id: "cmd:model",
+      type: "slash-command",
+      command: "model",
+      sourceKind: "builtin",
+      aliases: BUILTIN_SLASH_COMMAND_ALIASES.model,
+      label: "/model",
+      description: resolve(msg("Switch model")),
+    },
+  ];
 
   // Providers expand commands only at the start of a message. T3 commands
   // change local state and do not have this restriction, except `/clear`.
-  if (!input.atMessageStart) return items;
-  if (input.offersSideChat) {
-    for (const [command, description] of [
-      ["side", resolve(msg("Ask a side question in a new side chat"))],
-      ["btw", resolve(msg("Same as /side"))],
-    ] as const) {
-      if (!command.includes(query)) continue;
-      items.push({
-        id: `cmd:${command}`,
+  if (input.atMessageStart && input.offersSideChat) {
+    builtInItems.push(
+      {
+        id: "cmd:side",
         type: "slash-command",
-        command,
-        label: `/${command}`,
-        description,
-      });
-    }
+        command: "side",
+        sourceKind: "builtin",
+        aliases: BUILTIN_SLASH_COMMAND_ALIASES.side,
+        label: "/side",
+        description: resolve(msg("Ask a side question in a new side chat")),
+      },
+      {
+        id: "cmd:btw",
+        type: "slash-command",
+        command: "btw",
+        sourceKind: "builtin",
+        aliases: BUILTIN_SLASH_COMMAND_ALIASES.btw,
+        label: "/btw",
+        description: resolve(msg("Same as /side")),
+      },
+    );
   }
-  if (input.offersFreshSession && "clear".includes(query)) {
-    items.push({
+  if (input.atMessageStart && input.offersFreshSession) {
+    builtInItems.push({
       id: "cmd:clear",
       type: "slash-command",
       command: "clear",
+      sourceKind: "builtin",
+      aliases: BUILTIN_SLASH_COMMAND_ALIASES.clear,
       label: "/clear",
       description: resolve(msg("Start a fresh session")),
     });
   }
-  for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
-    if (!command.name.toLowerCase().includes(query)) continue;
-    if (command.name === "clear" && input.offersFreshSession) continue;
-    if (command.name === "compact" && !input.hasCompactableConversation) continue;
-    if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
-      continue;
+
+  const builtInProviderItems: Array<
+    Extract<ComposerCommandItem, { type: "provider-slash-command" }>
+  > = [];
+  const providerItems: Array<Extract<ComposerCommandItem, { type: "provider-slash-command" }>> = [];
+  if (input.atMessageStart && input.selectedProviderStatus) {
+    const sorted = [...input.selectedProviderStatus.slashCommands].sort(
+      compareProviderSlashCommands,
+    );
+    for (const command of sorted) {
+      if (command.name === "clear" && input.offersFreshSession) continue;
+      if (command.name === "compact" && !input.hasCompactableConversation) continue;
+      if (
+        command.name === USAGE_LIMITS_COMMAND.name &&
+        input.offersUsageLimits &&
+        !input.hasThread
+      ) {
+        continue;
+      }
+      if (
+        !input.hasThread &&
+        input.selectedProviderStatus.driver === "codex" &&
+        command.name === "feedback"
+      ) {
+        continue;
+      }
+      const presentation = resolveProviderSlashCommandPresentation(command, {
+        driver: input.selectedProviderStatus.driver,
+        resolve,
+      });
+      const item: Extract<ComposerCommandItem, { type: "provider-slash-command" }> = {
+        id: `pcmd:${command.name}`,
+        type: "provider-slash-command",
+        command,
+        sourceKind: presentation.sourceKind,
+        aliases: presentation.aliases,
+        label: `/${command.name}`,
+        description: presentation.description,
+      };
+      if (presentation.sourceKind === "builtin") {
+        builtInProviderItems.push(item);
+      } else {
+        providerItems.push(item);
+      }
     }
-    if (
-      !input.hasThread &&
-      input.selectedProviderStatus?.driver === "codex" &&
-      command.name === "feedback"
-    ) {
-      continue;
-    }
-    items.push({
-      id: `pcmd:${command.name}`,
-      type: "provider-slash-command",
-      command,
-      label: `/${command.name}`,
-      description: command.description ?? "",
-    });
   }
-  return items;
+
+  const customItems: Array<Extract<ComposerCommandItem, { type: "custom-command" }>> = (
+    input.customCommands ?? []
+  ).map((command) => ({
+    id: `ccmd:${command.scope}:${command.id}`,
+    type: "custom-command",
+    command,
+    sourceKind: command.scope === "project" ? "custom-project" : "custom-personal",
+    label: `/${command.name}`,
+    parameterHint:
+      command.parameters.length > 0
+        ? `(${command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`
+        : undefined,
+    description: command.description || resolve(msg("Custom prompt command")),
+  }));
+
+  const ordered: Array<
+    Extract<
+      ComposerCommandItem,
+      { type: "slash-command" | "provider-slash-command" | "custom-command" }
+    >
+  > = [...builtInItems, ...builtInProviderItems, ...customItems, ...providerItems];
+
+  if (!query) return ordered;
+
+  const ranked: Array<{
+    item: (typeof ordered)[number];
+    score: number;
+    tieBreaker: string;
+  }> = [];
+  for (let index = 0; index < ordered.length; index += 1) {
+    const item = ordered[index]!;
+    const name =
+      item.type === "slash-command"
+        ? item.command
+        : item.type === "custom-command"
+          ? item.command.name
+          : item.command.name;
+    const score = scoreEnglishSlashCommandQuery({
+      name,
+      aliases: item.type === "custom-command" ? undefined : item.aliases,
+      query,
+    });
+    if (score === null) continue;
+    const groupRank =
+      item.type === "slash-command" ||
+      (item.type === "provider-slash-command" && item.sourceKind === "builtin")
+        ? "0"
+        : item.type === "custom-command"
+          ? item.sourceKind === "custom-project"
+            ? "1"
+            : "2"
+          : "3";
+    insertRankedSearchResult(
+      ranked,
+      {
+        item,
+        score,
+        tieBreaker: `${groupRank}\u0000${String(index).padStart(5, "0")}\u0000${name}`,
+      },
+      Number.POSITIVE_INFINITY,
+    );
+  }
+  return ranked.map((entry) => entry.item);
 }
 
 export function buildComposerModelItems(
@@ -262,6 +377,15 @@ export function resolveComposerCommandSelection(input: {
     replacement = `/${item.command} `;
   } else if (item.type === "provider-slash-command") {
     replacement = `/${item.command.name} `;
+  } else if (item.type === "custom-command") {
+    const insertion = formatCustomCommandInsertion(item.command);
+    const replaced = replaceTextRange(
+      draftMessage,
+      trigger.rangeStart,
+      trigger.rangeEnd,
+      insertion.replacement,
+    );
+    return { text: replaced.text, cursor: trigger.rangeStart + insertion.cursorOffset };
   } else if (item.type === "model") {
     replacement = `${formatComposerModelMention(item.option.selection.instanceId, item.option.selection.model)} `;
   }
@@ -343,6 +467,29 @@ export function useComposerCommandMenu({
   const skills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
     : [];
+  const providerSlashCommands = selectedProviderStatus
+    ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd)
+    : [];
+  const customCommandsState = useMobileCustomCommandsState();
+  const showSkillsInSlashMenu = useMobileShowSkillsInSlashMenu();
+  const workspaceScope =
+    environmentId !== null && projectCwd !== null ? { environmentId, cwd: projectCwd } : null;
+  const reservedSlashNames = collectReservedSlashCommandNames(providerSlashCommands);
+  const effectiveCustomCommands = selectEffectiveCustomCommands(
+    customCommandsState,
+    workspaceScope,
+    reservedSlashNames,
+  );
+  const activeCustomCommandCall =
+    enabled && selection.start === selection.end
+      ? detectActiveCustomCommandCall({
+          text: draftMessage,
+          cursor: selection.end,
+          commands: effectiveCustomCommands,
+          reservedNames: reservedSlashNames,
+          resolve: messages,
+        })
+      : null;
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
     environmentId && projectCwd && selectedProviderInstanceId
@@ -420,7 +567,7 @@ export function useComposerCommandMenu({
 
     if (trigger.kind === "slash-command") {
       const q = trigger.query.toLowerCase();
-      const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
+      const visibleSkills = getProviderSkillsForSlashMenu(skills, showSkillsInSlashMenu);
       const commandItems = buildComposerSlashCommandItems(
         {
           query: q,
@@ -430,13 +577,11 @@ export function useComposerCommandMenu({
           offersUsageLimits,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
+          customCommands: effectiveCustomCommands,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,
-                slashCommands: getProviderSlashCommandsForSlashMenu(
-                  resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd),
-                  visibleSkills,
-                ),
+                slashCommands: getProviderSlashCommandsForSlashMenu(providerSlashCommands, skills),
               }
             : null,
         },
@@ -445,16 +590,24 @@ export function useComposerCommandMenu({
 
       const skillItems = visibleSkills
         .flatMap((skill) => {
-          const score = scoreSlashSkillQuery(skill, q);
-          return score === null ? [] : [{ skill, score }];
+          const presentation = resolveProviderSkillPresentation(skill, {
+            resolve: messages,
+            cwd: projectCwd,
+          });
+          const score = scoreSlashSkillQuery(skill, q, {
+            localizedTitle: presentation.title,
+            localizedDescription: presentation.description,
+            extraTerms: presentation.searchTerms,
+          });
+          return score === null ? [] : [{ skill, presentation, score }];
         })
         .sort((left, right) => left.score - right.score)
-        .map(({ skill }) => ({
+        .map(({ skill, presentation }) => ({
           id: `skill:${skill.name}`,
           type: "skill" as const,
           skill,
-          label: `skill:${skill.name}`,
-          description: skill.shortDescription ?? skill.description ?? "",
+          label: presentation.title,
+          description: presentation.description,
         }));
 
       return [...commandItems, ...skillItems];
@@ -471,22 +624,35 @@ export function useComposerCommandMenu({
       );
 
       if (!normalizedQuery) {
-        return enabledSkills.slice(0, 20).map((skill) => ({
-          id: `skill:${skill.name}`,
-          type: "skill" as const,
-          skill,
-          label: skill.displayName ?? skill.name,
-          description: skill.shortDescription ?? skill.description ?? "",
-        }));
+        return enabledSkills.slice(0, 20).map((skill) => {
+          const presentation = resolveProviderSkillPresentation(skill, {
+            resolve: messages,
+            cwd: projectCwd,
+          });
+          return {
+            id: `skill:${skill.name}`,
+            type: "skill" as const,
+            skill,
+            label: presentation.title,
+            description: presentation.description,
+          };
+        });
       }
 
       const ranked: Array<{
-        item: (typeof enabledSkills)[number];
+        item: {
+          readonly skill: (typeof enabledSkills)[number];
+          readonly presentation: ReturnType<typeof resolveProviderSkillPresentation>;
+        };
         score: number;
         tieBreaker: string;
       }> = [];
       for (const skill of enabledSkills) {
-        const displayLabel = providerSkillSearchText(skill.displayName ?? skill.name);
+        const presentation = resolveProviderSkillPresentation(skill, {
+          resolve: messages,
+          cwd: projectCwd,
+        });
+        const displayLabel = providerSkillSearchText(presentation.title);
         const scores = [
           scoreQueryMatch({
             value: providerSkillSearchText(skill.name),
@@ -496,7 +662,7 @@ export function useComposerCommandMenu({
             boundaryBase: 4,
             includesBase: 6,
             fuzzyBase: 100,
-            boundaryMarkers: ["-", "_", "/"],
+            boundaryMarkers: ["-", "_", "/", ":"],
           }),
           scoreQueryMatch({
             value: displayLabel,
@@ -505,7 +671,24 @@ export function useComposerCommandMenu({
             prefixBase: 3,
             boundaryBase: 5,
             includesBase: 7,
+            fuzzyBase: 108,
+          }),
+          scoreQueryMatch({
+            value: providerSkillSearchText(skill.displayName),
+            query: normalizedQuery,
+            exactBase: 1,
+            prefixBase: 3,
+            boundaryBase: 5,
+            includesBase: 7,
             fuzzyBase: 110,
+          }),
+          scoreQueryMatch({
+            value: providerSkillSearchText(presentation.description),
+            query: normalizedQuery,
+            exactBase: 18,
+            prefixBase: 20,
+            boundaryBase: 22,
+            includesBase: 24,
           }),
           scoreQueryMatch({
             value: providerSkillSearchText(skill.shortDescription),
@@ -523,13 +706,22 @@ export function useComposerCommandMenu({
             boundaryBase: 34,
             includesBase: 36,
           }),
+          ...presentation.searchTerms.map((term) =>
+            scoreQueryMatch({
+              value: providerSkillSearchText(term),
+              query: normalizedQuery,
+              exactBase: 38,
+              prefixBase: 40,
+              includesBase: 43,
+            }),
+          ),
         ].filter((score): score is number => score !== null);
 
         if (scores.length > 0) {
           insertRankedSearchResult(
             ranked,
             {
-              item: skill,
+              item: { skill, presentation },
               score: Math.min(...scores),
               tieBreaker: `${displayLabel}\u0000${skill.name}`,
             },
@@ -538,12 +730,12 @@ export function useComposerCommandMenu({
         }
       }
 
-      return ranked.map(({ item: skill }) => ({
+      return ranked.map(({ item: { skill, presentation } }) => ({
         id: `skill:${skill.name}`,
         type: "skill" as const,
         skill,
-        label: skill.displayName ?? skill.name,
-        description: skill.shortDescription ?? skill.description ?? "",
+        label: presentation.title,
+        description: presentation.description,
       }));
     }
 
@@ -793,12 +985,44 @@ export function useComposerCommandMenu({
     onChangeDraftMessage(result.text);
   };
 
+  const insertCustomCommand = (command: CustomCommand) => {
+    const insertion = formatCustomCommandInsertion(command);
+    if (trigger?.kind === "slash-command") {
+      const replaced = replaceTextRange(
+        draftMessage,
+        trigger.rangeStart,
+        trigger.rangeEnd,
+        insertion.replacement,
+      );
+      setSelection({
+        start: trigger.rangeStart + insertion.cursorOffset,
+        end: trigger.rangeStart + insertion.cursorOffset,
+      });
+      onChangeDraftMessage(replaced.text);
+      return;
+    }
+    const insertAt = selection.end;
+    const prefix = insertAt > 0 && !/\s/.test(draftMessage[insertAt - 1] ?? "") ? " " : "";
+    const replaced = replaceTextRange(
+      draftMessage,
+      insertAt,
+      insertAt,
+      `${prefix}${insertion.replacement}`,
+    );
+    const nextCursor = insertAt + prefix.length + insertion.cursorOffset;
+    setSelection({ start: nextCursor, end: nextCursor });
+    onChangeDraftMessage(replaced.text);
+  };
+
   return {
     selection,
     onSelectionChange,
     trigger,
     items,
     skills,
+    providerSlashCommands,
+    activeCustomCommandCall,
+    insertCustomCommand,
     isLoading:
       trigger?.kind === "pull-request" ? pullRequestSearch.isPending : pathSearch.isPending,
     error:

@@ -18508,7 +18508,7 @@
   "8e312c92e9aaa529": "Välj ett projekt för att hantera dess namn, ikon, utcheckningar och åtgärder.",
   "067beea7d8f6e2c9": "Visa alla miljöer",
   "eb576a5feda7b535": "Öppna",
-  "c2a156c79373dce9": "Kommando för att skapa",
+  "c2a156c79373dce9": "Skapa kommando",
   "bdcdd717b7d6bdb4": "Kommando för att ta bort",
   "fde32582280275c3": "Worktree-layout",
   "7acdb0a46d9d1b5b": "Kunde inte läsa in layoutkommandona för worktrees",
@@ -23425,5 +23425,517 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "f183c4a9c7dc7863": "Datorstyrning",
+  "14de79f85c6ba52d": "Styr skrivbordsappar, fönster och skärmåtgärder direkt.",
+  "2a363c0b3c18f928": "Word-dokument",
+  "6d3ce5c30a8e3edd": "Skapa, redigera och formatera Word-dokument (.docx).",
+  "c288dd39ee48dc63": "PDF-dokument",
+  "fa80ca5a491724ae": "Läs, extrahera, slå ihop, kommentera och generera PDF-filer.",
+  "d00b8610010fff02": "Presentationer",
+  "2afb94caf7324dac": "Skapa och redigera bildspel och PowerPoint-presentationer (.pptx).",
+  "c700669bdf734588": "Kalkylark",
+  "744bb6680a6a81dd": "Skapa, analysera och formatera Excel-kalkylark (.xlsx).",
+  "8c12aaa7d92b69b9": "Excel livekontroll",
+  "a6d8941abfb4b699": "Inspektera och uppdatera öppna Microsoft Excel-arbetsböcker direkt.",
+  "7eb98dc711cb346c": "Mallskapare",
+  "e098f93adcf105a4": "Skapa återanvändbara mallar för dokument, presentationer eller kalkylark.",
+  "4a1fca5e1f94f4a3": "Visualisera",
+  "f20048bd1df8242f": "Skapa diagram, figurer och visuella sammanfattningar från data.",
+  "39bad33f0d964612": "Skapa statusrad",
+  "eb313277c85b8ee5": "Konfigurera och anpassa visningen av CLI-statusraden.",
+  "4ffc1ea4ab0447bd": "Färdighetsskapare",
+  "7faa115a9b2c95ce": "Vägleder skapande och paketering av en ny återanvändbar agentfärdighet.",
+  "bd4a909616d6eab2": "Färdighetsinstallerare",
+  "460e0a24c935d33d": "Installerar färdigheter från utvalda samlingar eller GitHub-repositorier.",
+  "2ac73027b3d28266": "Skapa regel",
+  "233df4abff9c65a3": "Skapar bestående arbetsyteregler och kodriktlinjer för agenten.",
+  "7c458d9ebafae46a": "Uppdatera Cursor-inställningar",
+  "5f967f542aac26f1": "Granskar och uppdaterar konfigurationsfiler för Cursor-redigeraren eller agenten.",
+  "cc01fe1125be01e6": "Migrera till färdigheter",
+  "5ca5268f2f59929e": "Konverterar äldre regler eller snedstreckskommandon till återanvändbara SKILL.md-färdigheter.",
+  "edac51ad68c92dc6": "Antigravity-anpassningar",
+  "e9da0701fa384427": "Skapar och konfigurerar Antigravity-färdigheter, regler, hooks och MCP-servrar.",
+  "a2a47ca97e1560cc": "Antigravity-guide",
+  "6e7d84bc0f76761b": "Referensguide för Antigravity CLI, IDE, arbetsflöden och konfiguration.",
+  "4bb41fa4a7e4eee3": "Konversationer",
+  "1d08246a148fc056": "Lista, granska, byt namn på, organisera och hantera lokala konversationer.",
+  "fbd27e109660e838": "Kör arbetsflöde",
+  "fcbe6b56d140f861": "Skriv och kör Python-arbetsflödesskript för flera agenter.",
+  "2bcad22b0902f244": "Svärmövervakare",
+  "eb081aef97b8ea9a": "Övervaka en aktiv agentsvärm och lås upp fastnade arbetare.",
+  "46e045c73b3319ec": "Svärmöversikt",
+  "83d05c74fa04306b": "Underhåll koordinatorns översikt och framstegstidslinje för en svärm.",
+  "341a507592d33368": "Bidragsgranskning",
+  "3426e9e520b59b98": "Kontrollera PR-behörighet mot repositoriets regler och fördela granskningar.",
+  "a0c4773173cc6fbd": "Lanseringsvideo",
+  "7c4b301319b79884": "Skapa en polerad lanseringsvideo med outro från den riktiga appen.",
+  "05c096e6b0a21beb": "Spela in funktionsklipp",
+  "c8692d6f4f6eb880": "Spela in ett kort demoklipp eller GIF från appen för en PR eller versionsanteckning.",
+  "d916e75ac73adbf1": "Testa webb- och skrivbordsapp",
+  "97b63109f2a17fdf": "Verifiera webb- och skrivbordsflöden i den inbyggda webbläsaren med isolerat tillstånd.",
+  "878a03f69c099a0a": "Testa mobilapp",
+  "4135b6199c4153fa": "Verifiera iOS- och Android-flöden via Enhetspanelen med isolerat tillstånd.",
+  "5bab4b1c28c2e678": "T3-arbetsflöden",
+  "a8d364c7a604d9c7": "Skapa, kör och felsök hållbara flerstegsflöden i T3 Code.",
+  "cc8cacc466bda37e": "Nitro UI",
+  "52b78d82b725523d": "Bygg och uppdatera skärmar i mobilklienten Nitro UI.",
+  "8c0035e3932e492c": "Nitro UI-nativkod",
+  "488bfd0c8fcb0c44": "Skriv och underhåll inbyggda Swift-/Kotlin-bindningar för Nitro UI.",
+  "24de93f7be84ba1a": "Nitro UI-prestanda",
+  "691c4f5f2a5d6520": "Granska och optimera rendering och uppstartsprestanda i Nitro UI.",
+  "dd98ce2bcedd1b8e": "Nitro UI-uppgradering",
+  "01cfcf2a96e11b17": "Uppgradera Nitro UI-paket och samordna native-/JS-integrationen.",
+  "f49dd07a11c52eb8": "Incheckad i detta repositorium (t.ex. under .agents/skills) och tillgänglig här.",
+  "e8527f06f109dacd": "Gäller detta repositorium",
+  "ae8de9a2c3aba0da": "Sparad i detta projekts arbetsmapp och tillgänglig endast i detta projekt.",
+  "44cd8317844df8c4": "Gäller detta projekt",
+  "1d0fff3b99ff2498": "Tillhandahålls av en installerad app eller ett tillägg för aktiv leverantör.",
+  "599c843ced25f7ce": "Tillhandahålls av installerat tillägg",
+  "c187cd3f7f1bfbe7": "Installerad i din personliga användarmapp och tillgänglig i alla projekt.",
+  "fe4c9b45893e51d7": "Gäller alla projekt",
+  "bcf952e96ae6a6f1": "Inbyggd i eller hanterad av leverantörens körmiljö.",
+  "f9e144197a602d39": "Inbyggd i leverantörens körmiljö",
+  "d7058c04629163c6": "Rapporteras direkt av den aktiva leverantören utan närmare omfattning.",
+  "08431cc9c0c2cf4a": "Rapporterad av aktiv leverantör",
+  "8eae1ec76ce8a908": "Den här leverantören läser inte in lokala projektfärdighetsmappar direkt. Byt till en leverantör som stöder SKILL.md-mappar i arbetsytan (t.ex. Codex, Claude Code, Cursor, Antigravity, OpenCode, Pi eller fx).",
+  "e42e6dd6a2a95228": "Inbyggd",
+  "136baf8aa337865c": "Inbyggd i appen och hanteras lokalt.",
+  "7b989d4bdee3cb59": "Projekt",
+  "beaeaf8995644fe3": "Anpassat promptkommando sparat lokalt för det här projektet.",
+  "e4aa657f4140808e": "Personlig",
+  "e649b98403ed58e8": "Anpassat promptkommando sparat lokalt för alla projekt.",
+  "2fdeea772901ff19": "Leverantör",
+  "3f85d468985f897c": "Tillhandahålls direkt av den aktiva leverantören.",
+  "eb35637aad586508": "Visa användningsgränser för den här leverantören",
+  "605409d4dcb43a38": "Sammanfatta konversationen och minska kontextanvändningen",
+  "a74b081dcac7995a": "Ange ett mål som agenten fortsätter arbeta mot tills det är klart",
+  "f8831c31e4eb5ed8": "Skicka den här tråden och Codex-loggar till OpenAI",
+  "a553d683b7f177c8": "Rensa konversationshistorik",
+  "5ca09d2c0b0e0e14": "Planera ändringar steg för steg före implementering",
+  "7b07472de6b43a2c": "Granska kodändringar eller en pull request",
+  "764c5bfd60f27a6a": "Initiera projektinstruktioner för det här arkivet",
+  "e2ead3b316d5ae42": "Granska aktuell kontextanvändning i konversationen",
+  "e80b893948874eb7": "Visa tokenanvändning och beräknad kostnad för den här sessionen",
+  "23fdf24f8de77aef": "Visa aktuell sessions- och leverantörsstatus",
+  "a39edf09fac5b876": "Visa tillgängliga kommandon och hjälp",
+  "19755f932b827a1c": "Kontrollera leverantörsinstallation och miljöns hälsa",
+  "9aaf3ad8f525731a": "Visa eller redigera beständiga minnesfiler",
+  "54c191aaa8c30cd5": "Granska eller hantera anslutna MCP-servrar",
+  "f9f27d90c924306a": "Visa eller uppdatera verktygsbehörigheter",
+  "7c4673a324ea375c": "Ladda om arbetsytefärdigheter",
+  "f6c9eac5f533aecd": "Ladda om installerade tillägg",
+  "8d819583aac7aafd": "Kör en uppgift enligt återkommande schema eller timer",
+  "e6e4730d28f09751": "Surfa på eller interagera med webbsidor",
+  "41177ac99614ccd5": "Spara ett arbetsflöde eller en inställning för framtida uppgifter",
+  "b2533cd85b098def": "Använd djupare planering och verifiering för komplexa uppgifter",
+  "d544544b4d441abf": "Förfina en plan genom interaktiva frågor och svar",
+  "07572ac463fa2a84": "Samordna flera agenter i ett större projekt",
+  "abf0d948f5fbb5af": "Hämta och granska kommentarer i pull requests",
+  "a8563220785458e1": "Granska väntande ändringar efter säkerhetsproblem",
+  "ae76c71a300893af": "Visa senaste versionsanteckningar",
+  "8af851edf0b75943": "Exportera aktuell konversation",
+  "e2665f5411e0a6c4": "Byt namn på aktuell session",
+  "65f6abb4a3b32076": "Återuppta en tidigare session",
+  "4bff667d14c9d23d": "Logga in på leverantörskontot",
+  "5d105f432b2fab48": "Logga ut från leverantörskontot",
+  "8e5cdc770c1f92dc": "Hantera anpassade underagenter",
+  "a5bfd6723f730d43": "Granska eller konfigurera livscykelkrokar",
+  "f2cd590f5dd8244a": "Lista tillgängliga färdigheter",
+  "d82cf19d5f349e6d": "Granska aktuella ändringar i arkivet",
+  "1f903d647d66d38b": "Lägg till en arbetskatalog i den här sessionen",
+  "aeb8e8c9a701c2d8": "Öppna en projektarbetsyta för att spara ett projektspecifikt kommando.",
+  "4a30e22410be7441": "Ange ett engelskt kommandonamn.",
+  "17b1e51354429b07": "Använd gemena engelska bokstäver, siffror, bindestreck eller understreck (till exempel: review).",
+  "ddac950e2bc56020": [
+    "/",
+    ["name"],
+    " står i konflikt med ett inbyggt kommando eller alias. Välj ett annat namn."
+  ],
+  "1f6deb56fedbc809": [
+    "/",
+    ["name"],
+    " står i konflikt med ett aktivt leverantörskommando. Välj ett annat namn."
+  ],
+  "fad69f147dc16ef8": ["/", ["name"], " finns redan i det här projektet."],
+  "2a4ba98b115360cb": ["/", ["name"], " finns redan i personliga kommandon."],
+  "1af233d808f8f21f": "Ange prompttext för det här kommandot.",
+  "6f0cee77a15773a2": ["Oavslutat citattecken i /", ["command"], "."],
+  "f8b434b12b7735b0": [
+    "Oväntad text efter avslutande citattecken i /",
+    ["command"],
+    ". Separera argument med kommatecken."
+  ],
+  "736ad7331db49e0a": [
+    "Positionsargument får inte komma efter namngivna argument i /",
+    ["command"],
+    "."
+  ],
+  "3e98a1518417b8ad": ["/", ["command"], " tar inga parametrar."],
+  "69851299a4ecb330": ["/", ["command"], " tar som mest ", ["max"], " parametrar."],
+  "dfb2f13c62fe4045": [
+    "Okänd parameter \"",
+    ["param"],
+    "\" för /",
+    ["command"],
+    ". Tillgängliga: ",
+    ["available"],
+    "."
+  ],
+  "827ebe8b57bec68a": [
+    "Parametern \"",
+    ["param"],
+    "\" angavs mer än en gång i /",
+    ["command"],
+    "."
+  ],
+  "06d3e657416536dc": ["/", ["command"], " saknar obligatoriska parametrar: ", ["params"], "."],
+  "8016b44d612f122f": [
+    "Oavslutad parentes i /",
+    ["command"],
+    "(...). Stäng den med \")\" innan du skickar."
+  ],
+  "4641f0980bbfc61f": ["Okänd parameter \"", ["param"], "\" för /", ["command"], "."],
+  "6ddf36d5f8c301be": ["Använd namn=värde efter namngivna argument i /", ["command"], "."],
+  "5f59d5a4ea55d9d3": ["Fäste ", ["name"]],
+  "deae2f0cfd113ae4": ["Lossade ", ["name"]],
+  "18f14fab0b50226f": "Läser in kommandon...",
+  "dddfd375a7928a6b": "Sök på engelskt kommandonamn",
+  "bf455b736b9ab058": "Nytt kommando",
+  "37d37670d182f4ec": "Hantera kommandon",
+  "142c469f236337e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dolda"
+  ],
+  "b1f43f438c672c11": "Sök efter lokaliserat namn eller $id",
+  "188008e0210539e9": "Ny färdighet",
+  "5ff4f1d264d7c1bb": "Hantera färdigheter",
+  "06f1fb97eae742f1": [
+    "Leverantör: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e94bd7afe2c478d8": [
+    "Tillägg: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f3536de013c3c18d": "Obligatorisk",
+  "ff2b1b3f373a3e9e": [
+    "Standard: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "173b23f18eb287c8": "Separera argument med kommatecken eller använd namn=värde.",
+  "08e7054147db8f68": "Ursprungligt anrop",
+  "a523552a978b9621": "Kopiera anrop",
+  "2e78f998decc4338": "Parametrar",
+  "4d84cab59ae67f34": "Kopiera värde",
+  "5cb5a0808c04a914": "Expanderad prompt",
+  "53d70acb2d24e284": "Kopiera expanderad prompt",
+  "84827b359700cc4f": "Ursprungligt anrop",
+  "909abb4f1fbd0695": "Parametrar",
+  "426f84395873c148": "Inga parametrar användes för det här kommandot.",
+  "affaa9baf4210546": "Standard",
+  "dc9325090f8dbb94": "Tom",
+  "708a1cae8be8ac1a": "Expanderad prompt",
+  "3b4d8b6071b8eb83": "Filtrera anpassade kommandon...",
+  "94f366f4592949b8": "Filtrera anpassade kommandon",
+  "9b2d85a9beb66e2b": ["Redigera /", ["name"]],
+  "531fe8e6c9711e95": ["Ta bort /", ["name"]],
+  "6809f301e838c05f": "Kort sammanfattning i /-menyn (valfritt)",
+  "9a078ce3d42ade31": "Skriv prompten som expanderas vid sändning, med {{parameter}} för återanvändbara indata",
+  "9be42a3720f452c2": ["Obligatorisk parameter ", ["name"]],
+  "23aa8ce0f3544577": "Parameterbeskrivning (valfritt)",
+  "a8b128b576dd1b59": ["Beskrivning för ", ["name"]],
+  "c8922fcce6d4f5a7": "Standardvärde (valfritt)",
+  "1ff2d2d92a98f375": ["Standardvärde för ", ["name"]],
+  "410ad2cdaa959ee2": "Anpassade kommandon",
+  "4a7865dba9af3de9": "Redigera anpassat kommando",
+  "3140a2b550b8eaac": "Nytt anpassat kommando",
+  "e9f11eb273bc161e": "Återanvändbara lokala promptmallar för alla leverantörer. Skriv / följt av ett engelskt kommandonamn för att infoga en.",
+  "1babc0b8ad81e3a3": [
+    "Definiera ett lokalt /-kommando med valfria ",
+    "{{parameter}}",
+    "-platshållare. Kommandon expanderas först när du skickar."
+  ],
+  "a20d733abebb9305": "Aktuellt projekt",
+  "53aa9d1471a982c5": "Personliga",
+  "7fed6d16e601c6f1": "Inga anpassade kommandon ännu",
+  "3aecbe2671e5a386": "Inga matchande anpassade kommandon",
+  "ef2d1ede1199c22d": "Skapa återanvändbara promptgenvägar som /review eller /progress med valfria parametrar.",
+  "210bfe8d73ec6ccc": "Skapa anpassat kommando",
+  "5e0b981b4bfc534b": "Ersätter personligt",
+  "fef3f738b7422fbe": "Ersatt i det här projektet",
+  "18384d5a3924da17": "Konflikt med inbyggt kommando",
+  "4affa8e4e3ef3e51": "Infoga",
+  "aba29e77e52bca46": "Ta bort",
+  "42162d30cbe9c6c2": "Kommandonamn (engelska)",
+  "aaaceecbb4a6934e": [
+    "Ersätter ditt personliga kommando /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i det här projektet."
+  ],
+  "99cad022fe960da1": [
+    "Ett projektkommando med namnet /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " finns redan och har företräde i det här projektet."
+  ],
+  "5932e39f562fbbdf": "Omfång",
+  "9eda62107551fc6d": "Alla projekt",
+  "42a1639190d57468": [
+    "Aktuellt projekt (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "75cc0cb840c0b2c3": "Promptmall",
+  "382350314d01dfae": [
+    "Platshållare som ",
+    "{{target}}",
+    " eller ",
+    "{{审查对象}}",
+    " extraheras automatiskt i den ordning de först förekommer."
+  ],
+  "baebfbe9aab950a9": [
+    "Parametrar (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "5417f94e7febf3eb": [
+    "Inga parametrar hittades. Lägg till ",
+    "{{name}}",
+    " i promptmallen för att konfigurera argument."
+  ],
+  "110d70106f4c6715": "Skapa kommando",
+  "eae5702eafb4921e": [
+    "Ta bort /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "824f0b308524ee39": "Detta tar bort det anpassade kommandot från din lokala konfiguration.",
+  "dc99c2304329af17": "Det finns redan en färdighet med det ID:t i mappen. Välj ett annat ID så att befintliga filer aldrig skrivs över.",
+  "0d323c173f71fbbd": "Ogiltigt färdighets-ID. Använd gemener, siffror, bindestreck eller understreck.",
+  "9ee55e6cb24df765": "Färdighetsmappen finns inte längre på disken.",
+  "6eea63925a895614": "Kan inte ta bort färdigheten eftersom mappen innehåller fler filer. Använd Dölj i stället.",
+  "ca5088172d8d5fe3": "Kan inte ta bort färdigheten eftersom servern inte kan verifiera att den skapades här. Använd Dölj i stället.",
+  "54e3dc2f4228444b": "Kan inte ta bort färdigheten eftersom SKILL.md har ändrats externt sedan den skapades. Använd Dölj i stället.",
+  "667b01a4e4d4637f": "Målsökvägen ligger utanför arbetsytans tillåtna färdighetsmappar.",
+  "225476762b9f144f": "Kan inte arbeta med symboliska länkar eller kataloglänkar inuti färdighetsmappar.",
+  "0bb6535fff38f57a": "Kunde inte hitta arbetsytans rot på servern.",
+  "e9fb2cd378fe320b": "Kunde inte uppdatera färdigheter från den aktiva leverantören.",
+  "ce34e3fbba6a4933": "Visningsnamn sparat för aktuellt språk. Färdighetsfilen och $id har inte ändrats.",
+  "c8e8dfc5b78e04e4": "Återställde standardvisningsnamnet för denna färdighet.",
+  "14beee56bc5c9dce": "Färdighetsfilen överskrider importgränsen på 256 KB. Kopiera den manuellt till projektets färdighetsmapp i stället.",
+  "4b6c98dbae48ad94": "Filläsningsbehörighet krävs för att ladda en färdighet från en sökväg i den här miljön.",
+  "7534db98518dc365": "Kunde inte läsa filen. Kontrollera sökvägen och filläsningsbehörigheten.",
+  "5706135846d4835a": "Färdighetsfilen hittades inte.",
+  "563a7a7a988889f8": "Färdighetsfilen klipptes av eftersom den är för stor för säker import. Kopiera den manuellt till projektets färdighetsmapp i stället.",
+  "004a51076d6373c9": "Färdighetsinnehåll inläst för granskning. Att spara skapar en kopia i projektets färdighetsmapp utan att ändra källfilen.",
+  "02256f099c3d3bfe": [
+    "Tolkade ",
+    ["fileName"],
+    ". Kontrollera färdighets-ID och mapp och spara sedan."
+  ],
+  "1271a367269a1468": "Kunde inte läsa den valda filen.",
+  "04c919762ad27ec2": "Kan inte importera denna SKILL.md utan att tappa beteendestyrande frontmatter. Kopiera originalfilen direkt till projektets färdighetsmapp i stället.",
+  "45f9b73b43c05620": "Öppna en projektarbetsyta med en leverantör som stöds innan du sparar en färdighet.",
+  "0d5c31a610d18b22": "Den här sessionen har inte behörighet att skriva filer i den här miljön.",
+  "5c4a1ae17653b245": "Ange ett giltigt färdighets-ID med bokstäver, siffror, bindestreck eller understreck (t.ex. release-notes).",
+  "8bf723db95c1c7cb": "Ange både ett kort syfte och instruktioner för denna färdighet.",
+  "e4fb6e9e8da7979e": "Kunde inte spara färdigheten. Kontrollera namnkonflikter eller skrivbehörighet.",
+  "03cc4642aac89d1f": "Servern i den här miljön stöder ännu inte skapande av projektfärdigheter. Uppdatera servern eller lägg till SKILL.md direkt på värden.",
+  "4d0b465ae9b8a64f": ["Sparade $", ["slug"], " till ", ["path"], "."],
+  "48e103f0fb26a992": "Kunde inte ta bort den färdighetsmappen.",
+  "b5a1ed5453d431fe": "Servern i den här miljön stöder ännu inte borttagning av projektfärdigheter. Uppdatera servern eller använd Dölj.",
+  "9f09ebfe1fe187fd": ["Tog bort ", ["path"], "."],
+  "a6eae27b3345310c": "Öppna en projektarbetsyta för att skapa eller importera en projektfärdighet.",
+  "fee0aec689282012": "Den här leverantören stöder inte lokala projektfärdighetsmappar.",
+  "b0985e06f254fca9": "Den här sessionen saknar filskrivbehörighet i denna miljö. Du kan fortfarande dölja färdigheter eller anpassa lokala visningsnamn.",
+  "6305d937a15c07c3": "Sök efter lokaliserat namn, $id, källa eller sökväg",
+  "56b74515b80d312a": "Sök färdigheter",
+  "11fd1795a59acdad": "Återställde alla dolda färdigheter till $-menyn.",
+  "cc61c0e08d01bcfe": "Alla",
+  "9bd8769988bcc967": "Synliga",
+  "b3662f3c76c281d1": ["Dolda (", ["count"], ")"],
+  "cb12c9f761fea286": "Inga färdigheter är tillgängliga för denna leverantör och arbetsyta ännu.",
+  "f2a9ca68b95a5f78": "Inga färdigheter matchar aktuellt filter.",
+  "d4bbf6e8b71b2dd5": "Ingen beskrivning tillhandahålls för denna färdighet.",
+  "1f912503ffd98000": "Filskrivbehörighet krävs för att ta bort denna färdighetsmapp.",
+  "7f3841b4f93c6910": "Externa, inbyggda eller befintliga repositoriefärdigheter kan inte tas bort här. Använd Dölj för att ta bort dem från $-menyn.",
+  "b3a90d19b22e8ad6": "Kort syfte som visas i $-menyn",
+  "5428a34dbbbe8b47": "t.ex. release-notes",
+  "4f343e53c40f826d": "t.ex. Hjälpare för versionsanteckningar",
+  "eb1d840e3f5fc5a4": "Kort förklaring av när och hur färdigheten används",
+  "d6dfc2f9f2794cbe": "Skriv tydliga steg-för-steg-instruktioner som agenten ska följa när färdigheten anropas...",
+  "25caacb5dc8765d6": "Eller ladda sökväg (t.ex. ~/skills/my-skill/SKILL.md)",
+  "5d14f364b24f55b4": "Sökväg till befintlig färdighetsfil",
+  "236fb808be79c6b0": "Klistra in en SKILL.md-fil (YAML-frontmatter + instruktioner) för att fylla i fälten nedan...",
+  "af028d367b9c6017": "t.ex. code-audit",
+  "a07fa1a71e239c5f": "Valfritt lokaliserat visningsnamn",
+  "bfacdc3d61628943": "Kort förklaring av denna färdighet",
+  "11730faa0b9c53a9": "Färdighetsinstruktioner att skriva till SKILL.md",
+  "12d7f44b1ea14c9d": "Se var varje färdighet kommer ifrån, anpassa visningsnamn för ditt språk, dölj oanvända poster eller skapa och importera projektfärdigheter.",
+  "fcfdb7227fcfdcf2": [
+    "Installerade (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fc54d2660eaa4264": "Skapa färdighet",
+  "81ac26736d9a7f3e": "Importera färdighet",
+  "67366941f63dae46": "Källguide",
+  "6c818732ea7e67bf": [
+    "Återställ dolda (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "db9929e0c418527e": "Vad betyder färdighetskällorna?",
+  "917a2ab840a8bcd4": "Dölj tar bara bort en färdighet från $- och /-menyerna utan att röra några filer. Ta bort raderar permanent en färdighetsmapp som skapats eller importerats i den här arbetsytan.",
+  "3fe9728594a7340c": "Rensa filter",
+  "96c61afe645221d1": "Anpassat namn",
+  "baa7f4c5029d2c34": "Dold",
+  "1c1ddbbd4567f2ab": "Inaktiverad",
+  "744e1d8bceea42f3": "Endast agent",
+  "dbc89be871663f92": "Använd",
+  "4fc630d6b2bf647f": "Återställ",
+  "d95c0ec500affcbd": "Dölj",
+  "12213bee093a9859": "Etikett",
+  "00513a3b28638818": "Visa",
+  "83d97ea3321d9a4a": [
+    "ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "254eab4fec9e2b52": [
+    "Original: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6647bceb8fc7a6f0": "Hanteras direkt av leverantörens körmiljö (ingen lokal filsökväg).",
+  "4e44faa8a583a4a1": "Anpassa hur färdigheten visas på aktuellt appspråk. Ändringar sparas lokalt och ändrar aldrig SKILL.md eller $id.",
+  "65788a6765d80d36": "Kort beskrivning",
+  "f9e65169fb27534a": "Återställ standard",
+  "4df7bf23a4c37861": "Spara etikett",
+  "92ae226d36b6813e": "Kan inte skapa projektfärdighet här",
+  "78238240d179372c": "Färdighets-ID ($name)",
+  "5a1451e2e96ba2fa": [
+    "Anrops-ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "4c6202201f1e99be": "Visningsnamn (valfritt, aktuellt språk)",
+  "a80f6d931edef872": "Arbetsytemapp",
+  "5933d3199794d67b": "Syfte",
+  "770091050c4d0f29": "Instruktioner (Markdown)",
+  "a50bb832d4b083b7": "Skapa och uppdatera färdigheter",
+  "f0999dac145e26c0": "Kan inte importera projektfärdighet här",
+  "4a54e3f9609e11c0": "Importera en befintlig SKILL.md från din dator, från en sökväg i den här miljön eller genom att klistra in Markdown. Befintliga filer skrivs aldrig över.",
+  "8e191002abe4ce06": "Välj SKILL.md-fil",
+  "b4d66bc37d4ef86d": "Ladda",
+  "1f08fd0e9ef35d9e": "Filläsningsbehörighet krävs för att ladda en sökväg från den här miljön. Du kan fortfarande välja en lokal fil eller klistra in Markdown nedan.",
+  "d317b481f61169da": "Ogiltig SKILL.md-frontmatter",
+  "d86fd5fd45254cae": "Den inledande YAML-frontmatter-avgränsaren (---) är inte stängd. Åtgärda frontmatter innan import.",
+  "d4e18411a4adb020": "Kan inte säkert importera begränsad frontmatter",
+  "2aeee0301007244f": [
+    "Den här filen anger beteendestyrande fält (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") som den här importören inte bevarar. Kopiera originalfilen direkt till projektets färdighetsmapp så att begränsningarna behålls."
+  ],
+  "070fda0dcb7bc625": [
+    "Ytterligare frontmatter-metadata (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") kommer inte att kopieras till den importerade SKILL.md-filen."
+  ],
+  "e6bec87c8778d7b7": "Klistra in SKILL.md Markdown",
+  "d4b3fe97dd0501a8": "Instruktioner",
+  "7b903c34f52d5a48": "Importera till arbetsytan",
+  "336c76d984bbb3a0": "Ta bort färdighet från arbetsytan?",
+  "b0447d3c96b0b030": [
+    "Detta tar permanent bort",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "från din projektmapp. Om du bara vill ta bort den från $-menyn utan att radera filer, välj Dölj i stället."
+  ],
+  "d283c9861e0bef80": "Ta bort permanent",
+  "768ea59d9a37e946": ["Visa expanderad prompt för /", ["command"]],
+  "a6bc415715a77fa0": "Visa detaljer för expanderat kommando",
+  "09872e60275d423e": "Anpassat promptkommando",
+  "3445f25695a944ad": "Alla färdigheter är dolda. Öppna Hantera färdigheter för att återställa dem eller skapa en ny.",
+  "7bffdef31b4c26a6": "Inga matchande färdigheter. Prova ett annat namn, $id eller öppna Hantera färdigheter.",
+  "2e53f5cbd8880299": "Inga färdigheter hittades i arbetsytan ännu. Skapa eller importera en under Hantera färdigheter.",
+  "90ffdccef3b46637": "Inget matchande kommando. Sök på engelskt kommandonamn eller skapa ett anpassat kommando.",
+  "06fbb7359db6d908": "Kunde inte expandera det anpassade kommandot"
 }
