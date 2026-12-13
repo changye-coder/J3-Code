@@ -23792,5 +23792,6 @@
   "7bffdef31b4c26a6": "No matching skills. Try another name, $id, or open Manage skills.",
   "2e53f5cbd8880299": "No skills found for this workspace yet. Create or import one in Manage skills.",
   "90ffdccef3b46637": "No matching command. Search by English command name, or create a custom command.",
-  "06fbb7359db6d908": "Could not expand custom command"
+  "06fbb7359db6d908": "Could not expand custom command",
+  "6cdc1a52411fa857": "Audit enabled models, combine public benchmarks with local run stats, update a local dossier, and confirm before updating model profiles."
 }

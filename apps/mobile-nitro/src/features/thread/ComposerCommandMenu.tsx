@@ -1041,6 +1041,7 @@ function MenuPopover(props: {
     customCommandsState,
     workspaceScope,
     reservedSlashNames,
+    m,
   );
   const items: CommandItem[] =
     trigger.kind === "slash-command"

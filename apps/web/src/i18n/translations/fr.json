@@ -24208,5 +24208,6 @@
   "7bffdef31b4c26a6": "Aucune compétence correspondante. Essayez un autre nom, $id ou ouvrez Gérer les compétences.",
   "2e53f5cbd8880299": "Aucune compétence trouvée dans cet espace de travail. Créez-en ou importez-en une dans Gérer les compétences.",
   "90ffdccef3b46637": "Aucune commande correspondante. Recherchez par nom anglais ou créez une commande personnalisée.",
-  "06fbb7359db6d908": "Impossible de développer la commande personnalisée"
+  "06fbb7359db6d908": "Impossible de développer la commande personnalisée",
+  "6cdc1a52411fa857": "Auditer les modèles activés, combiner les benchmarks publics avec les statistiques d’exécution locales, mettre à jour un dossier local et confirmer avant de mettre à jour les profils de modèle."
 }

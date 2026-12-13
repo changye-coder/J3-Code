@@ -16,6 +16,7 @@ import {
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import * as Schema from "effect/Schema";
+import { type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -207,6 +208,15 @@ describe("workspace isolation, precedence, and conflict validation", () => {
     expect(expanded.text).toContain("t3_model_profile_stats");
     expect(expanded.text).toContain("t3_model_profiles_update");
     expect(expanded.text).toContain("Wait for explicit user confirmation");
+
+    const fakeResolve = ((message: unknown) => `TRANSLATED:${String(message)}`) as M;
+    const localized = selectEffectiveCustomCommands(
+      EMPTY_COMPOSER_CUSTOM_COMMANDS_STATE,
+      WS_A,
+      undefined,
+      fakeResolve,
+    ).find((c) => c.id === "builtin:sync-model-profiles");
+    expect(localized?.description).toMatch(/^TRANSLATED:/);
   });
 
   it("blocks conflicts with built-in commands, aliases, active provider commands, and same-scope duplicates", () => {

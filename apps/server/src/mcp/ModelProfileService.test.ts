@@ -175,6 +175,7 @@ describe("ModelProfileService", () => {
       const removed = yield* service.updateModelProfiles({
         profiles: {
           [CollaborationModelProfileKey.make("codex-a:gpt-5.4")]: null,
+          [CollaborationModelProfileKey.make("does-not-exist")]: null,
         },
       });
       assert.deepStrictEqual(removed.updatedKeys, []);

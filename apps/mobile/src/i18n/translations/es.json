@@ -14432,5 +14432,6 @@
   "9a078ce3d42ade31": "Escribe el prompt que se expandirá al enviar, usando {{parameter}} para entradas reutilizables",
   "23aa8ce0f3544577": "Descripción del parámetro (opcional)",
   "c8922fcce6d4f5a7": "Valor predeterminado (opcional)",
-  "9bf508cb54e8c3de": "Ver detalles del comando"
+  "9bf508cb54e8c3de": "Ver detalles del comando",
+  "6cdc1a52411fa857": "Audita los modelos habilitados, combina benchmarks públicos con estadísticas locales de ejecución, actualiza un dosier local y confirma antes de actualizar los perfiles de modelo."
 }

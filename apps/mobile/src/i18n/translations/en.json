@@ -14205,5 +14205,6 @@
   "9a078ce3d42ade31": "Write the prompt to expand on send, using {{parameter}} for reusable inputs",
   "23aa8ce0f3544577": "Parameter description (optional)",
   "c8922fcce6d4f5a7": "Default value (optional)",
-  "9bf508cb54e8c3de": "View command details"
+  "9bf508cb54e8c3de": "View command details",
+  "6cdc1a52411fa857": "Audit enabled models, combine public benchmarks with local run stats, update a local dossier, and confirm before updating model profiles."
 }

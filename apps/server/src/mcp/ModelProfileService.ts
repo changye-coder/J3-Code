@@ -177,6 +177,10 @@ const make = Effect.gen(function* () {
   const updateModelProfiles = Effect.fn("ModelProfileService.updateModelProfiles")(function* (
     input: OrchestratorMcpUpdateModelProfilesInput,
   ) {
+    const current = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => unavailable("Failed to read collaboration model profiles.")),
+    );
+    const existingProfiles = current.collaboration.modelProfiles;
     const nowMs = yield* Clock.currentTimeMillis;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
     const updatedKeys: Array<CollaborationModelProfileKey> = [];
@@ -186,7 +190,9 @@ const make = Effect.gen(function* () {
     for (const [rawKey, value] of Object.entries(input.profiles)) {
       const key = rawKey as CollaborationModelProfileKey;
       if (value === null) {
-        removedKeys.push(key);
+        if (Object.hasOwn(existingProfiles, key)) {
+          removedKeys.push(key);
+        }
         patch[key] = null;
       } else {
         updatedKeys.push(key);

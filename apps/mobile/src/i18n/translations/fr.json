@@ -14475,5 +14475,6 @@
   "9a078ce3d42ade31": "Saisissez l'invite à développer à l'envoi, en utilisant {{parameter}} pour les entrées réutilisables",
   "23aa8ce0f3544577": "Description du paramètre (facultatif)",
   "c8922fcce6d4f5a7": "Valeur par défaut (facultatif)",
-  "9bf508cb54e8c3de": "Afficher les détails de la commande"
+  "9bf508cb54e8c3de": "Afficher les détails de la commande",
+  "6cdc1a52411fa857": "Auditer les modèles activés, combiner les benchmarks publics avec les statistiques d’exécution locales, mettre à jour un dossier local et confirmer avant de mettre à jour les profils de modèle."
 }

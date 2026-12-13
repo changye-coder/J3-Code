@@ -24100,5 +24100,6 @@
   "7bffdef31b4c26a6": "No hay habilidades coincidentes. Prueba otro nombre, $id o abre Gestionar habilidades.",
   "2e53f5cbd8880299": "Aún no se encontraron habilidades en este espacio de trabajo. Crea o importa una en Gestionar habilidades.",
   "90ffdccef3b46637": "No hay comandos coincidentes. Busca por nombre en inglés o crea un comando personalizado.",
-  "06fbb7359db6d908": "No se pudo expandir el comando personalizado"
+  "06fbb7359db6d908": "No se pudo expandir el comando personalizado",
+  "6cdc1a52411fa857": "Audita los modelos habilitados, combina benchmarks públicos con estadísticas locales de ejecución, actualiza un dosier local y confirma antes de actualizar los perfiles de modelo."
 }

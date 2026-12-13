@@ -14466,5 +14466,6 @@
   "9a078ce3d42ade31": "Geben Sie den beim Senden zu erweiternden Prompt ein, mit {{parameter}} für wiederverwendbare Eingaben",
   "23aa8ce0f3544577": "Parameterbeschreibung (optional)",
   "c8922fcce6d4f5a7": "Standardwert (optional)",
-  "9bf508cb54e8c3de": "Befehlsdetails anzeigen"
+  "9bf508cb54e8c3de": "Befehlsdetails anzeigen",
+  "6cdc1a52411fa857": "Aktivierte Modelle prüfen, öffentliche Benchmarks mit lokalen Ausführungsstatistiken kombinieren, ein lokales Dossier aktualisieren und vor dem Aktualisieren der Modellprofile bestätigen."
 }

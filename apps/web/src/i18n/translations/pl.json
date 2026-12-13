@@ -25732,5 +25732,6 @@
   "7bffdef31b4c26a6": "Brak pasujących umiejętności. Spróbuj innej nazwy, $id lub otwórz Zarządzaj umiejętnościami.",
   "2e53f5cbd8880299": "Nie znaleziono jeszcze umiejętności dla tego obszaru roboczego. Utwórz lub zaimportuj je w Zarządzaj umiejętnościami.",
   "90ffdccef3b46637": "Brak pasującego polecenia. Wyszukaj po angielskiej nazwie lub utwórz własne polecenie.",
-  "06fbb7359db6d908": "Nie udało się rozwinąć niestandardowego polecenia"
+  "06fbb7359db6d908": "Nie udało się rozwinąć niestandardowego polecenia",
+  "6cdc1a52411fa857": "Przeanalizuj włączone modele, połącz publiczne benchmarki z lokalnymi statystykami uruchomień, zaktualizuj lokalny raport i potwierdź przed aktualizacją profili modeli."
 }

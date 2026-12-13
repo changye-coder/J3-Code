@@ -24103,5 +24103,6 @@
   "7bffdef31b4c26a6": "Nenhuma habilidade correspondente. Tente outro nome, $id ou abra Gerenciar habilidades.",
   "2e53f5cbd8880299": "Nenhuma habilidade encontrada para este workspace ainda. Crie ou importe uma em Gerenciar habilidades.",
   "90ffdccef3b46637": "Nenhum comando correspondente. Busque pelo nome em inglês ou crie um comando personalizado.",
-  "06fbb7359db6d908": "Não foi possível expandir o comando personalizado"
+  "06fbb7359db6d908": "Não foi possível expandir o comando personalizado",
+  "6cdc1a52411fa857": "Audite os modelos ativados, combine benchmarks públicos com estatísticas locais de execução, atualize um dossiê local e confirme antes de atualizar os perfis de modelo."
 }

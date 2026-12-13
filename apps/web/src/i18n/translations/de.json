@@ -24166,5 +24166,6 @@
   "7bffdef31b4c26a6": "Keine passenden Skills. Versuche einen anderen Namen, eine $id oder öffne „Skills verwalten“.",
   "2e53f5cbd8880299": "Für diesen Workspace wurden noch keine Skills gefunden. Erstelle oder importiere einen unter „Skills verwalten“.",
   "90ffdccef3b46637": "Kein passender Befehl. Nach englischem Befehlsnamen suchen oder einen benutzerdefinierten Befehl erstellen.",
-  "06fbb7359db6d908": "Benutzerdefinierter Befehl konnte nicht erweitert werden"
+  "06fbb7359db6d908": "Benutzerdefinierter Befehl konnte nicht erweitert werden",
+  "6cdc1a52411fa857": "Aktivierte Modelle prüfen, öffentliche Benchmarks mit lokalen Ausführungsstatistiken kombinieren, ein lokales Dossier aktualisieren und vor dem Aktualisieren der Modellprofile bestätigen."
 }

@@ -16,7 +16,7 @@ import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineToke
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 import { trimMessageText } from "@t3tools/shared/model";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg, type M, type Msg } from "gt-i18n";
 
 import { RESERVED_BUILTIN_SLASH_COMMAND_NAMES } from "../slashCommandPresentation.ts";
 
@@ -56,15 +56,19 @@ export interface ComposerCustomCommandsState {
 
 const EMPTY_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([]);
 
+const SYNC_MODEL_PROFILES_DESCRIPTION = msg(
+  "Audit enabled models, combine public benchmarks with local run stats, update a local dossier, and confirm before updating model profiles.",
+);
+
+const BUILT_IN_CUSTOM_COMMAND_DESCRIPTIONS: Readonly<Record<string, string | Msg>> = {
+  "builtin:sync-model-profiles": SYNC_MODEL_PROFILES_DESCRIPTION,
+};
+
 export const BUILT_IN_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([
   {
     id: "builtin:sync-model-profiles",
     name: "sync-model-profiles",
-    description: mFallback(
-      msg(
-        "Audit enabled models, combine public benchmarks with local run stats, update a local dossier, and confirm before updating model profiles.",
-      ),
-    ),
+    description: mFallback(SYNC_MODEL_PROFILES_DESCRIPTION),
     template: [
       "Sync collaboration model profiles for this environment:",
       "1. Call `orchestrator_capabilities` to enumerate enabled providers and models, and identify unprofiled or stale entries.",
@@ -260,6 +264,7 @@ export function selectEffectiveCustomCommands(
   state: ComposerCustomCommandsState,
   scope: CustomCommandWorkspaceScope | null,
   reservedNames?: ReadonlySet<string>,
+  resolve?: M,
 ): CustomCommand[] {
   const projectCommands = sortCustomCommands(selectWorkspaceCustomCommands(state, scope));
   const personalCommands = sortCustomCommands(selectPersonalCustomCommands(state));
@@ -285,7 +290,12 @@ export function selectEffectiveCustomCommands(
     const normalized = command.name.toLowerCase();
     if (isReserved(normalized) || seenNames.has(normalized)) continue;
     seenNames.add(normalized);
-    effective.push(command);
+    const message = BUILT_IN_CUSTOM_COMMAND_DESCRIPTIONS[command.id];
+    effective.push(
+      resolve !== undefined && message !== undefined
+        ? { ...command, description: resolve(message) }
+        : command,
+    );
   }
   return effective;
 }
