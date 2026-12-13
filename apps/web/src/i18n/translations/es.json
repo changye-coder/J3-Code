@@ -1,5 +1,4 @@
 {
-  "06cd748081190ccb": "Hilo eliminado. Limpiando los worktrees restantes en segundo plano.",
   "58340a699c9ec941": "Chat lateral",
   "ee478f4526b4ca8f": "Hilo",
   "e059497cb4d3306a": ["Hilo en ", ["machine"]],
@@ -9089,6 +9088,7 @@
   "3599d3336a5a308f": "Worktree eliminado, pero falló la actualización del estado de Git",
   "172d26ad9ab3c6e3": ["No se pudo quitar ", ["path"], ". ", ["message"]],
   "cff331f2d4f6354c": "Hilo eliminado. Se conservaron algunos worktrees o ramas.",
+  "06cd748081190ccb": "Hilo eliminado. Limpiando los worktrees restantes en segundo plano.",
   "397b79de870fa784": "Se fijó 1 hilo",
   "f61766fb193b1c87": "No se pudo deshacer el desfijado",
   "94a54b6af4ff09a7": "No se pudo deshacer la resolución",
@@ -11289,6 +11289,8 @@
   "65bbf3b7249632b8": "sin empezar",
   "cf150e6c044e17b2": ["Abrir el chat de ", ["title"]],
   "008cfd4cecc13fd4": ["Detener el flujo de trabajo ", ["label"]],
+  "c438ea2cbfde7adc": ["Archivar subagente ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Restaurar subagente ", ["threadTitle"]],
   "361f4766debfdde5": ["Contraer ", ["label"]],
   "4e611ce6c4dbc245": ["Expandir ", ["label"]],
   "8010960f69e95e07": ["Contraer la fase ", ["title"], ", ", ["status"]],
@@ -11303,6 +11305,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Archivar subagente",
+  "600c074e26ea5d1e": "Restaurar subagente",
   "14172f88d51d8511": "Falló",
   "2a61b633ec5035a5": "Aún no hay agentes",
   "46a1f59b084a6fbe": "Iniciando",
@@ -11333,6 +11337,7 @@
   "31c8f30f37ec949b": "Delegado desde un entorno vinculado. Conéctate a él para abrir el hilo principal.",
   "a11ac76703e592b9": ["Abrir el agente principal en ", ["label"]],
   "2f1833ad03b2c8e2": "Agentes anteriores",
+  "67a31be922d8ab65": "Agentes archivados",
   "a5e8accd9ab1ecdd": "No se pudo fusionar de vuelta",
   "23d9cb78e50a71b5": "No se pudo desconectar la sesión del agente",
   "7816664d19416de2": ["Fusionar de vuelta en ", ["parentTitle"]],
@@ -11395,8 +11400,22 @@
   "92347683e33e9f02": "Reenviar a este equipo, para cualquier app aquí",
   "3c7763243445b28d": "Detener servidor",
   "ab3eb29c2afd79f9": "Necesita respuesta",
+  "68476f3ab4812fad": "Subagentes archivados",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivado"],
+        "other": [["count"], " archivados"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "No se pudieron cargar los subagentes",
   "56a3cb02e961194c": "Aún no hay subagentes",
+  "46821d9496fa774b": "Todos los subagentes están archivados",
+  "53d78ca767f50670": "Mostrar archivados",
+  "9e0e71048f2e77ca": "Archivados",
   "98221e86b713e652": "Comprobando…",
   "82bae19370780d87": "Volver a comprobar",
   "16a8dea865f34121": "Proyecto de destino",
@@ -17832,9 +17851,9 @@
   "82af8a0e0d14fc69": "URL de búsqueda personalizada",
   "31d7676b713825e4": "Usa %s donde van los términos de búsqueda.",
   "a34a786b38317a5a": "Introduce una URL http o https que contenga %s. Hasta entonces, las búsquedas usan DuckDuckGo.",
-  "990d57f287b68a18": "Al hacer clic en un enlace de pull request se abre en J3 Code. Desactívalo para abrir los enlaces de pull requests como cualquier otro enlace, en tu host de git.",
-  "7db68e9926f245ec": "Restablecer abrir pull requests en J3 Code al valor predeterminado",
-  "90aa1603550454ad": "Abrir pull requests en J3 Code",
+  "f4d7cbb93dfa8ed8": "Al hacer clic en un enlace de pull request se abre en J3 Code. Desactívalo para abrir los enlaces de pull requests como cualquier otro enlace, en tu host de git.",
+  "621fe1bc8a106f17": "Restablecer abrir pull requests en J3 Code al valor predeterminado",
+  "2f43b727508f71d5": "Abrir pull requests en J3 Code",
   "62017ef7b25bf4cd": "Los ajustes de dispositivos no se guardaron en todos los entornos",
   "1fa14cc049b3d8bc": ["No se pudo actualizar ", ["environments"], "."],
   "b54d5742ca89d371": "Actualizar",
@@ -18084,32 +18103,20 @@
   "49bce89fbd863d75": "Keep running in tray",
   "3c308ae0ad70a2b1": "Haz clic derecho en un hilo para abrirlo en su propia ventana.",
   "d5955ff43dc976f4": "Ventanas emergentes de hilos",
-  "53d1365efb943e75": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect para usar enlaces de invitado.",
-  "8d64869059ad6f90": "Enlaces de invitado",
   "612cd1682e2c6ea7": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio J3 de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
   "b43641ed4dc3539a": "Flujos de trabajo",
   "1740c3938dd7faa9": "Cuántas ejecuciones omitidas conserva cada flujo de trabajo en su historial. Las ejecuciones omitidas más antiguas se eliminan; las que hicieron algo se conservan siempre.",
   "a8db80235fa5f820": "Restablecer las ejecuciones omitidas conservadas al valor predeterminado",
   "b02798098387a77e": "Ejecuciones omitidas conservadas",
   "bb45f1f3e73b1a88": "Mixto",
-  "4674823505f89562": "Los agentes acceden a los servidores MCP HTTP a través de T3 Code, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
+  "b70ed74711bbd203": "Los agentes acceden a los servidores MCP HTTP a través de J3 Code, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
   "889c35cc22f62748": "Pasarela MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "852caba091be79ab": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de J3 en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "eaa192350a5a77de": "Checkout rápido de worktrees",
   "c883c4e2a030429c": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "81db114dcfa23e26": "Comentarios de agentes",
-  "ec7623deed751c05": [
-    "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Requiere T3 Connect: inicia sesión y vincula esta máquina en",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Compartir y acceso"
-    },
-    ". Al desactivarlo se detienen todos los enlaces de invitado."
-  ],
-  "ce6a3933a976ac7e": [
+  "5ff463dcc58285a4": [
     "Permite que el panel Dispositivo alquile simuladores y emuladores de tu propio",
     " ",
     {
@@ -20353,7 +20360,6 @@
   "87826b0c9c56666e": "ocultar llamadas a herramientas comandos ediciones búsquedas registro de trabajo actividad chat silencioso zen solo respuestas finales",
   "c5fe746ec731243f": "accesibilidad a11y lector de pantalla nvda jaws voiceover orca narrador voz anunciar leer en voz alta mensajes actividad pasos",
   "6a6e92b79568d715": "accesibilidad a11y lector de pantalla nvda jaws voiceover orca narrador título de ventana título de pestaña alt tab barra de tareas estado del hilo orden en curso aprobación",
-  "88a0f175a2ee5030": "beta compartir invitado invitar enlace compañero ver t3 connect túnel",
   "250a9fc4b7e8bbda": "beta flujo de trabajo workflow ejecuciones duraderas automatización pasos programación webhook carpeta",
   "ad9c3407cab83d7a": "workflow flujo historial retención eliminar antiguas ejecuciones omitidas webhook history retention skipped runs",
   "68cb5aca87d53d1d": "beta mcp servidor pasarela gateway iniciar sesión oauth token claude codex conector proxy",

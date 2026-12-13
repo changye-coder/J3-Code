@@ -1451,11 +1451,15 @@ function feedEntryToTurnFoldReplyEntries(entry: ThreadFeedEntry): TurnFoldReplyE
     ];
   }
   if (entry.type === "activity-group") {
-    return entry.activities.map((activity) =>
-      activity.workEntry.questionAnswer !== undefined
-        ? { kind: "question-answer" }
-        : turnItemFoldReplyEntry(activity.projectedItem.item),
-    );
+    return entry.activities.flatMap((activity) => {
+      const { item } = activity.projectedItem;
+      if (item.type === "system_notice" || item.type === "todo_list") return [];
+      return [
+        activity.workEntry.questionAnswer !== undefined
+          ? { kind: "question-answer" as const }
+          : turnItemFoldReplyEntry(item),
+      ];
+    });
   }
   return [turnItemFoldReplyEntry(undefined)];
 }

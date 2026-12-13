@@ -1,3 +1,4 @@
+import { formatClientDisplayLabel } from "@t3tools/client-runtime/connection";
 import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
@@ -11,7 +12,8 @@ export interface ConnectDeviceApprovalPrompt {
 
 export function describeConnectDevice(device: AuthClientMetadata | undefined): string {
   const { label, browser, os } = device ?? {};
-  if (label) return label;
+  const displayLabel = formatClientDisplayLabel(label);
+  if (displayLabel) return displayLabel;
   if (browser && os) return m(msg`${{ browser }} on ${{ os }}`);
   return browser ?? os ?? m(msg("A new device"));
 }

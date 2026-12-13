@@ -5,6 +5,12 @@ import { createApprovalPromptQueue, describeConnectDevice } from "./connectDevic
 describe("connectDeviceApproval", () => {
   it("describes devices using label, browser+os, or fallback", () => {
     expect(describeConnectDevice({ deviceType: "tablet", label: "iPad Pro" })).toBe("iPad Pro");
+    expect(describeConnectDevice({ deviceType: "desktop", label: "T3 Code Desktop" })).toBe(
+      "J3 Code Desktop",
+    );
+    expect(describeConnectDevice({ deviceType: "mobile", label: "T3 Code Mobile" })).toBe(
+      "J3 Code Mobile",
+    );
     expect(describeConnectDevice({ deviceType: "mobile", browser: "Safari", os: "iOS" })).toBe(
       "Safari on iOS",
     );

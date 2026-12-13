@@ -1,5 +1,4 @@
 {
-  "06cd748081190ccb": "Wątek usunięty. Czyszczenie pozostałych drzew roboczych w tle.",
   "58340a699c9ec941": "Czat boczny",
   "ee478f4526b4ca8f": "Wątek",
   "e059497cb4d3306a": ["Wątek na ", ["machine"]],
@@ -10025,6 +10024,7 @@
   "3599d3336a5a308f": "Worktree usunięty, ale odświeżenie statusu Gita nie powiodło się",
   "172d26ad9ab3c6e3": ["Nie udało się usunąć ", ["path"], ". ", ["message"]],
   "cff331f2d4f6354c": "Wątek usunięty. Niektóre worktree lub gałęzie zostały zachowane.",
+  "06cd748081190ccb": "Wątek usunięty. Czyszczenie pozostałych drzew roboczych w tle.",
   "397b79de870fa784": "Przypięto 1 wątek",
   "f61766fb193b1c87": "Nie udało się cofnąć odpięcia",
   "94a54b6af4ff09a7": "Nie udało się cofnąć dokończenia",
@@ -12304,6 +12304,8 @@
   "65bbf3b7249632b8": "nierozpoczęte",
   "cf150e6c044e17b2": ["Otwórz czat ", ["title"]],
   "008cfd4cecc13fd4": ["Zatrzymaj przepływ pracy ", ["label"]],
+  "c438ea2cbfde7adc": ["Zarchiwizuj subagenta ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Przywróć subagenta ", ["threadTitle"]],
   "361f4766debfdde5": ["Zwiń ", ["label"]],
   "4e611ce6c4dbc245": ["Rozwiń ", ["label"]],
   "8010960f69e95e07": ["Zwiń fazę ", ["title"], ", ", ["status"]],
@@ -12320,6 +12322,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Zarchiwizuj subagenta",
+  "600c074e26ea5d1e": "Przywróć subagenta",
   "14172f88d51d8511": "Niepowodzenie",
   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
   "46a1f59b084a6fbe": "Rozpoczynanie",
@@ -12354,6 +12358,7 @@
   "31c8f30f37ec949b": "Oddelegowano z powiązanego środowiska. Połącz się z nim, aby otworzyć wątek nadrzędny.",
   "a11ac76703e592b9": ["Otwórz agenta nadrzędnego na ", ["label"]],
   "2f1833ad03b2c8e2": "Poprzedni agenci",
+  "67a31be922d8ab65": "Zarchiwizowani agenci",
   "a5e8accd9ab1ecdd": "Nie udało się scalić z powrotem",
   "23d9cb78e50a71b5": "Nie udało się rozłączyć sesji agenta",
   "7816664d19416de2": ["Scal z powrotem do ", ["parentTitle"]],
@@ -12416,8 +12421,24 @@
   "92347683e33e9f02": "Przekieruj na ten komputer, dla dowolnej aplikacji tutaj",
   "3c7763243445b28d": "Zatrzymaj serwer",
   "ab3eb29c2afd79f9": "Wymaga odpowiedzi",
+  "68476f3ab4812fad": "Zarchiwizowani subagenci",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zarchiwizowany"],
+        "few": [["count"], " zarchiwizowane"],
+        "many": [["count"], " zarchiwizowanych"],
+        "other": [["count"], " zarchiwizowanych"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Nie udało się załadować subagentów",
   "56a3cb02e961194c": "Brak subagentów",
+  "46821d9496fa774b": "Wszyscy subagenci są zarchiwizowani",
+  "53d78ca767f50670": "Pokaż zarchiwizowanych",
+  "9e0e71048f2e77ca": "Zarchiwizowane",
   "98221e86b713e652": "Sprawdzanie…",
   "82bae19370780d87": "Sprawdź ponownie",
   "16a8dea865f34121": "Projekt docelowy",
@@ -19264,9 +19285,9 @@
   "82af8a0e0d14fc69": "Niestandardowy adres URL wyszukiwania",
   "31d7676b713825e4": "Użyj %s tam, gdzie mają trafić szukane hasła.",
   "a34a786b38317a5a": "Podaj adres http lub https zawierający %s. Do tego czasu wyszukiwania używają DuckDuckGo.",
-  "990d57f287b68a18": "Kliknięcie linku pull request otwiera go w J3 Code. Wyłącz, aby otwierać linki pull request jak każdy inny, na Twoim hoście gita.",
-  "7db68e9926f245ec": "Resetuj otwieranie pull requestów w J3 Code do wartości domyślnej",
-  "90aa1603550454ad": "Otwieraj pull requesty w J3 Code",
+  "f4d7cbb93dfa8ed8": "Kliknięcie linku pull request otwiera go w J3 Code. Wyłącz, aby otwierać linki pull request jak każdy inny, na Twoim hoście gita.",
+  "621fe1bc8a106f17": "Resetuj otwieranie pull requestów w J3 Code do wartości domyślnej",
+  "2f43b727508f71d5": "Otwieraj pull requesty w J3 Code",
   "62017ef7b25bf4cd": "Ustawienia urządzenia niezapisane na wszystkich środowiskach",
   "1fa14cc049b3d8bc": ["Nie udało się zaktualizować ", ["environments"], "."],
   "b54d5742ca89d371": "Aktualizuj",
@@ -19516,32 +19537,20 @@
   "49bce89fbd863d75": "Keep running in tray",
   "3c308ae0ad70a2b1": "Kliknij wątek prawym przyciskiem myszy, aby otworzyć go w osobnym oknie.",
   "d5955ff43dc976f4": "Osobne okna wątków",
-  "53d1365efb943e75": "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Zaloguj się do T3 Connect, aby korzystać z linków gości.",
-  "8d64869059ad6f90": "Linki dla gości",
   "612cd1682e2c6ea7": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym J3 tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
   "b43641ed4dc3539a": "Przepływy pracy",
   "1740c3938dd7faa9": "Ile pominiętych uruchomień każdy workflow przechowuje w swojej historii. Starsze pominięte uruchomienia są usuwane, a uruchomienia, które coś zrobiły, są zawsze przechowywane.",
   "a8db80235fa5f820": "Przywróć domyślną liczbę przechowywanych pominiętych uruchomień",
   "b02798098387a77e": "Przechowywane pominięte uruchomienia",
   "bb45f1f3e73b1a88": "Mieszane",
-  "4674823505f89562": "Agenci łączą się z serwerami HTTP MCP przez T3 Code, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
+  "b70ed74711bbd203": "Agenci łączą się z serwerami HTTP MCP przez J3 Code, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
   "889c35cc22f62748": "Brama MCP",
   "a9a30551ce8c448f": "Hosty urządzeń Simlock",
   "852caba091be79ab": "Na Macu nowe worktree są klonowane z checkoutu przechowywanego w folderze katalogu domowego J3, zamiast zapisywać każdy plik po kolei. Gdy nie jest to możliwe, używany jest zwykły checkout gita. Wyłączenie usuwa ten cache.",
   "eaa192350a5a77de": "Szybki checkout worktree",
   "c883c4e2a030429c": "Wybrane komputery używają różnych trybów informacji zwrotnej agentów.",
   "81db114dcfa23e26": "Informacje zwrotne agentów",
-  "ec7623deed751c05": [
-    "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Wymaga T3 Connect: zaloguj się i powiąż ten komputer w",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Udostępnianie i dostęp"
-    },
-    ". Wyłączenie kończy wszystkie linki gości."
-  ],
-  "ce6a3933a976ac7e": [
+  "5ff463dcc58285a4": [
     "Pozwól panelowi urządzeń dzierżawić symulatory i emulatory z Twojej własnej",
     " ",
     {
@@ -21803,7 +21812,6 @@
   "87826b0c9c56666e": "ukryj wywołania narzędzi komendy edycje wyszukiwania dziennik pracy aktywność cichy czat zen tylko ostateczne odpowiedzi",
   "c5fe746ec731243f": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator mowa ogłaszaj czytaj na głos wiadomości aktywność kroki",
   "6a6e92b79568d715": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator tytuł okna tytuł karty alt tab pasek zadań status wątku kolejność praca zatwierdzenie",
-  "88a0f175a2ee5030": "beta udostępnianie gość zaproszenie link współpracownik oglądaj t3 connect tunel",
   "250a9fc4b7e8bbda": "beta przepływ pracy trwałe uruchomienia automatyzacja kroki harmonogram webhook folder",
   "ad9c3407cab83d7a": "workflow przepływ pracy historia retencja usuwanie stare pominięte uruchomienia webhook",
   "68cb5aca87d53d1d": "beta mcp serwer brama gateway logowanie oauth token claude codex konektor proxy",

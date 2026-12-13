@@ -1,3 +1,4 @@
+import { formatClientDisplayLabel } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import * as DateTime from "effect/DateTime";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -522,7 +523,12 @@ export function connectDeviceName(
   },
   resolve: MessageResolver = m,
 ): string {
-  return client?.label ?? client?.os ?? client?.browser ?? resolve(msg("this device"));
+  return (
+    formatClientDisplayLabel(client?.label) ??
+    client?.os ??
+    client?.browser ??
+    resolve(msg("this device"))
+  );
 }
 
 /** How a T3 Connect device describes itself. It can say anything, so the code is what to trust. */
@@ -534,8 +540,11 @@ export function describeConnectDeviceClient(
   },
   resolve: MessageResolver = m,
 ): string {
-  const bits = [client?.label, client?.os, client?.browser, client?.ipAddress].filter(
-    (value): value is string => typeof value === "string" && value.length > 0,
-  );
+  const bits = [
+    formatClientDisplayLabel(client?.label),
+    client?.os,
+    client?.browser,
+    client?.ipAddress,
+  ].filter((value): value is string => typeof value === "string" && value.length > 0);
   return bits.length > 0 ? [...new Set(bits)].join(" · ") : resolve(msg("Unknown device"));
 }

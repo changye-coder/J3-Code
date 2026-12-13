@@ -7,7 +7,7 @@ import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
-import { ChevronDownIcon, SquareIcon } from "lucide-react";
+import { ArchiveIcon, ChevronDownIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { AgentElapsed } from "./AgentElapsed";
@@ -141,6 +141,8 @@ export function ThreadLineageWorkflowRow({
   driver,
   onOpenThread,
   onStop,
+  onArchive,
+  onRestore,
   stopping,
   stopDisabled,
 }: {
@@ -153,6 +155,8 @@ export function ThreadLineageWorkflowRow({
   readonly driver: ProviderDriverKind | undefined;
   readonly onOpenThread: (threadId: string, intent: SideThreadOpenIntent) => void;
   readonly onStop?: (() => void) | undefined;
+  readonly onArchive?: (() => void) | undefined;
+  readonly onRestore?: (() => void) | undefined;
   readonly stopping: boolean;
   readonly stopDisabled: boolean;
 }) {
@@ -163,8 +167,8 @@ export function ThreadLineageWorkflowRow({
   const label = group.workflow.workflowName ?? group.workflow.title;
   const phases = group.phases.filter((phase) => phase.members.length > 0);
   return (
-    <li className="group" data-workflow-expanded={expanded ? "" : undefined}>
-      <div className={cn("relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
+    <li data-workflow-expanded={expanded ? "" : undefined}>
+      <div className={cn("group relative", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}>
         {header}
         {onStop ? (
           <div className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
@@ -192,6 +196,42 @@ export function ThreadLineageWorkflowRow({
               ) : (
                 <SquareIcon aria-hidden className="size-3 fill-current" />
               )}
+            </SharedTooltipTrigger>
+          </div>
+        ) : onArchive ? (
+          <div className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+            <SharedTooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  size="icon-xs"
+                  variant="ghost"
+                  part="icon"
+                  aria-label={gt`Archive subagent ${{ threadTitle: label }}`}
+                  onClick={onArchive}
+                />
+              }
+              label={<T>Archive subagent</T>}
+              side="left"
+            >
+              <ArchiveIcon aria-hidden className="size-3" />
+            </SharedTooltipTrigger>
+          </div>
+        ) : onRestore ? (
+          <div className="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+            <SharedTooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  size="icon-xs"
+                  variant="ghost"
+                  part="icon"
+                  aria-label={gt`Restore subagent ${{ threadTitle: label }}`}
+                  onClick={onRestore}
+                />
+              }
+              label={<T>Restore subagent</T>}
+              side="left"
+            >
+              <RotateCcwIcon aria-hidden className="size-3" />
             </SharedTooltipTrigger>
           </div>
         ) : null}

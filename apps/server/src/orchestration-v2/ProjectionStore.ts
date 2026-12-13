@@ -113,7 +113,10 @@ import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { isSameOrInsideProjectPath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
+import {
+  TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS,
+  USER_PROMPT_TOOL_NAMES,
+} from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -2739,6 +2742,53 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ) THEN 1 ELSE 0 END
     `;
 
+    // Extract only the requested target tool name for T3's `tool_call` proxy, never full inputs.
+    const proxiedToolNameSql = (itemAlias: Statement.Fragment) => sql`
+      CASE
+        WHEN ${itemAlias}.type = 'dynamic_tool'
+          AND lower(trim(COALESCE(json_extract(${itemAlias}.payload_json, '$.toolName'), ''))) LIKE '%tool_call'
+        THEN COALESCE(
+          CASE
+            WHEN json_type(${itemAlias}.payload_json, '$.input.name') = 'text'
+            THEN NULLIF(trim(json_extract(${itemAlias}.payload_json, '$.input.name')), '')
+          END,
+          CASE
+            WHEN json_type(${itemAlias}.payload_json, '$.input.arguments.name') = 'text'
+            THEN NULLIF(trim(json_extract(${itemAlias}.payload_json, '$.input.arguments.name')), '')
+          END
+        )
+      END
+    `;
+
+    // Keep fallback SQL work deferral aligned with `isUserPromptDynamicToolItem`.
+    const isUserPromptDynamicToolSql = (itemAlias: Statement.Fragment) => {
+      const normalizedTool = sql`lower(trim(COALESCE(json_extract(${itemAlias}.payload_json, '$.toolName'), '')))`;
+      const directMatches = USER_PROMPT_TOOL_NAMES.map(
+        (name) => sql`(
+          ${normalizedTool} = ${name}
+          OR (
+            length(${normalizedTool}) > ${name.length}
+            AND substr(${normalizedTool}, length(${normalizedTool}) - ${name.length} + 1) = ${name}
+            AND substr(${normalizedTool}, length(${normalizedTool}) - ${name.length}, 1) IN ('.', '_', ':', '/', '-')
+          )
+        )`,
+      );
+      return sql`(
+        ${itemAlias}.type = 'dynamic_tool'
+        AND (
+          ${sql.or(directMatches)}
+          OR (
+            (
+              ${normalizedTool} GLOB 't3*tool_call'
+              OR ${normalizedTool} GLOB 'mcp[_-]t3*tool_call'
+              OR ${normalizedTool} GLOB 'mcp[_-][_-]t3*tool_call'
+            )
+            AND lower(COALESCE(${proxiedToolNameSql(itemAlias)}, '')) IN ${sql.in(USER_PROMPT_TOOL_NAMES)}
+          )
+        )
+      )`;
+    };
+
     const readLatestStartedRunId = (threadId: ThreadId) =>
       sql<{ readonly run_id: string }>`
         SELECT run_id FROM orchestration_v2_projection_runs
@@ -2778,6 +2828,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       readonly streaming?: boolean;
       readonly hasAttachments?: boolean;
       readonly toolName?: string | null;
+      readonly proxiedToolName?: string | null;
       readonly hasQuestionAnswer?: boolean;
       readonly isWorkspacePreparation?: boolean;
       readonly isWorkflowSubagent?: boolean;
@@ -4103,6 +4154,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const longTurn = tail?.long_turn === 1;
       const workStart = Math.max(boundary.ordinal, tail?.ordinal ?? 0);
       let turnOmittedItemIds: ReadonlyArray<string> = [];
+      let turnPlannedRunIds: ReadonlyArray<string> = [];
       const turnDeferredWorkByAnchorId = new Map<
         string,
         NonNullable<OrchestrationV2TurnItem["deferredWork"]>
@@ -4139,6 +4191,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         `;
         const completedRunIds = candidateRuns.map((row) => row.run_id);
         if (completedRunIds.length > 0) {
+          turnPlannedRunIds = completedRunIds;
           const [latestStartedRunId, anchorCutoffRows, runMetaRows] = yield* Effect.all([
             readLatestStartedRunId(threadId),
             window.anchorItemId === undefined
@@ -4171,6 +4224,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               readonly assistant_has_attachments: number;
               readonly is_workflow_subagent: number;
               readonly tool_name: string | null;
+              readonly proxied_tool_name: string | null;
               readonly has_question_answer: number;
               readonly is_workspace_preparation: number;
             }>`
@@ -4181,7 +4235,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${boundAssistantFoldTextSql(sql`base.assistant_raw_text`)} AS assistant_text,
                 base.assistant_phase, base.assistant_delivery, base.assistant_streaming,
                 base.assistant_has_attachments, base.is_workflow_subagent,
-                base.tool_name, base.has_question_answer, base.is_workspace_preparation
+                base.tool_name, base.proxied_tool_name, base.has_question_answer, base.is_workspace_preparation
               FROM (
                 SELECT item.turn_item_id, item.run_id, item.parent_item_id, item.type, item.status,
                   item.ordinal, item.inline_work_output AS persistent_output,
@@ -4196,6 +4250,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ${assistantHasAttachmentsSql(sql`item`)} AS assistant_has_attachments,
                   ${isWorkflowSubagentSql(sql`item`)} AS is_workflow_subagent,
                   CASE WHEN item.type = 'dynamic_tool' THEN json_extract(item.payload_json, '$.toolName') END AS tool_name,
+                  ${proxiedToolNameSql(sql`item`)} AS proxied_tool_name,
                   CASE WHEN item.type = 'user_input_request' AND json_type(item.payload_json, '$.questionAnswer') IS NOT NULL THEN 1 ELSE 0 END AS has_question_answer,
                   CASE WHEN item.type = 'command_execution' AND json_extract(item.payload_json, '$.input') = 'Preparing workspace' THEN 1 ELSE 0 END AS is_workspace_preparation
                 FROM json_each(${encodeIdList(completedRunIds)}) AS wanted
@@ -4261,6 +4316,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ...(row.assistant_has_attachments === 1 ? { hasAttachments: true } : {}),
                   ...(row.is_workflow_subagent === 1 ? { isWorkflowSubagent: true } : {}),
                   ...(row.tool_name === null ? {} : { toolName: row.tool_name }),
+                  ...(row.proxied_tool_name === null
+                    ? {}
+                    : { proxiedToolName: row.proxied_tool_name }),
                   ...(row.has_question_answer === 1 ? { hasQuestionAnswer: true } : {}),
                   ...(row.is_workspace_preparation === 1 ? { isWorkspacePreparation: true } : {}),
                 },
@@ -4341,7 +4399,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     CASE WHEN status = 'completed' AND (run_status = 'completed' OR attempt_status = 'superseded')
                       AND type IN ${sql.in(DEFERRED_WORK_ITEM_TYPES)}
                       AND inline_work_output = 0
+                      AND NOT (${isUserPromptDynamicToolSql(sql`item`)})
                       AND run_id NOT IN (SELECT run_id FROM blocked_runs)
+                      ${
+                        turnPlannedRunIds.length === 0
+                          ? sql``
+                          : sql`AND run_id NOT IN (SELECT value FROM json_each(${encodeIdList(turnPlannedRunIds)}))`
+                      }
                       THEN 1 ELSE 0 END AS can_defer
                   FROM eligible AS item
                   WHERE ${deferWorkEnabled ? 1 : 0} = 1
@@ -8751,6 +8815,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly assistant_has_attachments: number;
           readonly is_workflow_subagent: number;
           readonly tool_name: string | null;
+          readonly proxied_tool_name: string | null;
           readonly has_question_answer: number;
           readonly is_workspace_preparation: number;
         }>`
@@ -8765,6 +8830,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           base.assistant_has_attachments,
           base.is_workflow_subagent,
           base.tool_name,
+          base.proxied_tool_name,
           base.has_question_answer,
           base.is_workspace_preparation
         FROM (
@@ -8779,6 +8845,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ${assistantHasAttachmentsSql(sql`item`)} AS assistant_has_attachments,
             ${isWorkflowSubagentSql(sql`item`)} AS is_workflow_subagent,
             CASE WHEN item.type = 'dynamic_tool' THEN json_extract(item.payload_json, '$.toolName') END AS tool_name,
+            ${proxiedToolNameSql(sql`item`)} AS proxied_tool_name,
             CASE WHEN item.type = 'user_input_request' AND json_type(item.payload_json, '$.questionAnswer') IS NOT NULL THEN 1 ELSE 0 END AS has_question_answer,
             CASE WHEN item.type = 'command_execution' AND json_extract(item.payload_json, '$.input') = 'Preparing workspace' THEN 1 ELSE 0 END AS is_workspace_preparation
           FROM json_each(${encodedRuns}) AS wanted
@@ -8806,6 +8873,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ...(row.assistant_has_attachments === 1 ? { hasAttachments: true } : {}),
             ...(row.is_workflow_subagent === 1 ? { isWorkflowSubagent: true } : {}),
             ...(row.tool_name === null ? {} : { toolName: row.tool_name }),
+            ...(row.proxied_tool_name === null ? {} : { proxiedToolName: row.proxied_tool_name }),
             ...(row.has_question_answer === 1 ? { hasQuestionAnswer: true } : {}),
             ...(row.is_workspace_preparation === 1 ? { isWorkspacePreparation: true } : {}),
           });

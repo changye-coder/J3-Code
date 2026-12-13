@@ -303,17 +303,62 @@ describe("getBranchPickerItems", () => {
       branches,
       normalizedQuery: "",
       createBranchItemValue: create,
+      subagentWorktreeCount: 1,
     });
     expect(collapsed.filteredItems).toEqual(["main", "origin/main", create]);
-    expect(collapsed.rowIndexByOption).toEqual([1, 3, 4]);
+    expect(collapsed.rows).toEqual([
+      { type: "heading", group: "local" },
+      { type: "option", value: "main", index: 0 },
+      { type: "heading", group: "remote" },
+      { type: "option", value: "origin/main", index: 1 },
+      { type: "heading", group: "subagent" },
+      { type: "option", value: create, index: 2 },
+    ]);
+    expect(collapsed.rowIndexByOption).toEqual([1, 3, 5]);
     const expanded = getBranchPickerItems({
       branches,
       normalizedQuery: "",
       createBranchItemValue: create,
       showSubagentWorktrees: true,
+      subagentWorktreeCount: 1,
     });
     expect(expanded.filteredItems).toEqual(["main", "origin/main", "agent/topic", create]);
-    expect(expanded.rowIndexByOption).toEqual([1, 3, 4, 5]);
+    expect(expanded.rows).toEqual([
+      { type: "heading", group: "local" },
+      { type: "option", value: "main", index: 0 },
+      { type: "heading", group: "remote" },
+      { type: "option", value: "origin/main", index: 1 },
+      { type: "heading", group: "subagent" },
+      { type: "option", value: "agent/topic", index: 2, indented: true },
+      { type: "option", value: create, index: 3 },
+    ]);
+    expect(expanded.rowIndexByOption).toEqual([1, 3, 5, 6]);
+
+    // A non-matching search omits the subagent heading even while a prior count is retained.
+    const nonMatchingSearch = getBranchPickerItems({
+      branches,
+      normalizedQuery: "main",
+      showSubagentWorktrees: true,
+      subagentWorktreeCount: 1,
+    });
+    expect(nonMatchingSearch.rows).toEqual([
+      { type: "heading", group: "local" },
+      { type: "option", value: "main", index: 0 },
+      { type: "heading", group: "remote" },
+      { type: "option", value: "origin/main", index: 1 },
+    ]);
+
+    // An empty query with unpaged subagent worktrees still shows the disclosure heading.
+    const unpagedSubagents = getBranchPickerItems({
+      branches: [branch("main")],
+      normalizedQuery: "",
+      subagentWorktreeCount: 3,
+    });
+    expect(unpagedSubagents.rows).toEqual([
+      { type: "heading", group: "local" },
+      { type: "option", value: "main", index: 0 },
+      { type: "heading", group: "subagent" },
+    ]);
   });
 });
 

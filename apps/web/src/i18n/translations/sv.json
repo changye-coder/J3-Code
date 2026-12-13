@@ -1,5 +1,4 @@
 {
-  "06cd748081190ccb": "Tråden har tagits bort. Rensar återstående arbetsträd i bakgrunden.",
   "58340a699c9ec941": "Sidochatt",
   "ee478f4526b4ca8f": "Tråd",
   "e059497cb4d3306a": ["Tråd på ", ["machine"]],
@@ -9034,6 +9033,7 @@
   "3599d3336a5a308f": "Worktree:n togs bort, men Git-statusen kunde inte uppdateras",
   "172d26ad9ab3c6e3": ["Kunde inte ta bort ", ["path"], ". ", ["message"]],
   "cff331f2d4f6354c": "Tråden har tagits bort. Vissa worktrees eller grenar behölls.",
+  "06cd748081190ccb": "Tråden har tagits bort. Rensar återstående arbetsträd i bakgrunden.",
   "397b79de870fa784": "Fäste 1 tråd",
   "f61766fb193b1c87": "Det gick inte att ångra lossningen",
   "94a54b6af4ff09a7": "Det gick inte att ångra markeringen som klar",
@@ -11246,6 +11246,8 @@
   "65bbf3b7249632b8": "inte startad",
   "cf150e6c044e17b2": ["Öppna chatten ", ["title"]],
   "008cfd4cecc13fd4": ["Stoppa arbetsflödet ", ["label"]],
+  "c438ea2cbfde7adc": ["Arkivera subagent ", ["threadTitle"]],
+  "ccfbd72d7d89a8cc": ["Återställ subagent ", ["threadTitle"]],
   "361f4766debfdde5": ["Fäll ihop ", ["label"]],
   "4e611ce6c4dbc245": ["Fäll ut ", ["label"]],
   "8010960f69e95e07": ["Fäll ihop fasen ", ["title"], ", ", ["status"]],
@@ -11260,6 +11262,8 @@
       }
     ]
   ],
+  "0fb57a2acdc32c4b": "Arkivera subagent",
+  "600c074e26ea5d1e": "Återställ subagent",
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
   "46a1f59b084a6fbe": "Startar",
@@ -11294,6 +11298,7 @@
   "31c8f30f37ec949b": "Delegerad från en länkad miljö. Anslut till den för att öppna den överordnade tråden.",
   "a11ac76703e592b9": ["Öppna den överordnade agenten på ", ["label"]],
   "2f1833ad03b2c8e2": "Tidigare agenter",
+  "67a31be922d8ab65": "Arkiverade agenter",
   "a5e8accd9ab1ecdd": "Kunde inte merga tillbaka",
   "23d9cb78e50a71b5": "Kunde inte koppla från agentsessionen",
   "7816664d19416de2": ["Merga tillbaka till ", ["parentTitle"]],
@@ -11356,8 +11361,22 @@
   "92347683e33e9f02": "Vidarebefordra till den här datorn, för alla appar här",
   "3c7763243445b28d": "Stoppa server",
   "ab3eb29c2afd79f9": "Behöver svar",
+  "68476f3ab4812fad": "Arkiverade subagenter",
+  "34b15a588e4e0f23": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arkiverad"],
+        "other": [["count"], " arkiverade"]
+      }
+    ]
+  ],
   "bb587c71ad619254": "Kunde inte läsa in subagenter",
   "56a3cb02e961194c": "Inga subagenter ännu",
+  "46821d9496fa774b": "Alla subagenter är arkiverade",
+  "53d78ca767f50670": "Visa arkiverade",
+  "9e0e71048f2e77ca": "Arkiverade",
   "98221e86b713e652": "Kontrollerar…",
   "82bae19370780d87": "Kontrollera igen",
   "16a8dea865f34121": "Målprojekt",
@@ -17740,9 +17759,9 @@
   "82af8a0e0d14fc69": "Anpassad sök-URL",
   "31d7676b713825e4": "Använd %s där söktermerna ska stå.",
   "a34a786b38317a5a": "Ange en http- eller https-URL som innehåller %s. Sökningar använder DuckDuckGo tills dess.",
-  "990d57f287b68a18": "När du klickar på en länk till en pull request öppnas den i J3 Code. Stäng av för att öppna länkar till pull requests som vanliga länkar, hos din Git-värd.",
-  "7db68e9926f245ec": "Återställ Öppna pull requests i J3 Code till standard",
-  "90aa1603550454ad": "Öppna pull requests i J3 Code",
+  "f4d7cbb93dfa8ed8": "När du klickar på en länk till en pull request öppnas den i J3 Code. Stäng av för att öppna länkar till pull requests som vanliga länkar, hos din Git-värd.",
+  "621fe1bc8a106f17": "Återställ Öppna pull requests i J3 Code till standard",
+  "2f43b727508f71d5": "Öppna pull requests i J3 Code",
   "62017ef7b25bf4cd": "Enhetsinställningarna sparades inte i alla miljöer",
   "1fa14cc049b3d8bc": ["Kunde inte uppdatera ", ["environments"], "."],
   "b54d5742ca89d371": "Uppdatera",
@@ -17992,32 +18011,20 @@
   "49bce89fbd863d75": "Keep running in tray",
   "3c308ae0ad70a2b1": "Högerklicka på en tråd för att öppna den i ett eget fönster.",
   "d5955ff43dc976f4": "Fristående trådfönster",
-  "53d1365efb943e75": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på T3 Connect för att använda gästlänkar.",
-  "8d64869059ad6f90": "Gästlänkar",
   "612cd1682e2c6ea7": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns J3-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
   "b43641ed4dc3539a": "Arbetsflöden",
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
   "bb45f1f3e73b1a88": "Blandat",
-  "4674823505f89562": "Agenter når HTTP MCP-servrar via T3 Code, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
+  "b70ed74711bbd203": "Agenter når HTTP MCP-servrar via J3 Code, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
   "889c35cc22f62748": "MCP-gateway",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
   "852caba091be79ab": "På en Mac klonas nya worktrees från en utcheckning som cachas i J3-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
   "c883c4e2a030429c": "De valda datorerna använder olika lägen för återkoppling från agenter.",
   "81db114dcfa23e26": "Återkoppling från agenter",
-  "ec7623deed751c05": [
-    "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Kräver T3 Connect: logga in och länka den här datorn under",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Delning och åtkomst"
-    },
-    ". Om du stänger av det stoppas alla gästlänkar."
-  ],
-  "ce6a3933a976ac7e": [
+  "5ff463dcc58285a4": [
     "Låt enhetspanelen hyra simulatorer och emulatorer från din egen",
     " ",
     {
@@ -20236,7 +20243,6 @@
   "87826b0c9c56666e": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
   "c5fe746ec731243f": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren tal meddela läs upp meddelanden aktivitet steg",
   "6a6e92b79568d715": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren fönstertitel fliktitel alt tab aktivitetsfält trådstatus ordning arbetar godkännande",
-  "88a0f175a2ee5030": "beta dela gäst bjud in länk kollega titta t3 connect tunnel",
   "250a9fc4b7e8bbda": "beta arbetsflöde workflow beständiga körningar automatisering steg schema webhook mapp",
   "ad9c3407cab83d7a": "arbetsflöde historik lagring ta bort gamla överhoppade körningar webhook workflow history retention skipped runs",
   "68cb5aca87d53d1d": "beta mcp server gateway logga in oauth token claude codex anslutning proxy",

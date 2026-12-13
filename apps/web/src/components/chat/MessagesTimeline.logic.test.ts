@@ -1448,6 +1448,136 @@ describe("v2 run and attempt history", () => {
       ]);
       expect(rowIds(entries, "zen")).toEqual(["user-1", "assistant-summary", "assistant-final"]);
     });
+
+    it("keeps a Codex commentary explanation before t3_ask_user visible while folding work", () => {
+      const requestId = RuntimeRequestId.make("ask-confirm-1");
+      const phasedMessage = (
+        id: string,
+        text: string,
+        second: number,
+        phase: "commentary" | "final_answer",
+      ): TimelineEntry => ({
+        id,
+        kind: "message",
+        createdAt: at(second),
+        message: {
+          id: id as never,
+          role: "assistant",
+          text,
+          runId,
+          createdAt: at(second),
+          updatedAt: at(second),
+          streaming: false,
+        },
+        projectedItem: {
+          item: { id, type: "assistant_message", runId, phase, status: "completed" },
+        } as never,
+      });
+      const pendingQuestion = (answered: boolean): TimelineEntry => ({
+        id: "work-question",
+        kind: "work",
+        createdAt: at(7),
+        entry: {
+          id: "work-question",
+          createdAt: at(7),
+          runId,
+          label: answered ? "Answered questions" : "Input requested",
+          tone: "info",
+          itemType: "user_input_request",
+          toolLifecycleStatus: answered ? "completed" : "inProgress",
+          ...(answered
+            ? {
+                questionAnswer: {
+                  requestId,
+                  questionTextById: { split: "Proceed with this split?" },
+                  answers: { split: "Proceed" },
+                  attachmentsByQuestionId: {},
+                },
+              }
+            : {}),
+          projectedItem: {
+            item: {
+              id: "work-question",
+              type: "user_input_request",
+              runId,
+              requestId,
+              status: answered ? "completed" : "waiting",
+            },
+          } as never,
+        },
+      });
+      const todoUpdate: TimelineEntry = {
+        id: "work-todo",
+        kind: "work",
+        createdAt: at(5),
+        entry: {
+          id: "work-todo",
+          createdAt: at(5),
+          runId,
+          label: "Tasks 1/2",
+          tone: "info",
+          itemType: "todo_list",
+          projectedItem: {
+            item: { id: "work-todo", type: "todo_list", runId },
+          } as never,
+        },
+      };
+      const buildEntries = (answered: boolean): TimelineEntry[] => [
+        message("user-1", "user", "Explain preview tunnel and plan both fixes", 0),
+        phasedMessage("assistant-progress", "Inspecting files first.", 1, "commentary"),
+        tool("work-cmd-1", 2),
+        tool("work-cmd-2", 3),
+        phasedMessage(
+          "assistant-plan",
+          "Preview tunnel explanation and two-part plan.",
+          4,
+          "commentary",
+        ),
+        todoUpdate,
+        tool("work-ask", 6, "t3-code.t3_ask_user"),
+        pendingQuestion(answered),
+        phasedMessage("assistant-final", "Please choose in the card.", 8, "final_answer"),
+      ];
+
+      const pendingEntries = buildEntries(false);
+      expect(rowIds(pendingEntries)).toEqual([
+        "user-1",
+        "turn-fold:turn-1",
+        "assistant-plan",
+        "assistant-final",
+      ]);
+      expect(rowIds(pendingEntries, "zen")).toEqual([
+        "user-1",
+        "assistant-plan",
+        "assistant-final",
+      ]);
+      const expandedIds = deriveMessagesTimelineRows({
+        timelineEntries: pendingEntries,
+        expandedRunIds: new Set([runId]),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      }).map((row) => row.id);
+      expect(expandedIds).toEqual([
+        "user-1",
+        "turn-fold:turn-1",
+        "assistant-progress",
+        "work-toggle:work-cmd-1",
+        "assistant-plan",
+        "work-todo",
+        "work-toggle:work-ask",
+        "assistant-final",
+      ]);
+
+      const answeredEntries = buildEntries(true);
+      expect(rowIds(answeredEntries)).toEqual([
+        "user-1",
+        "turn-fold:turn-1",
+        "assistant-plan",
+        "work-question",
+        "assistant-final",
+      ]);
+    });
   });
 
   it("hides tool calls or everything but the final answer", () => {

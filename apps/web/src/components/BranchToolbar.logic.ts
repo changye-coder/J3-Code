@@ -412,8 +412,8 @@ export function isWorktreeChangeBlocked(input: {
 }
 
 type BranchPickerRow =
-  | { type: "heading"; group: "local" | "remote" }
-  | { type: "option"; value: string; index: number };
+  | { type: "heading"; group: "local" | "remote" | "subagent" }
+  | { type: "option"; value: string; index: number; indented?: true };
 
 export function getBranchPickerItems(input: {
   branches: Iterable<VcsRef>;
@@ -421,8 +421,15 @@ export function getBranchPickerItems(input: {
   createBranchItemValue?: string | null;
   checkoutPullRequestItemValue?: string | null;
   showSubagentWorktrees?: boolean;
+  subagentWorktreeCount?: number;
 }) {
   const sanitizedQuery = sanitizeNewRefName(input.normalizedQuery);
+  const matchesQuery = (name: string) =>
+    refSearchMatches(name, input.normalizedQuery) ||
+    (sanitizedQuery.length > 0 &&
+      sanitizedQuery !== input.normalizedQuery &&
+      refSearchMatches(name, sanitizedQuery));
+
   const local: VcsRef[] = [];
   const remote: VcsRef[] = [];
   const subagents: VcsRef[] = [];
@@ -434,11 +441,15 @@ export function getBranchPickerItems(input: {
   const filteredItems: string[] = [];
   const rows: BranchPickerRow[] = [];
   const rowIndexByOption: number[] = [];
-  const addOption = (value: string) => {
+  const addOption = (value: string, indented = false) => {
     const index = filteredItems.length;
     filteredItems.push(value);
     rowIndexByOption.push(rows.length);
-    rows.push({ type: "option", value, index });
+    rows.push(
+      indented
+        ? { type: "option", value, index, indented: true }
+        : { type: "option", value, index },
+    );
   };
 
   const addAction = (value: string | null | undefined) => {
@@ -450,30 +461,42 @@ export function getBranchPickerItems(input: {
   for (const [group, branches] of [
     ["local", local],
     ["remote", remote],
-    ["subagent", subagents],
   ] as const) {
     let hasHeading = false;
     for (const { name } of branches) {
       items.push(name);
-      if (group === "subagent" && !input.showSubagentWorktrees) continue;
-      if (
-        !refSearchMatches(name, input.normalizedQuery) &&
-        !(
-          sanitizedQuery.length > 0 &&
-          sanitizedQuery !== input.normalizedQuery &&
-          refSearchMatches(name, sanitizedQuery)
-        )
-      ) {
-        continue;
-      }
-      if (!hasHeading && group !== "subagent") {
+      if (!matchesQuery(name)) continue;
+      if (!hasHeading) {
         rows.push({ type: "heading", group });
         hasHeading = true;
       }
       addOption(name);
     }
   }
+
+  const matchingSubagents: string[] = [];
+  for (const { name } of subagents) {
+    items.push(name);
+    if (matchesQuery(name)) matchingSubagents.push(name);
+  }
+  const hasSubagentHeading =
+    matchingSubagents.length > 0 ||
+    (input.normalizedQuery.length === 0 && (input.subagentWorktreeCount ?? 0) > 0);
+  if (hasSubagentHeading) {
+    rows.push({ type: "heading", group: "subagent" });
+    if (input.showSubagentWorktrees) {
+      for (const name of matchingSubagents) {
+        addOption(name, true);
+      }
+    }
+  }
   addAction(input.createBranchItemValue);
 
-  return { items, filteredItems, rows, rowIndexByOption };
+  return {
+    items,
+    filteredItems,
+    rows,
+    rowIndexByOption,
+    matchingSubagentCount: matchingSubagents.length,
+  };
 }

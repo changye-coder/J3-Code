@@ -45,6 +45,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+import {
+  selectRetainedTurnFoldAssistantIds,
+  turnItemFoldReplyEntry,
+} from "@t3tools/shared/turnFoldReplies";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -14753,6 +14757,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           nodeId: NodeId,
           ordinal: number,
           toolName?: string,
+          input: unknown = null,
         ) =>
           store.apply({
             id: nextEventId(),
@@ -14779,7 +14784,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
                     status: "completed",
                     title: toolName,
                     toolName,
-                    input: null,
+                    input,
                     output: "ok",
                     startedAt: now,
                     completedAt: now,
@@ -14822,6 +14827,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               readonly sizeBytes: number;
             }>;
             readonly delivery?: "async";
+            readonly phase?: "commentary" | "partial_answer" | "final_answer";
           },
         ) =>
           Effect.gen(function* () {
@@ -14876,6 +14882,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
                 messageId,
                 text,
                 ...(options?.delivery === undefined ? {} : { delivery: options.delivery }),
+                ...(options?.phase === undefined ? {} : { phase: options.phase }),
                 streaming: false,
                 startedAt: now,
                 completedAt: now,
@@ -15543,6 +15550,218 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isTrue(selExpandedIds.has(String(selIntermediate.itemId)));
         assert.isFalse(selExpandedIds.has(String(selSubstantive.itemId)));
         assert.isFalse(selExpandedIds.has(String(selSignoff.itemId)));
+
+        // 7. A completed long turn (>150 work items) with a deferred-proxy `t3-code.tool_call`
+        // invoking a prompt tool (with no separate request card) retains BOTH the preceding
+        // commentary and the prompt tool in bounded snapshots and paged history, while an
+        // unrelated proxied tool (`t3_thread_read`) and its preceding commentary are deferred.
+        const proxyThread = ThreadId.make("thread:defer-inv:tool-call-proxy");
+        yield* createThread(proxyThread, "Deferred proxy prompt tool");
+        const runProxy = RunId.make("run:defer-inv:proxy");
+        const nodeProxy = NodeId.make("node:defer-inv:proxy");
+        const promptProxy = MessageId.make("msg:defer-inv:proxy:u");
+        yield* createCompletedRun(proxyThread, runProxy, nodeProxy, promptProxy, 1);
+        ord = 1;
+        yield* addUserPrompt(proxyThread, runProxy, nodeProxy, promptProxy, ord++, "Run checks");
+        for (let i = 0; i < 80; i += 1) {
+          yield* addWork(proxyThread, runProxy, nodeProxy, ord++);
+        }
+        const proxyProgress = yield* addAssistant(
+          proxyThread,
+          runProxy,
+          nodeProxy,
+          ord++,
+          "Checking another thread first.",
+          { phase: "commentary" },
+        );
+        const ordinaryProxyOrd = ord++;
+        yield* addWork(proxyThread, runProxy, nodeProxy, ordinaryProxyOrd, "t3-code.tool_call", {
+          name: "t3_thread_read",
+          arguments: { threadId: "thread-other" },
+        });
+        for (let i = 0; i < 80; i += 1) {
+          yield* addWork(proxyThread, runProxy, nodeProxy, ord++);
+        }
+        const proxyExplain = yield* addAssistant(
+          proxyThread,
+          runProxy,
+          nodeProxy,
+          ord++,
+          "Need an API token to run the remaining verification.",
+          { phase: "commentary" },
+        );
+        const promptProxyOrd = ord++;
+        yield* addWork(proxyThread, runProxy, nodeProxy, promptProxyOrd, "t3-code.tool_call", {
+          name: "request_secret",
+          arguments: { prompt: "API token" },
+        });
+        const proxyFinal = yield* addAssistant(
+          proxyThread,
+          runProxy,
+          nodeProxy,
+          ord++,
+          "Please provide the secret.",
+          { phase: "final_answer" },
+        );
+
+        const proxyTailRun = RunId.make("run:defer-inv:proxy-tail");
+        const proxyTailNode = NodeId.make("node:defer-inv:proxy-tail");
+        const proxyTailPrompt = MessageId.make("msg:defer-inv:proxy-tail:u");
+        yield* createCompletedRun(proxyThread, proxyTailRun, proxyTailNode, proxyTailPrompt, 2);
+        const proxyTailOrd = ord;
+        yield* addUserPrompt(
+          proxyThread,
+          proxyTailRun,
+          proxyTailNode,
+          proxyTailPrompt,
+          ord++,
+          "Next",
+        );
+        yield* addAssistant(proxyThread, proxyTailRun, proxyTailNode, ord++, "Done.");
+
+        const proxyWindow = yield* store.getThreadSnapshotWindow(proxyThread, {
+          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+          userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+          deferWork: "turn",
+        });
+        const proxyWindowRunRows = proxyWindow.projection.visibleTurnItems.filter(
+          (row) => row.item.runId === runProxy,
+        );
+        const proxyWindowIds = new Set(proxyWindowRunRows.map((row) => String(row.sourceItemId)));
+        assert.isFalse(proxyWindowIds.has(String(proxyProgress.itemId)));
+        assert.isFalse(proxyWindowIds.has(`item:${proxyThread}:tool:${ordinaryProxyOrd}`));
+        assert.isTrue(proxyWindowIds.has(String(proxyExplain.itemId)));
+        assert.isTrue(proxyWindowIds.has(`item:${proxyThread}:tool:${promptProxyOrd}`));
+        assert.isTrue(proxyWindowIds.has(String(proxyFinal.itemId)));
+        const clientRetainedFromWindow = selectRetainedTurnFoldAssistantIds(
+          proxyWindowRunRows.flatMap((row) => {
+            if (row.item.type === "user_message") return [];
+            if (row.item.type === "assistant_message") {
+              return [
+                {
+                  kind: "assistant" as const,
+                  id: String(row.sourceItemId),
+                  text: row.item.text,
+                  ...(row.item.phase === undefined ? {} : { phase: row.item.phase }),
+                },
+              ];
+            }
+            return [turnItemFoldReplyEntry(row.item)];
+          }),
+        );
+        assert.deepEqual([...clientRetainedFromWindow], [String(proxyExplain.itemId)]);
+
+        const proxyTailCursor = encodeThreadHistoryCursor({
+          snapshotSequence: 0,
+          sourceThreadId: proxyThread,
+          sourceItemId: TurnItemId.make(`item:${proxyThread}:u:${proxyTailOrd}`),
+          position: proxyTailOrd - 1,
+          ordinal: proxyTailOrd,
+        });
+        const proxyPage = yield* store.getThreadHistoryPage(
+          proxyThread,
+          proxyTailCursor,
+          undefined,
+          false,
+          "deferred-turns",
+        );
+        const proxyPageIds = new Set(proxyPage.items.map((row) => String(row.sourceItemId)));
+        assert.isFalse(proxyPageIds.has(String(proxyProgress.itemId)));
+        assert.isFalse(proxyPageIds.has(`item:${proxyThread}:tool:${ordinaryProxyOrd}`));
+        assert.isTrue(proxyPageIds.has(String(proxyExplain.itemId)));
+        assert.isTrue(proxyPageIds.has(`item:${proxyThread}:tool:${promptProxyOrd}`));
+        assert.isTrue(proxyPageIds.has(String(proxyFinal.itemId)));
+
+        // 8. Fallback SQL `work_segments` deferral (`deferWork: "work"`) and whitespace-only
+        // direct `input.name` proxy fallback keep user-prompt dynamic tools visible and aligned
+        // with `getThreadHistoryPage`.
+        const fallbackThread = ThreadId.make("thread:defer-inv:work-only-prompt");
+        yield* createThread(fallbackThread, "Work-only prompt tool deferral");
+        const runFallback = RunId.make("run:defer-inv:work-only");
+        const nodeFallback = NodeId.make("node:defer-inv:work-only");
+        const promptFallback = MessageId.make("msg:defer-inv:work-only:u");
+        yield* createCompletedRun(fallbackThread, runFallback, nodeFallback, promptFallback, 1);
+        ord = 1;
+        yield* addUserPrompt(
+          fallbackThread,
+          runFallback,
+          nodeFallback,
+          promptFallback,
+          ord++,
+          "Check fallback deferral",
+        );
+        for (let i = 0; i < 80; i += 1) {
+          yield* addWork(fallbackThread, runFallback, nodeFallback, ord++);
+        }
+        const directPromptOrd = ord++;
+        yield* addWork(fallbackThread, runFallback, nodeFallback, directPromptOrd, "t3_ask_user", {
+          question: "Continue?",
+        });
+        const whitespaceProxyOrd = ord++;
+        yield* addWork(
+          fallbackThread,
+          runFallback,
+          nodeFallback,
+          whitespaceProxyOrd,
+          "t3-code.tool_call",
+          {
+            name: "   ",
+            arguments: { name: "request_secret", prompt: "Token" },
+          },
+        );
+        for (let i = 0; i < 80; i += 1) {
+          yield* addWork(fallbackThread, runFallback, nodeFallback, ord++);
+        }
+        yield* addAssistant(fallbackThread, runFallback, nodeFallback, ord++, "All set.");
+
+        const fallbackWindow = yield* store.getThreadSnapshotWindow(fallbackThread, {
+          rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+          userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+          deferWork: "work",
+        });
+        const fallbackWindowIds = new Set(
+          fallbackWindow.projection.visibleTurnItems.map((row) => String(row.sourceItemId)),
+        );
+        assert.isTrue(fallbackWindowIds.has(`item:${fallbackThread}:tool:${directPromptOrd}`));
+        assert.isTrue(fallbackWindowIds.has(`item:${fallbackThread}:tool:${whitespaceProxyOrd}`));
+
+        const fallbackTailRun = RunId.make("run:defer-inv:work-only-tail");
+        const fallbackTailNode = NodeId.make("node:defer-inv:work-only-tail");
+        const fallbackTailPrompt = MessageId.make("msg:defer-inv:work-only-tail:u");
+        yield* createCompletedRun(
+          fallbackThread,
+          fallbackTailRun,
+          fallbackTailNode,
+          fallbackTailPrompt,
+          2,
+        );
+        const fallbackTailOrd = ord;
+        yield* addUserPrompt(
+          fallbackThread,
+          fallbackTailRun,
+          fallbackTailNode,
+          fallbackTailPrompt,
+          ord++,
+          "Next",
+        );
+        yield* addAssistant(fallbackThread, fallbackTailRun, fallbackTailNode, ord++, "Done.");
+        const fallbackTailCursor = encodeThreadHistoryCursor({
+          snapshotSequence: 0,
+          sourceThreadId: fallbackThread,
+          sourceItemId: TurnItemId.make(`item:${fallbackThread}:u:${fallbackTailOrd}`),
+          position: fallbackTailOrd - 1,
+          ordinal: fallbackTailOrd,
+        });
+        const fallbackPage = yield* store.getThreadHistoryPage(
+          fallbackThread,
+          fallbackTailCursor,
+          undefined,
+          false,
+          "deferred-turns",
+        );
+        const fallbackPageIds = new Set(fallbackPage.items.map((row) => String(row.sourceItemId)));
+        assert.isTrue(fallbackPageIds.has(`item:${fallbackThread}:tool:${directPromptOrd}`));
+        assert.isTrue(fallbackPageIds.has(`item:${fallbackThread}:tool:${whitespaceProxyOrd}`));
       }),
   );
 });
