@@ -96,14 +96,45 @@ function activityIcon(value: unknown): ToolActivityIcon | undefined {
   return undefined;
 }
 
+const T3_CODE_TOOL_SOURCE_KEYS = new Set([
+  "mcp:t3-code",
+  "mcp:t3_code",
+  "mcp:t3code",
+  "mcp:t3-code-direct",
+  "mcp:t3_code_direct",
+]);
+const T3_CODE_TOOL_SOURCE_NAMES = new Set([
+  "t3-code",
+  "t3_code",
+  "t3code",
+  "t3 code",
+  "t3-code-direct",
+  "t3_code_direct",
+  "t3 code direct",
+]);
+
+export function formatToolSourceDisplayName(key: string, name: string): string {
+  const normalizedKey = key.trim().toLowerCase();
+  const normalizedName = name.trim().toLowerCase();
+  if (
+    T3_CODE_TOOL_SOURCE_KEYS.has(normalizedKey) &&
+    T3_CODE_TOOL_SOURCE_NAMES.has(normalizedName)
+  ) {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+    return "J3 Code";
+  }
+  return name;
+}
+
 function activitySource(value: unknown): ToolActivitySource | undefined {
   const source = asRecord(value);
   const key = trimmedString(source?.key, 512);
-  const name = trimmedString(source?.name, 160);
+  const rawName = trimmedString(source?.name, 160);
   const kind = source?.kind;
-  if (!key || !name || (kind !== "browser" && kind !== "computer" && kind !== "integration")) {
+  if (!key || !rawName || (kind !== "browser" && kind !== "computer" && kind !== "integration")) {
     return undefined;
   }
+  const name = formatToolSourceDisplayName(key, rawName);
   const icon = activityIcon(source?.icon);
   return { key, name, kind, ...(icon ? { icon } : {}) };
 }

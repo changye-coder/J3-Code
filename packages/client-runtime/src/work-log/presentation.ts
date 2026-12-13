@@ -28,6 +28,7 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
 
+import { formatToolSourceDisplayName } from "./toolPresentation.ts";
 import {
   summarizeT3ToolCalls,
   t3ToolOutcomeLabel,
@@ -905,7 +906,11 @@ export function summarizeToolGroup(
   const labels = selected.map(({ label }) => label);
   if (sources.size > 0) {
     const sourceValues = [...sources.values()];
-    const sourceNames = [...new Set(sourceValues.map((source) => source.name))];
+    const sourceNames = [
+      ...new Set(
+        sourceValues.map((source) => formatToolSourceDisplayName(source.key, source.name)),
+      ),
+    ];
     const names = joinClauses(sourceNames, resolve);
     const allIntegrations = sourceValues.every((source) => source.kind === "integration");
     labels.unshift(

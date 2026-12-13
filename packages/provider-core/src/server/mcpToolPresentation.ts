@@ -1,6 +1,27 @@
 import type { ToolActivityIcon, ToolActivitySource } from "@t3tools/contracts";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 
+const J3_CODE_DISPLAY_NAME = "J3 Code";
+const T3_CODE_SERVER_ALIASES = new Set([
+  "t3-code",
+  "t3_code",
+  "t3code",
+  "t3 code",
+  "t3-code-direct",
+  "t3_code_direct",
+  "t3 code direct",
+]);
+
+function formatMcpServerDisplayName(server: string, candidate: string): string {
+  if (
+    T3_CODE_SERVER_ALIASES.has(server.toLowerCase()) &&
+    T3_CODE_SERVER_ALIASES.has(candidate.toLowerCase())
+  ) {
+    return J3_CODE_DISPLAY_NAME;
+  }
+  return candidate;
+}
+
 export function normalizeMcpText(value: unknown, maxLength = 160): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim().replace(/\s+/gu, " ");
@@ -43,11 +64,12 @@ export function mcpToolPresentation(input: {
     normalizeMcpText(input.title) ??
     (server && tool ? normalizeMcpText(tool.replace(/[_-]+/gu, " ")) : undefined);
   if (!server) return title ? { title } : {};
-  const name =
+  const rawName =
     normalizeMcpText(input.serverDisplayName) ??
     normalizeMcpText(source && Reflect.get(source, "name")) ??
     normalizeMcpText(server.replace(/[_-]+/gu, " ")) ??
     server;
+  const name = formatMcpServerDisplayName(server, rawName);
   const logoUrl =
     normalizeMcpHttpUrl(input.iconUrl) ??
     normalizeMcpHttpUrl(source && Reflect.get(source, "logoUrl"));

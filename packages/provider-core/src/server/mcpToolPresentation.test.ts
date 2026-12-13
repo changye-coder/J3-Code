@@ -15,4 +15,16 @@ describe("mcpToolPresentation", () => {
       toolSource: { key: "mcp:weather", name: "weather", kind: "integration" },
     });
   });
+
+  it("formats internal t3-code integration source names as J3 Code", () => {
+    expect(
+      mcpToolPresentation({
+        serverName: "t3-code",
+        toolName: "tool_search",
+      }),
+    ).toEqual({
+      title: "tool search",
+      toolSource: { key: "mcp:t3-code", name: "J3 Code", kind: "integration" },
+    });
+  });
 });

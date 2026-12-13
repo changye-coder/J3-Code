@@ -278,4 +278,20 @@ describe("summarizeToolGroup follow-on clauses", () => {
       "1 Befehl ausgeführt and code 1-mal durchsucht",
     );
   });
+
+  it("displays legacy t3 code integration sources as J3 Code", () => {
+    expect(
+      summarizeToolGroup([
+        {
+          id: "mcp-1",
+          createdAt: "2026-11-27T00:00:00.000Z",
+          label: "tool search",
+          tone: "tool",
+          itemType: "dynamic_tool",
+          toolLifecycleStatus: "completed",
+          toolSource: { key: "mcp:t3-code", name: "t3 code", kind: "integration" },
+        },
+      ]).summary,
+    ).toBe("Used J3 Code integration");
+  });
 });
