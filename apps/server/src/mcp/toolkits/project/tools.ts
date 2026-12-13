@@ -36,6 +36,7 @@ import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchServ
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
+import { HOST_APP_NAME } from "@t3tools/provider-core/server/runtimeInstructions";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
@@ -202,8 +203,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
 
 const ThreadImportTool = Tool.make("t3_thread_import", {
   ...shared,
-  description:
-    "Create a thread here that continues a conversation handed off from another T3 Code environment. `messages` become its history; `continuationPrompt` starts its first run. A retry with the same `source` returns the same thread.",
+  description: `Create a thread here that continues a conversation handed off from another ${HOST_APP_NAME} environment. \`messages\` become its history; \`continuationPrompt\` starts its first run. A retry with the same \`source\` returns the same thread.`,
   parameters: OrchestratorMcpThreadImportInput,
   success: OrchestratorMcpThreadImportResult,
   dependencies: [

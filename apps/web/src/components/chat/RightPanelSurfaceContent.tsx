@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense } from "react";
+import { CustomCommandDetailPanel } from "./CustomCommandDetailPanel";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
@@ -307,6 +308,8 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
+    case "custom-command":
+      return <CustomCommandDetailPanel key={surface.id} surface={surface} />;
     case "files":
     case "file": {
       const files = props.files;

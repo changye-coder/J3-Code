@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { SnapShotSource } from "./chatAttachment.ts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS, SnapShotSource } from "./chatAttachment.ts";
 
 import { AssistantCitation } from "./assistantCitations.ts";
 import {
@@ -51,6 +51,13 @@ export const COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS = 2_048;
 export const COMPOSER_CONTEXT_TAG_NAME_MAX_CHARS = 255;
 export const COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX = 50;
 export const COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX = 200;
+export const COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX = 50;
+export const COMPOSER_CONTEXT_CUSTOM_COMMAND_RAW_MAX_CHARS = PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
+export const COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_NAME_MAX_CHARS = 128;
+export const COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_VALUE_MAX_CHARS =
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
+export const COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAMS_MAX = 64;
+export const COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX_SERIALIZED_CHARS = 1_000_000;
 
 export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
@@ -327,10 +334,68 @@ export const GuestMessageAttribution = Schema.Struct({
 });
 export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
+export const CustomCommandInvocationParameterSource = Schema.Literals([
+  "provided",
+  "default",
+  "empty",
+]);
+export type CustomCommandInvocationParameterSource =
+  typeof CustomCommandInvocationParameterSource.Type;
+
+export const CustomCommandInvocationParameter = Schema.Struct({
+  name: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_NAME_MAX_CHARS),
+  ),
+  value: BoundedString(COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_VALUE_MAX_CHARS),
+  source: CustomCommandInvocationParameterSource,
+});
+export type CustomCommandInvocationParameter = typeof CustomCommandInvocationParameter.Type;
+
+/**
+ * Snapshot of one custom slash command expanded into a user message's `text`.
+ * Offsets slice the expanded prompt directly from `message.text`, avoiding duplicate long text.
+ */
+export const CustomCommandInvocation = Schema.Struct({
+  id: ComposerContextId,
+  commandName: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  rawInvocation: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_CUSTOM_COMMAND_RAW_MAX_CHARS),
+  ),
+  expandedStart: NonNegativeInt,
+  expandedEnd: NonNegativeInt,
+  parameters: Schema.Array(CustomCommandInvocationParameter).check(
+    Schema.isMaxLength(COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAMS_MAX),
+  ),
+}).check(Schema.makeFilter((record) => record.expandedEnd >= record.expandedStart));
+export type CustomCommandInvocation = typeof CustomCommandInvocation.Type;
+
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  customCommands: Schema.optional(
+    Schema.Array(Schema.Unknown)
+      .check(
+        Schema.isMaxLength(COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX),
+        Schema.makeFilter((invocations) => {
+          try {
+            return (
+              JSON.stringify(invocations).length <=
+              COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX_SERIALIZED_CHARS
+            );
+          } catch {
+            return false;
+          }
+        }),
+      )
+      .pipe(Schema.decodeTo(ForwardCompatibleArray(CustomCommandInvocation)))
+      .check(
+        Schema.makeFilter(
+          (invocations) =>
+            new Set(invocations.map((invocation) => invocation.id)).size === invocations.length,
+        ),
+      ),
+  ),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

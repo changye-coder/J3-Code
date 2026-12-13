@@ -3718,4 +3718,115 @@ describe("AcpRegistryAdapterV2", () => {
       assert.equal(spawned, restarts ? 2 : 1);
     }).pipe(Effect.provide(layerTest)),
   );
+
+  it.effect(
+    "sends J3 Code host identity (without T3 Code leaks) in ACP initialize and session/prompt for acpRegistry",
+    () =>
+      Effect.gen(function* () {
+        const session = yield* openClaudeReplaySession(
+          [
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "initialize", params: "<any>" },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "initialize",
+                result: {
+                  protocolVersion: 1,
+                  agentCapabilities: { mcpCapabilities: { http: true } },
+                  authMethods: [],
+                  agentInfo: { name: "deepseek-harness", version: "1.0.0" },
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "session/new", params: "<any>" },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/new",
+                result: { sessionId: CLAUDE_ROOT_SESSION },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "session/prompt", params: "<any>" },
+            },
+            claudeFrames.update(CLAUDE_ROOT_SESSION, {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "我是运行在 J3 Code 中的 DeepSeek 模型。" },
+            }),
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/prompt",
+                result: { stopReason: "end_turn" },
+              },
+            },
+            claudeFrames.closeRequest,
+            claudeFrames.closed,
+          ],
+          undefined,
+          false,
+          { source: "local", commandPath: "deepseek-harness" },
+        );
+        const baseTurn = session.turnInput(1);
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-deepseek-identity"),
+          threadId: baseTurn.threadId,
+          providerSessionId:
+            session.providerThread.providerSessionId ?? "session-deepseek-identity",
+          providerInstanceId: session.providerThread.providerInstanceId,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer identity-test-token",
+          browserToolsAvailable: false,
+        });
+        yield* session.runtime.startTurn({
+          ...baseTurn,
+          modelSelection: {
+            instanceId: session.providerThread.providerInstanceId,
+            model: "deepseek-chat",
+          },
+          message: {
+            ...baseTurn.message,
+            text: "你是谁？你知道 J3 Code 吗？",
+          },
+        });
+        assert.equal((yield* session.terminal).status, "completed");
+
+        const sentFrames: Array<{
+          readonly method?: string;
+          readonly params?: {
+            readonly clientInfo?: { readonly name?: string; readonly title?: string };
+            readonly prompt?: ReadonlyArray<{ readonly type?: string; readonly text?: string }>;
+          };
+        }> = [];
+        while (true) {
+          const next = yield* Queue.poll(session.outgoing);
+          if (Option.isNone(next)) break;
+          sentFrames.push(next.value as (typeof sentFrames)[number]);
+        }
+
+        const initializeFrame = sentFrames.find((frame) => frame.method === "initialize");
+        assert.equal(initializeFrame?.params?.clientInfo?.name, "j3-code");
+        assert.equal(initializeFrame?.params?.clientInfo?.title, "J3 Code");
+
+        const promptFrame = sentFrames.find((frame) => frame.method === "session/prompt");
+        const promptBlocks = (promptFrame?.params?.prompt ?? []).map((block) => block.text ?? "");
+        const combinedPrompt = promptBlocks.join("\n\n");
+        assert.include(combinedPrompt, "J3 Code");
+        assert.include(combinedPrompt, "deepseek-chat");
+        assert.notInclude(combinedPrompt, "T3 Code");
+        // Internal tags and tool names stay intact.
+        assert.include(combinedPrompt, "<t3_code_instructions>");
+        assert.include(combinedPrompt, "<runtime_info>");
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
 });

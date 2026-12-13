@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -9,7 +9,7 @@ import {
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   EnvironmentId,
   ProjectId,
@@ -21,19 +21,49 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import {
+  buildComposerMentionUserSignals,
+  collectComposerMentionPriorityPaths,
+} from "@t3tools/client-runtime/state/composer-file-mentions";
+import {
+  rankComposerFileEntries,
+  scoreComposerFileQuery,
+} from "@t3tools/shared/composerFileMentions";
+import { isWindowsAbsolutePath } from "@t3tools/shared/path";
+import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
+import {
+  useComposerFileMentionsStore,
+  useWorkspaceComposerFileMentions,
+} from "../../composerFileMentionsStore";
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
+  isProviderSkillUserInvocable,
 } from "@t3tools/client-runtime/providerSkills";
+import {
+  BUILTIN_SLASH_COMMAND_ALIASES,
+  collectReservedSlashCommandNames,
+  compareProviderSlashCommands,
+  resolveProviderSlashCommandPresentation,
+} from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  formatCustomCommandParameterLabel,
+  selectEffectiveCustomCommands,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import { resolveProviderSkillPresentation } from "@t3tools/client-runtime/skill-presentation";
+import {
+  composerSkillTargetKey,
+  normalizeSkillLocaleKey,
+} from "@t3tools/client-runtime/state/composer-skills";
+import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
+import { useHiddenSkillKeys, useSkillLocalizedOverrides } from "../../composerSkillsStore";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
@@ -78,6 +108,7 @@ export function useComposerMenuItems({
   freshSessionAvailable,
   compactSlashCommandAvailable,
   selectedProvider,
+  selectedProviderDisplayName,
   selectedProviderSkills,
   selectedProviderSlashCommands,
   showSkillsInSlashMenu,
@@ -98,6 +129,7 @@ export function useComposerMenuItems({
   readonly freshSessionAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly selectedProvider: ProviderDriverKind;
+  readonly selectedProviderDisplayName?: string | null | undefined;
   readonly selectedProviderSkills: ServerProvider["skills"];
   readonly selectedProviderSlashCommands: ServerProvider["slashCommands"];
   readonly showSkillsInSlashMenu: boolean;
@@ -109,7 +141,35 @@ export function useComposerMenuItems({
   };
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const messages = useMessages();
+  const normalizedLocale = normalizeSkillLocaleKey(locale);
+  const hiddenSkillKeyList = useHiddenSkillKeys({
+    environmentId,
+    providerDriver: selectedProvider,
+  });
+  const hiddenSkillKeys = new Set(hiddenSkillKeyList);
+  const localizedSkillOverrides = useSkillLocalizedOverrides();
+  const customCommandsState = useComposerCustomCommandsStore();
+  const invocableProviderSkills = selectedProviderSkills.filter(isProviderSkillUserInvocable);
+  const skillTargetKeyFor = (skill: ServerProvider["skills"][number]) =>
+    composerSkillTargetKey({
+      environmentId,
+      providerDriver: selectedProvider,
+      cwd: gitCwd,
+      skill,
+    });
+  const isSkillHidden = (skill: ServerProvider["skills"][number]) =>
+    hiddenSkillKeys.has(skillTargetKeyFor(skill));
+  const hiddenSkillCount = invocableProviderSkills.filter(isSkillHidden).length;
+  const visibleInvocableSkillCount = invocableProviderSkills.length - hiddenSkillCount;
+  const presentSkill = (skill: ServerProvider["skills"][number]) =>
+    resolveProviderSkillPresentation(skill, {
+      resolve: messages,
+      customOverride: localizedSkillOverrides[skillTargetKeyFor(skill)]?.[normalizedLocale] ?? null,
+      cwd: gitCwd,
+      providerDisplayName: selectedProviderDisplayName,
+    });
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
@@ -143,14 +203,44 @@ export function useComposerMenuItems({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
+  const mentionScope = isPathTrigger && gitCwd !== null ? { environmentId, cwd: gitCwd } : null;
+  const workspaceMentionState = useWorkspaceComposerFileMentions(mentionScope);
+  const mentionPriorityPaths = collectComposerMentionPriorityPaths(workspaceMentionState);
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
       cwd: isPathTrigger ? gitCwd : null,
       query: isPathTrigger ? pathTriggerQuery : null,
+      priorityPaths: mentionPriorityPaths,
     },
     messages,
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes persisted pin/recent paths the server confirmed are missing or invalid for this exact scope
+  useEffect(() => {
+    const missingScope = workspaceEntries.missingPriorityPathsScope;
+    if (
+      !mentionScope ||
+      !missingScope ||
+      workspaceEntries.isPending ||
+      missingScope.environmentId !== mentionScope.environmentId ||
+      missingScope.cwd !== mentionScope.cwd ||
+      workspaceEntries.missingPriorityPaths.length === 0
+    ) {
+      return;
+    }
+    const requestedSet = new Set(missingScope.requestedPaths);
+    const confirmedMissing = workspaceEntries.missingPriorityPaths.filter((entryPath) =>
+      requestedSet.has(entryPath),
+    );
+    if (confirmedMissing.length === 0) return;
+    useComposerFileMentionsStore.getState().pruneMissingPaths(mentionScope, confirmedMissing);
+  }, [
+    mentionScope,
+    workspaceEntries.isPending,
+    workspaceEntries.missingPriorityPaths,
+    workspaceEntries.missingPriorityPathsScope,
+  ]);
 
   const pullRequestListTargets =
     composerTriggerKind !== "pull-request" ||
@@ -213,7 +303,7 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
-      return [
+      const nonFileItems: ComposerCommandItem[] = [
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,
@@ -251,9 +341,34 @@ export function useComposerMenuItems({
           pathKind: "directory" as const,
           searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
         })),
-        ...workspaceEntries.entries.map((entry) => ({
+      ];
+
+      const caseInsensitivePaths = gitCwd !== null && isWindowsAbsolutePath(gitCwd);
+      const mentionSignals = buildComposerMentionUserSignals(workspaceMentionState);
+      const pinnedKeySet = new Set(
+        workspaceMentionState.pinned.map((entry) =>
+          caseInsensitivePaths ? entry.path.toLowerCase() : entry.path,
+        ),
+      );
+      const rankedWorkspaceEntries = rankComposerFileEntries(workspaceEntries.entries, {
+        query: composerTrigger.query,
+        signals: mentionSignals,
+        nowMs: now,
+        caseInsensitivePaths,
+      });
+      const trimmedPathQuery = composerTrigger.query.trim();
+      const isExplicitPathSyntaxQuery =
+        trimmedPathQuery.includes("/") ||
+        trimmedPathQuery.includes("\\") ||
+        trimmedPathQuery.startsWith("./");
+
+      const prioritizedWorkspaceItems: ComposerCommandItem[] = [];
+      const secondaryWorkspaceItems: ComposerCommandItem[] = [];
+      for (const entry of rankedWorkspaceEntries) {
+        const entryKey = caseInsensitivePaths ? entry.path.toLowerCase() : entry.path;
+        const item: ComposerCommandItem = {
           id: `path:${entry.kind}:${entry.path}`,
-          type: "path" as const,
+          type: "path",
           path: entry.path,
           pathKind: entry.kind,
           searchTarget: workspaceEntries.searchedTarget,
@@ -261,8 +376,25 @@ export function useComposerMenuItems({
           description: entry.path
             .slice(0, Math.max(0, entry.path.lastIndexOf("/")))
             .normalize("NFC"),
-        })),
-      ];
+          pinnable: gitCwd !== null,
+          pinned: pinnedKeySet.has(entryKey),
+          isWorkspaceEntry: true,
+        };
+        const queryScore =
+          trimmedPathQuery.length > 0
+            ? scoreComposerFileQuery(entry.path, entry.kind, trimmedPathQuery)
+            : null;
+        if (
+          queryScore !== null &&
+          (queryScore.tier === 0 || (isExplicitPathSyntaxQuery && queryScore.tier <= 1))
+        ) {
+          prioritizedWorkspaceItems.push(item);
+        } else {
+          secondaryWorkspaceItems.push(item);
+        }
+      }
+
+      return [...prioritizedWorkspaceItems, ...nonFileItems, ...secondaryWorkspaceItems];
     }
     if (composerTrigger.kind === "slash-command") {
       const builtInSlashCommandItems = [
@@ -270,6 +402,8 @@ export function useComposerMenuItems({
           id: "slash:model",
           type: "slash-command",
           command: "model",
+          sourceKind: "builtin",
+          aliases: BUILTIN_SLASH_COMMAND_ALIASES.model,
           label: "/model",
           description: gt`Switch response model for this thread`,
         },
@@ -279,6 +413,8 @@ export function useComposerMenuItems({
                 id: "slash:side",
                 type: "slash-command",
                 command: "side",
+                sourceKind: "builtin",
+                aliases: BUILTIN_SLASH_COMMAND_ALIASES.side,
                 label: "/side",
                 description: sideChatDisabledReason ?? gt`Ask a side question in a new side chat`,
               },
@@ -286,6 +422,8 @@ export function useComposerMenuItems({
                 id: "slash:btw",
                 type: "slash-command",
                 command: "btw",
+                sourceKind: "builtin",
+                aliases: BUILTIN_SLASH_COMMAND_ALIASES.btw,
                 label: "/btw",
                 description: sideChatDisabledReason ?? gt`Same as /side`,
               },
@@ -297,63 +435,143 @@ export function useComposerMenuItems({
                 id: "slash:clear",
                 type: "slash-command",
                 command: "clear",
+                sourceKind: "builtin",
+                aliases: BUILTIN_SLASH_COMMAND_ALIASES.clear,
                 label: "/clear",
                 description: gt`Start a fresh session; earlier messages stay visible`,
               },
             ] as const)
           : []),
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
+
       const slashMenuSkills = getProviderSkillsForSlashMenu(
         selectedProviderSkills,
         showSkillsInSlashMenu,
-      );
-      const providerSlashCommandItems = getProviderSlashCommandsForSlashMenu(
+      ).filter((skill) => !isSkillHidden(skill));
+
+      const rawProviderSlashCommands = getProviderSlashCommandsForSlashMenu(
         selectedProviderSlashCommands,
         selectedProviderSkills,
-      ).map((command) => ({
-        id: `provider-slash-command:${selectedProvider}:${command.name}`,
-        type: "provider-slash-command" as const,
-        provider: selectedProvider,
-        command,
-        label: `/${command.name}`,
-        description: command.description ?? command.input?.hint ?? gt`Run provider command`,
-      }));
+      )
+        // T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live.
+        .filter(
+          (command) =>
+            (command.name !== "compact" || compactSlashCommandAvailable) &&
+            (command.name !== "clear" || !freshSessionAvailable),
+        )
+        .sort(compareProviderSlashCommands);
+
+      const builtInProviderItems: Array<
+        Extract<ComposerCommandItem, { type: "provider-slash-command" }>
+      > = [];
+      const providerSlashCommandItems: Array<
+        Extract<ComposerCommandItem, { type: "provider-slash-command" }>
+      > = [];
+      for (const command of rawProviderSlashCommands) {
+        const presentation = resolveProviderSlashCommandPresentation(command, {
+          driver: selectedProvider,
+          providerDisplayName: selectedProviderDisplayName,
+          resolve: messages,
+        });
+        const item: Extract<ComposerCommandItem, { type: "provider-slash-command" }> = {
+          id: `provider-slash-command:${selectedProvider}:${command.name}`,
+          type: "provider-slash-command",
+          provider: selectedProvider,
+          providerDisplayName: selectedProviderDisplayName ?? selectedProvider,
+          sourceKind: presentation.sourceKind,
+          aliases: presentation.aliases,
+          command,
+          label: `/${command.name}`,
+          description: presentation.description,
+        };
+        if (presentation.sourceKind === "builtin") {
+          builtInProviderItems.push(item);
+        } else {
+          providerSlashCommandItems.push(item);
+        }
+      }
+
+      const reservedSlashNames = collectReservedSlashCommandNames(rawProviderSlashCommands);
+      const customWorkspaceScope = gitCwd !== null ? { environmentId, cwd: gitCwd } : null;
+      const customCommandItems: Array<Extract<ComposerCommandItem, { type: "custom-command" }>> =
+        selectEffectiveCustomCommands(
+          customCommandsState,
+          customWorkspaceScope,
+          reservedSlashNames,
+        ).map((command) => ({
+          id: `custom-command:${command.scope}:${command.id}`,
+          type: "custom-command",
+          command,
+          sourceKind: command.scope === "project" ? "custom-project" : "custom-personal",
+          label: `/${command.name}`,
+          parameterHint:
+            command.parameters.length > 0
+              ? `(${command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`
+              : undefined,
+          description: command.description || gt`Custom prompt command`,
+        }));
+
       const query = composerTrigger.query.trim().toLowerCase();
-      const skillItems = slashMenuSkills.map((skill) => ({
-        id: `skill:${selectedProvider}:${skill.name}`,
-        type: "skill" as const,
-        provider: selectedProvider,
-        skill,
-        label: `/skill:${skill.name}`,
-        description:
-          skill.shortDescription ??
-          skill.description ??
-          (skill.scope ? gt`${{ scope: skill.scope }} skill` : ""),
-      }));
-      // T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live.
-      const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
-        (item) =>
-          (item.command.name !== "compact" || compactSlashCommandAvailable) &&
-          (item.command.name !== "clear" || !freshSessionAvailable),
-      );
+      const skillItems = slashMenuSkills.map((skill) => {
+        const presentation = presentSkill(skill);
+        return {
+          id: `skill:${selectedProvider}:${skill.name}`,
+          type: "skill" as const,
+          provider: selectedProvider,
+          skill,
+          presentation,
+          label: `/skill:${skill.name}`,
+          description:
+            presentation.description || (skill.scope ? gt`${{ scope: skill.scope }} skill` : ""),
+        };
+      });
       const slashCommandItems = slashCommandItemsForPromptPosition(
-        [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
+        [
+          ...builtInSlashCommandItems,
+          ...builtInProviderItems,
+          ...customCommandItems,
+          ...providerSlashCommandItems,
+          ...skillItems,
+        ],
         composerTrigger.rangeStart === 0,
       );
       return searchSlashCommandItems(slashCommandItems, query);
     }
     if (composerTrigger.kind === "skill") {
-      return searchProviderSkills(selectedProviderSkills, composerTrigger.query).map((skill) => ({
-        id: `skill:${selectedProvider}:${skill.name}`,
-        type: "skill" as const,
-        provider: selectedProvider,
-        skill,
-        label: formatProviderSkillDisplayName(skill),
-        description:
-          skill.shortDescription ??
-          skill.description ??
-          (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
-      }));
+      const presentationsByName = new Map(
+        invocableProviderSkills.map((skill) => [skill.name, presentSkill(skill)]),
+      );
+      return searchProviderSkills(
+        selectedProviderSkills,
+        composerTrigger.query,
+        Number.POSITIVE_INFINITY,
+        {
+          isHidden: isSkillHidden,
+          getContext: (skill) => {
+            const presentation = presentationsByName.get(skill.name);
+            return presentation
+              ? {
+                  localizedTitle: presentation.title,
+                  localizedDescription: presentation.description,
+                  extraTerms: presentation.searchTerms,
+                }
+              : undefined;
+          },
+        },
+      ).map((skill) => {
+        const presentation = presentationsByName.get(skill.name) ?? presentSkill(skill);
+        return {
+          id: `skill:${selectedProvider}:${skill.name}`,
+          type: "skill" as const,
+          provider: selectedProvider,
+          skill,
+          presentation,
+          label: presentation.title,
+          description:
+            presentation.description ||
+            (skill.scope ? gt`${{ scope: skill.scope }} skill` : gt`Run provider skill`),
+        };
+      });
     }
     if (
       composerTrigger.kind === "pull-request" &&
@@ -439,7 +657,13 @@ export function useComposerMenuItems({
         exactPullRequestLookup.isPending));
   const emptyState = (() => {
     if (composerTriggerKind === "skill") {
-      return gt`No skills found. Try / to browse provider commands.`;
+      if (visibleInvocableSkillCount === 0 && hiddenSkillCount > 0) {
+        return gt`All skills are hidden. Open Manage skills to restore them or create a new skill.`;
+      }
+      if (composerTrigger?.query.trim()) {
+        return gt`No matching skills. Try another name, $id, or open Manage skills.`;
+      }
+      return gt`No skills found for this workspace yet. Create or import one in Manage skills.`;
     }
     if (composerTriggerKind === "pull-request") {
       if (pullRequestProjectId === null || pullRequestRepository === null) {
@@ -457,8 +681,8 @@ export function useComposerMenuItems({
     }
     return composerTriggerKind === "path"
       ? gt`No matching files or folders.`
-      : gt`No matching command.`;
+      : gt`No matching command. Search by English command name, or create a custom command.`;
   })();
 
-  return { items, isLoading, emptyState };
+  return { items, isLoading, emptyState, hiddenSkillCount };
 }

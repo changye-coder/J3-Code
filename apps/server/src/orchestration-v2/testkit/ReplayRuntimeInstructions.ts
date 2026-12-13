@@ -15,8 +15,14 @@ export function materializeReplayTranscriptRuntimeInstructions(
           ? "acpRegistry"
           : runtime.driver === "fx"
             ? "fx"
-            : undefined;
+            : runtime.driver === "muse"
+              ? "Muse Code"
+              : undefined;
   if (harness === undefined) return transcript;
+  const runtimeInfoTag = (value: string) =>
+    /<runtime_info>[\s\S]*?<\/runtime_info>/.exec(value)?.[0];
+  const replaceRuntimeInfoTag = (text: string, replacement: string) =>
+    text.replace(/<runtime_info>[\s\S]*?<\/runtime_info>/, () => replacement);
   const instructions = buildRuntimeInstructions({ harness, model: runtime.model });
   // The notes name the model, so each prompt expects the ones for its session's current model.
   const sessionModels = new Map<unknown, string>();
@@ -171,6 +177,45 @@ export function materializeReplayTranscriptRuntimeInstructions(
       if (entry.type !== "expect_outbound") return entry;
       const frame = entry.frame;
       if (typeof frame !== "object" || frame === null) return entry;
+      if (runtime.driver === "muse") {
+        const museParams = "params" in frame && isRecord(frame.params) ? frame.params : undefined;
+        if (
+          "method" in frame &&
+          frame.method === "turn/start" &&
+          museParams !== undefined &&
+          Array.isArray(museParams.input)
+        ) {
+          const effort =
+            typeof museParams.reasoningEffort === "string" ? museParams.reasoningEffort : undefined;
+          const expectedTag = runtimeInfoTag(
+            buildRuntimeInstructions({
+              harness,
+              model: runtime.model,
+              ...(effort === undefined ? {} : { reasoningEffort: effort }),
+              pullRequestLinking: false,
+            }),
+          );
+          if (expectedTag !== undefined) {
+            return {
+              ...entry,
+              frame: {
+                ...frame,
+                params: {
+                  ...museParams,
+                  input: museParams.input.map((part: unknown) => {
+                    const text = promptPartText(part);
+                    if (text === undefined || !text.includes("<runtime_info>") || !isRecord(part)) {
+                      return part;
+                    }
+                    return { ...part, text: replaceRuntimeInfoTag(text, expectedTag) };
+                  }),
+                },
+              },
+            };
+          }
+        }
+        return entry;
+      }
       if (runtime.driver === "cursor" && "type" in frame) {
         if (frame.type === "agent.close") {
           deliveredNotes.clear();
@@ -291,12 +336,20 @@ export function materializeReplayTranscriptRuntimeInstructions(
         }
         const lastText = promptPartText(prompt.at(-1));
         const expected = notesFor(promptSessionId);
+        const expectedTag = runtimeInfoTag(expected);
+        const recordedMatches =
+          lastText === expected || lastText?.startsWith("<runtime_info>") === true;
+        const rewrittenRecorded =
+          lastText !== undefined &&
+          lastText !== expected &&
+          lastText.startsWith("<runtime_info>") &&
+          !lastText.startsWith("<runtime_info><any>") &&
+          expectedTag !== undefined
+            ? replaceRuntimeInfoTag(lastText, expectedTag)
+            : undefined;
         // A recording that switched models mid-thread already carries the
         // instructions for the model each prompt ran on.
-        const recordedNotes =
-          lastText === expected || lastText?.startsWith("<runtime_info>") === true
-            ? lastText
-            : undefined;
+        const recordedNotes = recordedMatches ? (rewrittenRecorded ?? lastText) : undefined;
         const resend =
           recordedNotes === undefined && deliveredNotes.get(promptSessionId) !== expected;
         pendingPrompt = {
@@ -305,6 +358,18 @@ export function materializeReplayTranscriptRuntimeInstructions(
           notes: recordedNotes !== undefined || resend ? expected : undefined,
           compactionsAtSend: compactionCounts.get(promptSessionId) ?? 0,
         };
+        if (rewrittenRecorded !== undefined) {
+          return {
+            ...entry,
+            frame: {
+              ...frame,
+              params: {
+                ...frame.params,
+                prompt: [...prompt.slice(0, -1), { type: "text", text: rewrittenRecorded }],
+              },
+            },
+          };
+        }
         if (!resend) return entry;
         return {
           ...entry,

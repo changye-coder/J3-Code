@@ -78,10 +78,20 @@ export function getProviderSlashCommandsForSlashMenu(
 }
 
 export function resolveProviderSkillSourceKind(
-  skill: Pick<ServerProviderSkill, "path" | "scope">,
+  skill: Pick<ServerProviderSkill, "path" | "scope"> & { readonly name?: string | undefined },
 ): ProviderSkillSourceKind {
   const normalizedPath = normalizePathSeparators(skill.path);
-  if (normalizedPath.includes("/.codex/plugins/") || normalizedPath.includes("/.agents/plugins/")) {
+  const loweredPath = normalizedPath.toLowerCase();
+  const loweredName = skill.name?.trim().toLowerCase() ?? "";
+  if (
+    loweredPath.includes("/.codex/plugins/") ||
+    loweredPath.includes("/.agents/plugins/") ||
+    loweredPath.includes("/.claude/plugins/") ||
+    loweredPath.includes("/.gemini/plugins/") ||
+    loweredPath.includes("/.antigravity-plugin/") ||
+    loweredPath.includes("/skills/synced/") ||
+    loweredName.startsWith("anthropic-skills:")
+  ) {
     return "app";
   }
 

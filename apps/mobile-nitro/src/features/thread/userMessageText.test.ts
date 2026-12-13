@@ -1,3 +1,8 @@
+import {
+  buildCustomCommandDisplayMarkdown,
+  resolveCustomCommandInvocations,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import { ComposerContextId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { userMessageMarkdown } from "./userMessageText.ts";
@@ -30,6 +35,27 @@ describe("userMessageMarkdown", () => {
     ).toBe("-config.ts https://example.com");
     expect(userMessageMarkdown("title\n[===](t3-context://v1/mention/ctx3)", "title\n===")).toBe(
       "title\n\\===",
+    );
+  });
+
+  it("keeps custom command display links intact when arguments contain context refs, pipes, or lone CRs", () => {
+    const expanded = "EXPANDED_BODY";
+    const fullText = `| ${expanded} | and [other.txt](t3-context://v1/file/ctx2)`;
+    const start = "| ".length;
+    const resolved = resolveCustomCommandInvocations(fullText, [
+      {
+        id: ComposerContextId.make("cmd_1"),
+        commandName: "review",
+        rawInvocation: '/review("a | b\r\r", [notes.txt](t3-context://v1/file/ctx1))',
+        expandedStart: start,
+        expandedEnd: start + expanded.length,
+        parameters: [],
+      },
+    ]);
+    const display = buildCustomCommandDisplayMarkdown(fullText, resolved.invocations);
+    const rendered = userMessageMarkdown(display.markdown, display.markdown);
+    expect(rendered).toBe(
+      '| [/review\\("a \\| b  ", notes.txt\\)](t3-custom-command://v1/0/cmd_1) | and other.txt',
     );
   });
 });

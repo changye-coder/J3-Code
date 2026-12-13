@@ -102,6 +102,8 @@ import {
   ProjectReadFileError,
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
+  ProjectCreateSkillError,
+  ProjectDeleteSkillError,
   ProjectWriteFileError,
   ProjectMutationError,
   ProviderUploadFeedbackError,
@@ -269,6 +271,7 @@ import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalW
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as WorkspaceSkills from "./workspace/WorkspaceSkills.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -2164,6 +2167,7 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const workspaceSkills = yield* WorkspaceSkills.WorkspaceSkills;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -4061,6 +4065,32 @@ export const layerWsRpc = (
                   cwd: input.cwd,
                   relativePath: input.relativePath,
                   ...projectFileFailureContext(cause),
+                  cause,
+                }),
+            ),
+          ),
+        [WS_METHODS.projectsCreateSkill]: (input) =>
+          workspaceSkills.createSkill(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectCreateSkillError({
+                  cwd: cause.cwd,
+                  relativePath: cause.relativePath,
+                  reason: cause.reason,
+                  message: cause.message,
+                  cause,
+                }),
+            ),
+          ),
+        [WS_METHODS.projectsDeleteSkill]: (input) =>
+          workspaceSkills.deleteSkill(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectDeleteSkillError({
+                  cwd: cause.cwd,
+                  relativePath: cause.relativePath,
+                  reason: cause.reason,
+                  message: cause.message,
                   cause,
                 }),
             ),

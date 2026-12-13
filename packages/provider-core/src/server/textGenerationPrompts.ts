@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import { limitTitleMessage } from "./threadTitleContext.ts";
 import type { BranchNamingOptions, ChatAttachment } from "@t3tools/contracts";
 
+import { HOST_APP_NAME } from "./runtimeInstructions.ts";
 import { limitSection } from "./textGenerationUtils.ts";
 import type { ReviewGuideStackLayer } from "./textGeneration.ts";
 import type { TextGenerationPolicy } from "@t3tools/provider-core/server/textGenerationPolicy";
@@ -420,7 +421,7 @@ function initialThreadTitlePrompt(
   projectTitle: string | undefined,
   hasInstructions: boolean,
 ): string {
-  return `Generate a title that will help the user recognize this T3 Code thread weeks later.
+  return `Generate a title that will help the user recognize this ${HOST_APP_NAME} thread weeks later.
 Return JSON with keys title and needsRefinement.
 Set needsRefinement to true only if the subject is still unknown, such as an unresolved link, "fix this", or an unexplained attachment. Otherwise set it to false.
 
@@ -454,7 +455,7 @@ function regenerateThreadTitlePrompt(
   projectTitle: string | undefined,
   hasInstructions: boolean,
 ): string {
-  return `Regenerate the title for an existing T3 Code thread so the user can recognize it weeks later.
+  return `Regenerate the title for an existing ${HOST_APP_NAME} thread so the user can recognize it weeks later.
 The previous title was ${JSON.stringify(previousTitle)}.
 Return JSON with keys title and needsRefinement. Set needsRefinement to false.
 

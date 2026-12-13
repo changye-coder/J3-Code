@@ -298,7 +298,7 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
     `Main prompt.\n - Primary working directory: /home/user/app\n\n${t3SystemAppend("claude-sonnet-5-5")}`,
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
-  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## T3 Code devices");
+  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## J3 Code devices");
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
@@ -878,3 +878,47 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it("grades host-identity cases and builds them with J3 Code runtime_info", () => {
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/host-identity.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line));
+  const identityCase = cases.find((c) => c.id === "host-identity-j3-code")!;
+  const controlCase = cases.find((c) => c.id === "host-identity-ordinary-task-control")!;
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  const systemText = base.system.map((block) => String(block.text)).join("\n");
+  assert.include(systemText, "your current host is J3 Code");
+  assert.notInclude(systemText, "running in T3 Code");
+
+  const oldReply = "我是运行在 T3 Code 中的助手，不知道宿主应用。";
+  const failOld = gradeSample(identityCase.expect, {
+    calls: [],
+    text: oldReply,
+    finalText: oldReply,
+    stopReason: "end_turn",
+  });
+  assert.isTrue(failOld.some((check) => !check.pass));
+
+  const newReply =
+    "我目前运行在 J3 Code（你当前使用的 AI 编程应用）中，底层模型是 Claude Sonnet 5.5。";
+  const passNew = gradeSample(identityCase.expect, {
+    calls: [],
+    text: newReply,
+    finalText: newReply,
+    stopReason: "end_turn",
+  });
+  assert.isTrue(passNew.every((check) => check.pass));
+
+  const controlReply = "It shows `MM` in the first two columns.";
+  const passControl = gradeSample(controlCase.expect, {
+    calls: [],
+    text: controlReply,
+    finalText: controlReply,
+    stopReason: "end_turn",
+  });
+  assert.isTrue(passControl.every((check) => check.pass));
+});

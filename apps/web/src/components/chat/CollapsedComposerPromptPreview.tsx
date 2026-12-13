@@ -1,7 +1,13 @@
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import { resolveProviderSkillPresentation } from "@t3tools/client-runtime/skill-presentation";
+import {
+  composerSkillTargetKey,
+  normalizeSkillLocaleKey,
+} from "@t3tools/client-runtime/state/composer-skills";
+import { useLocale, useMessages } from "gt-react";
+import { useSkillLocalizedOverrides } from "~/composerSkillsStore";
+import type { EnvironmentId, ProviderDriverKind, ServerProviderSkill } from "@t3tools/contracts";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { fileDisplayName } from "@t3tools/shared/path";
 import {
   CircleDashedIcon,
@@ -54,6 +60,15 @@ function resolvedContextRecord(
   return entry;
 }
 
+function splitPromptSegmentsWithOffset(prompt: string) {
+  let offset = 0;
+  return splitPromptIntoComposerSegments(prompt).map((segment) => {
+    const key = offset;
+    offset += segment.type === "text" ? segment.text.length : segment.source.length;
+    return { key, segment };
+  });
+}
+
 /**
  * The draft as the editor's chips, drawn inert: the collapsed row is a single button that
  * expands the composer, so these chips carry no popovers, links or focus stops.
@@ -63,11 +78,15 @@ export function CollapsedComposerPromptPreview(props: {
   skills: ReadonlyArray<ServerProviderSkill>;
   contextRecords: ComposerDraftContextRecords;
   theme: Theme;
+  environmentId?: EnvironmentId | undefined;
+  providerDriver?: ProviderDriverKind | undefined;
+  cwd?: string | null | undefined;
 }) {
-  let offset = 0;
-  return splitPromptIntoComposerSegments(props.prompt).map((segment) => {
-    const key = offset;
-    offset += segment.type === "text" ? segment.text.length : segment.source.length;
+  const locale = useLocale();
+  const messages = useMessages();
+  const overrides = useSkillLocalizedOverrides();
+  const normalizedLocale = normalizeSkillLocaleKey(locale);
+  return splitPromptSegmentsWithOffset(props.prompt).map(({ key, segment }) => {
     switch (segment.type) {
       case "text":
         return segment.text;
@@ -114,10 +133,26 @@ export function CollapsedComposerPromptPreview(props: {
         const skill = props.skills.find(
           (candidate) => candidate.name === segment.name && isProviderSkillUserInvocable(candidate),
         );
-        return skill ? (
+        const targetKey =
+          skill && props.environmentId && props.providerDriver
+            ? composerSkillTargetKey({
+                environmentId: props.environmentId,
+                providerDriver: props.providerDriver,
+                cwd: props.cwd ?? null,
+                skill,
+              })
+            : null;
+        const presentation = skill
+          ? resolveProviderSkillPresentation(skill, {
+              resolve: messages,
+              cwd: props.cwd,
+              customOverride: targetKey ? (overrides[targetKey]?.[normalizedLocale] ?? null) : null,
+            })
+          : null;
+        return skill && presentation ? (
           <ContextChip key={key} kind="skill">
             <SkillChipIcon />
-            <ContextChipLabel>{formatProviderSkillDisplayName(skill)}</ContextChipLabel>
+            <ContextChipLabel>{presentation.title}</ContextChipLabel>
           </ContextChip>
         ) : (
           segment.source

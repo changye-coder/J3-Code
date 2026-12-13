@@ -123,6 +123,7 @@ describe("decodePreferences", () => {
       liveActivitiesEnabled: false,
       streamingHapticsEnabled: true,
       usageLimitsShowUsed: true,
+      showSkillsInSlashMenu: true,
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);
   });

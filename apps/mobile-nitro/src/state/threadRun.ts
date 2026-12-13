@@ -12,18 +12,24 @@ import {
   deriveThreadRuntime,
   threadRuntimeHasInterruptibleRun,
 } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  trimExpandedCustomCommands,
+  withCustomCommandInvocationsContext,
+  withoutCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { runStopRequested } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   type ChatAttachment,
+  type CustomCommandInvocation,
   type EnvironmentId,
   MessageId,
   type ModelSelection,
+  type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
-import { trimMessageText } from "@t3tools/shared/model";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
@@ -153,6 +159,7 @@ export interface QueuedRunEdit {
   readonly messageId: MessageId;
   readonly originalText: string;
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
+  readonly context?: OrchestrationMessageContext | undefined;
   readonly modelSelection: ModelSelection;
   readonly followsThreadSelection: boolean;
 }
@@ -215,6 +222,7 @@ export async function saveQueuedRunEdit(
   ref: ThreadRef,
   text: string,
   added: ReadonlyArray<ChatAttachment> = [],
+  customCommands: ReadonlyArray<CustomCommandInvocation> = [],
 ): Promise<string | null> {
   const key = threadKey(ref);
   const edit = queuedRunEdits.get(key);
@@ -230,14 +238,28 @@ export async function saveQueuedRunEdit(
   }
   const finish = queuedRunEdits.startSave(key);
   if (finish === null) return null;
+  const trimmed = trimExpandedCustomCommands(text, customCommands);
+  const nextCustomCommands = trimmed.text.length > 0 ? trimmed.invocations : [];
+  const baseContext = withoutCustomCommandInvocationsContext(edit.context);
+  const nextContext =
+    nextCustomCommands.length > 0
+      ? withCustomCommandInvocationsContext(baseContext, nextCustomCommands)
+      : (baseContext ??
+        (edit.context?.customCommands !== undefined
+          ? { version: 1 as const, records: [] }
+          : undefined));
   const result = await runAtomCommand(appAtomRegistry, threadEnvironment.editQueuedRun, {
     environmentId: ref.environmentId,
     input: {
       threadId: ref.threadId,
       runId: edit.runId,
-      text: restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0),
+      text: restoreAttachmentOnlyBootstrapPrompt(trimmed.text, attachments.length > 0),
       ...(edit.followsThreadSelection ? {} : { modelSelection: edit.modelSelection }),
-      edit: { messageId: edit.messageId, attachments },
+      edit: {
+        messageId: edit.messageId,
+        attachments,
+        ...(nextContext ? { context: nextContext } : {}),
+      },
     },
   });
   if (result._tag === "Success") {

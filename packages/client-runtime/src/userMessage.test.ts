@@ -90,4 +90,45 @@ describe("resolveUserMessagePresentation", () => {
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
   });
+
+  it("reconstructs original text and custom command details from expanded message text", () => {
+    const expandedFirst = "请审查前端代码";
+    const expandedSecond = "请审查服务端代码";
+    const storedText = `先 ${expandedFirst}，再 ${expandedSecond}，暂时别改代码`;
+    const firstStart = "先 ".length;
+    const firstEnd = firstStart + expandedFirst.length;
+    const secondStart = firstEnd + "，再 ".length;
+    const secondEnd = secondStart + expandedSecond.length;
+
+    const presentation = resolveUserMessagePresentation({
+      role: "user",
+      createdBy: "user",
+      text: storedText,
+      context: {
+        customCommands: [
+          {
+            id: ComposerContextId.make("cmd_1"),
+            commandName: "review",
+            rawInvocation: "/review(前端)",
+            expandedStart: firstStart,
+            expandedEnd: firstEnd,
+            parameters: [{ name: "target", value: "前端", source: "provided" }],
+          },
+          {
+            id: ComposerContextId.make("cmd_2"),
+            commandName: "review",
+            rawInvocation: "/review(服务端)",
+            expandedStart: secondStart,
+            expandedEnd: secondEnd,
+            parameters: [{ name: "target", value: "服务端", source: "provided" }],
+          },
+        ],
+      },
+    });
+
+    expect(presentation.text).toBe("先 /review(前端)，再 /review(服务端)，暂时别改代码");
+    expect(presentation.customCommands).toHaveLength(2);
+    expect(presentation.customCommands?.[0]?.expandedPrompt).toBe(expandedFirst);
+    expect(presentation.customCommands?.[1]?.expandedPrompt).toBe(expandedSecond);
+  });
 });

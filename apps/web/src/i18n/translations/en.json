@@ -23284,5 +23284,513 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "f183c4a9c7dc7863": "Computer Use",
+  "14de79f85c6ba52d": "Control desktop apps, windows, and on-screen actions directly.",
+  "2a363c0b3c18f928": "Documents",
+  "6d3ce5c30a8e3edd": "Create, edit, and format Word (.docx) documents.",
+  "c288dd39ee48dc63": "PDF",
+  "fa80ca5a491724ae": "Read, extract, merge, annotate, and generate PDF files.",
+  "d00b8610010fff02": "Presentations",
+  "2afb94caf7324dac": "Build and edit slide decks and PowerPoint (.pptx) presentations.",
+  "c700669bdf734588": "Spreadsheets",
+  "744bb6680a6a81dd": "Create, analyze, and format Excel (.xlsx) spreadsheets.",
+  "8c12aaa7d92b69b9": "Excel Live Control",
+  "a6d8941abfb4b699": "Inspect and update live Microsoft Excel workbooks directly.",
+  "7eb98dc711cb346c": "Template Creator",
+  "e098f93adcf105a4": "Create reusable document, slide, or spreadsheet templates.",
+  "4a1fca5e1f94f4a3": "Visualize",
+  "f20048bd1df8242f": "Generate charts, diagrams, and visual summaries from data.",
+  "39bad33f0d964612": "Create Statusline",
+  "eb313277c85b8ee5": "Configure and customize the CLI status line display.",
+  "4ffc1ea4ab0447bd": "Skill Creator",
+  "7faa115a9b2c95ce": "Guide creation and packaging of a new reusable agent skill.",
+  "bd4a909616d6eab2": "Skill Installer",
+  "460e0a24c935d33d": "Install skills from curated collections or GitHub repositories.",
+  "2ac73027b3d28266": "Create Rule",
+  "233df4abff9c65a3": "Create persistent workspace rules and coding guidelines for the agent.",
+  "7c458d9ebafae46a": "Update Cursor Settings",
+  "5f967f542aac26f1": "Inspect and update Cursor editor or agent configuration files.",
+  "cc01fe1125be01e6": "Migrate to Skills",
+  "5ca5268f2f59929e": "Convert legacy rules or slash commands into reusable SKILL.md skills.",
+  "edac51ad68c92dc6": "Antigravity Customizations",
+  "e9da0701fa384427": "Create and configure Antigravity skills, rules, hooks, and MCP servers.",
+  "a2a47ca97e1560cc": "Antigravity Guide",
+  "6e7d84bc0f76761b": "Reference guide for Antigravity CLI, IDE, workflows, and configuration.",
+  "4bb41fa4a7e4eee3": "Conversations",
+  "1d08246a148fc056": "List, inspect, rename, organize, and manage local conversations.",
+  "fbd27e109660e838": "Run Workflow",
+  "fcbe6b56d140f861": "Write and run multi-agent Python workflow scripts.",
+  "2bcad22b0902f244": "Swarm Monitor",
+  "eb081aef97b8ea9a": "Monitor an active agent swarm and unblock stalled workers.",
+  "46e045c73b3319ec": "Swarm Overview",
+  "83d05c74fa04306b": "Maintain the coordinator overview and progress timeline for a swarm.",
+  "341a507592d33368": "Contribution Triage",
+  "3426e9e520b59b98": "Check PR eligibility against repository contribution rules and route reviews.",
+  "a0c4773173cc6fbd": "Launch Video",
+  "7c4b301319b79884": "Build a polished feature launch video and outro from the real app.",
+  "05c096e6b0a21beb": "Record Feature Clip",
+  "c8692d6f4f6eb880": "Capture a short real-app demo clip or GIF for a PR or release note.",
+  "d916e75ac73adbf1": "Test Web & Desktop App",
+  "97b63109f2a17fdf": "Verify web and desktop UI flows in the built-in browser with isolated state.",
+  "878a03f69c099a0a": "Test Mobile App",
+  "4135b6199c4153fa": "Verify iOS and Android flows through the Device panel with isolated state.",
+  "5bab4b1c28c2e678": "T3 Workflows",
+  "0e85596fcb2e8c3c": "Author, run, and debug durable multi-step J3 Code workflows.",
+  "cc8cacc466bda37e": "Nitro UI",
+  "52b78d82b725523d": "Build and update screens in the Nitro UI mobile client.",
+  "8c0035e3932e492c": "Nitro UI Native Code",
+  "488bfd0c8fcb0c44": "Write and maintain native Swift/Kotlin bindings for Nitro UI.",
+  "24de93f7be84ba1a": "Nitro UI Performance",
+  "691c4f5f2a5d6520": "Audit and optimize rendering and startup performance in Nitro UI.",
+  "dd98ce2bcedd1b8e": "Nitro UI Upgrade",
+  "01cfcf2a96e11b17": "Upgrade Nitro UI packages and align native/JS integration.",
+  "f49dd07a11c52eb8": "Checked into this repository (for example under .agents/skills) and available in this repository.",
+  "e8527f06f109dacd": "Applies to this repository",
+  "ae8de9a2c3aba0da": "Stored in this project's workspace folder and available only in this project.",
+  "44cd8317844df8c4": "Applies to this project",
+  "1d0fff3b99ff2498": "Provided by an installed app or plugin for the active provider.",
+  "599c843ced25f7ce": "Provided by an installed plugin",
+  "c187cd3f7f1bfbe7": "Installed in your personal user directory and available across all projects.",
+  "fe4c9b45893e51d7": "Applies across all projects",
+  "bcf952e96ae6a6f1": "Built into or managed by the provider runtime.",
+  "f9e144197a602d39": "Built into provider runtime",
+  "d7058c04629163c6": "Reported directly by the active provider without a finer scope.",
+  "08431cc9c0c2cf4a": "Reported by active provider",
+  "8eae1ec76ce8a908": "This provider does not load local project skill folders directly. Switch to a provider that supports workspace SKILL.md folders (such as Codex, Claude Code, Cursor, Antigravity, OpenCode, Pi, or fx).",
+  "e42e6dd6a2a95228": "Built-in",
+  "136baf8aa337865c": "Built into the app and handled locally.",
+  "7b989d4bdee3cb59": "Project",
+  "beaeaf8995644fe3": "Custom prompt command saved locally for this project.",
+  "e4aa657f4140808e": "Personal",
+  "e649b98403ed58e8": "Custom prompt command saved locally for all projects.",
+  "2fdeea772901ff19": "Provider",
+  "3f85d468985f897c": "Provided directly by the active provider.",
+  "eb35637aad586508": "Show this provider's usage limits",
+  "605409d4dcb43a38": "Summarize the conversation and reduce context usage",
+  "a74b081dcac7995a": "Set a goal the agent keeps working toward until it is done",
+  "f8831c31e4eb5ed8": "Send this thread and Codex logs to OpenAI",
+  "a553d683b7f177c8": "Clear conversation history",
+  "5ca09d2c0b0e0e14": "Plan changes step by step before implementing",
+  "7b07472de6b43a2c": "Review code changes or a pull request",
+  "764c5bfd60f27a6a": "Initialize project instructions for this repository",
+  "e2ead3b316d5ae42": "Inspect current conversation context usage",
+  "e80b893948874eb7": "Show token usage and estimated cost for this session",
+  "23fdf24f8de77aef": "Show current session and provider status",
+  "a39edf09fac5b876": "Show available commands and usage help",
+  "19755f932b827a1c": "Check provider installation and environment health",
+  "9aaf3ad8f525731a": "View or edit persistent memory files",
+  "54c191aaa8c30cd5": "Inspect or manage connected MCP servers",
+  "f9f27d90c924306a": "View or update tool permissions",
+  "7c4673a324ea375c": "Reload workspace skills",
+  "f6c9eac5f533aecd": "Reload installed plugins",
+  "8d819583aac7aafd": "Run a task on a recurring schedule or timer",
+  "e6e4730d28f09751": "Browse or interact with web pages",
+  "41177ac99614ccd5": "Save a workflow or preference for future tasks",
+  "b2533cd85b098def": "Use deeper planning and verification for complex tasks",
+  "d544544b4d441abf": "Refine a plan through interactive Q&A",
+  "07572ac463fa2a84": "Coordinate multiple agents on a larger project",
+  "abf0d948f5fbb5af": "Fetch and review pull request comments",
+  "a8563220785458e1": "Audit pending changes for security issues",
+  "ae76c71a300893af": "View recent release notes",
+  "8af851edf0b75943": "Export the current conversation",
+  "e2665f5411e0a6c4": "Rename the current session",
+  "65f6abb4a3b32076": "Resume an earlier session",
+  "4bff667d14c9d23d": "Sign in to the provider account",
+  "5d105f432b2fab48": "Sign out of the provider account",
+  "8e5cdc770c1f92dc": "Manage custom subagents",
+  "a5bfd6723f730d43": "Inspect or configure lifecycle hooks",
+  "f2cd590f5dd8244a": "List available skills",
+  "d82cf19d5f349e6d": "Inspect current repository changes",
+  "1f903d647d66d38b": "Add a working directory to this session",
+  "aeb8e8c9a701c2d8": "Open a project workspace to save a project-scoped command.",
+  "4a30e22410be7441": "Enter an English command name.",
+  "17b1e51354429b07": "Use lowercase English letters, numbers, hyphens, or underscores (for example: review).",
+  "ddac950e2bc56020": [
+    "/",
+    ["name"],
+    " conflicts with a built-in command or alias. Choose another name."
+  ],
+  "1f6deb56fedbc809": [
+    "/",
+    ["name"],
+    " conflicts with an active provider command. Choose another name."
+  ],
+  "fad69f147dc16ef8": ["/", ["name"], " already exists in this project."],
+  "2a4ba98b115360cb": ["/", ["name"], " already exists in personal commands."],
+  "1af233d808f8f21f": "Enter prompt text for this command.",
+  "6f0cee77a15773a2": ["Unclosed quote in /", ["command"], "."],
+  "f8b434b12b7735b0": [
+    "Unexpected text after closing quote in /",
+    ["command"],
+    ". Separate arguments with a comma."
+  ],
+  "736ad7331db49e0a": [
+    "Positional arguments cannot appear after keyword arguments in /",
+    ["command"],
+    "."
+  ],
+  "3e98a1518417b8ad": ["/", ["command"], " does not accept parameters."],
+  "69851299a4ecb330": ["/", ["command"], " accepts at most ", ["max"], " parameters."],
+  "dfb2f13c62fe4045": [
+    "Unknown parameter \"",
+    ["param"],
+    "\" for /",
+    ["command"],
+    ". Available: ",
+    ["available"],
+    "."
+  ],
+  "827ebe8b57bec68a": [
+    "Parameter \"",
+    ["param"],
+    "\" was provided more than once in /",
+    ["command"],
+    "."
+  ],
+  "06d3e657416536dc": ["/", ["command"], " is missing required parameter(s): ", ["params"], "."],
+  "8016b44d612f122f": [
+    "Unclosed parenthesis in /",
+    ["command"],
+    "(...). Close it with \")\" before sending."
+  ],
+  "4641f0980bbfc61f": ["Unknown parameter \"", ["param"], "\" for /", ["command"], "."],
+  "6ddf36d5f8c301be": ["Use name=value after keyword arguments in /", ["command"], "."],
+  "5f59d5a4ea55d9d3": ["Pinned ", ["name"]],
+  "deae2f0cfd113ae4": ["Unpinned ", ["name"]],
+  "18f14fab0b50226f": "Loading commands...",
+  "dddfd375a7928a6b": "Search by English command name",
+  "bf455b736b9ab058": "New command",
+  "37d37670d182f4ec": "Manage commands",
+  "142c469f236337e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " hidden"
+  ],
+  "b1f43f438c672c11": "Search by localized name or $id",
+  "188008e0210539e9": "New skill",
+  "5ff4f1d264d7c1bb": "Manage skills",
+  "06f1fb97eae742f1": [
+    "Provider: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e94bd7afe2c478d8": [
+    "Plugin: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f3536de013c3c18d": "Required",
+  "ff2b1b3f373a3e9e": [
+    "Default: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "173b23f18eb287c8": "Separate arguments with commas, or use name=value.",
+  "08e7054147db8f68": "Original invocation",
+  "a523552a978b9621": "Copy invocation",
+  "2e78f998decc4338": "Parameters",
+  "4d84cab59ae67f34": "Copy value",
+  "5cb5a0808c04a914": "Expanded prompt",
+  "53d70acb2d24e284": "Copy expanded prompt",
+  "84827b359700cc4f": "Original invocation",
+  "909abb4f1fbd0695": "Parameters",
+  "426f84395873c148": "No parameters were used for this command.",
+  "affaa9baf4210546": "Default",
+  "dc9325090f8dbb94": "Empty",
+  "708a1cae8be8ac1a": "Expanded prompt",
+  "3b4d8b6071b8eb83": "Filter custom commands...",
+  "94f366f4592949b8": "Filter custom commands",
+  "9b2d85a9beb66e2b": ["Edit /", ["name"]],
+  "531fe8e6c9711e95": ["Delete /", ["name"]],
+  "6809f301e838c05f": "Short summary shown in the / menu (optional)",
+  "9a078ce3d42ade31": "Write the prompt to expand on send, using {{parameter}} for reusable inputs",
+  "9be42a3720f452c2": ["Required parameter ", ["name"]],
+  "23aa8ce0f3544577": "Parameter description (optional)",
+  "a8b128b576dd1b59": ["Description for ", ["name"]],
+  "c8922fcce6d4f5a7": "Default value (optional)",
+  "1ff2d2d92a98f375": ["Default value for ", ["name"]],
+  "410ad2cdaa959ee2": "Custom commands",
+  "4a7865dba9af3de9": "Edit custom command",
+  "3140a2b550b8eaac": "New custom command",
+  "e9f11eb273bc161e": "Reusable local prompt templates available across providers. Type / followed by an English command name to insert one.",
+  "1babc0b8ad81e3a3": [
+    "Define a local / command with optional ",
+    "{{parameter}}",
+    " placeholders. Commands expand only when you send."
+  ],
+  "a20d733abebb9305": "Current project",
+  "53aa9d1471a982c5": "Personal",
+  "7fed6d16e601c6f1": "No custom commands yet",
+  "3aecbe2671e5a386": "No matching custom commands",
+  "ef2d1ede1199c22d": "Create reusable prompt shortcuts like /review or /progress with optional parameters.",
+  "210bfe8d73ec6ccc": "Create custom command",
+  "5e0b981b4bfc534b": "Overrides personal",
+  "fef3f738b7422fbe": "Overridden in this project",
+  "18384d5a3924da17": "Conflicts with native command",
+  "4affa8e4e3ef3e51": "Insert",
+  "aba29e77e52bca46": "Delete",
+  "42162d30cbe9c6c2": "Command name (English)",
+  "aaaceecbb4a6934e": [
+    "Overrides your personal /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in this project."
+  ],
+  "99cad022fe960da1": [
+    "A project command named /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " exists and takes precedence in this project."
+  ],
+  "5932e39f562fbbdf": "Scope",
+  "9eda62107551fc6d": "All projects",
+  "42a1639190d57468": [
+    "Current project (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "75cc0cb840c0b2c3": "Prompt template",
+  "382350314d01dfae": [
+    "Placeholders like ",
+    "{{target}}",
+    " or ",
+    "{{审查对象}}",
+    " are extracted automatically in first-appearance order."
+  ],
+  "baebfbe9aab950a9": [
+    "Parameters (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "5417f94e7febf3eb": [
+    "No parameters detected. Add ",
+    "{{name}}",
+    " in the prompt template to configure arguments."
+  ],
+  "110d70106f4c6715": "Create command",
+  "eae5702eafb4921e": [
+    "Delete /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "824f0b308524ee39": "This removes the custom command from your local configuration.",
+  "dc99c2304329af17": "A skill with that ID already exists in this folder. Choose a different ID so existing files are never overwritten.",
+  "0d323c173f71fbbd": "Invalid skill ID. Use lowercase letters, numbers, hyphens, or underscores.",
+  "9ee55e6cb24df765": "That skill folder no longer exists on disk.",
+  "6eea63925a895614": "Cannot delete this skill because its folder contains additional files. Use Hide instead.",
+  "ca5088172d8d5fe3": "Cannot delete this skill because the server cannot verify it was created here. Use Hide instead.",
+  "54e3dc2f4228444b": "Cannot delete this skill because SKILL.md was modified externally since creation. Use Hide instead.",
+  "667b01a4e4d4637f": "The target path is outside this workspace's allowed skill directories.",
+  "225476762b9f144f": "Cannot operate on symbolic links or directory junctions inside skill folders.",
+  "0bb6535fff38f57a": "Workspace root could not be resolved on the server.",
+  "e9fb2cd378fe320b": "Could not refresh skills from the active provider.",
+  "ce34e3fbba6a4933": "Saved display label for the current language. The skill file and $id were not modified.",
+  "c8e8dfc5b78e04e4": "Restored the default display label for this skill.",
+  "14beee56bc5c9dce": "That skill file exceeds the 256 KB import limit. Copy it manually into your project skill folder instead.",
+  "4b6c98dbae48ad94": "File-read permission is required to load a skill from a path in this environment.",
+  "7534db98518dc365": "Could not read that file. Check the path and file read permission.",
+  "5706135846d4835a": "That skill file was not found.",
+  "563a7a7a988889f8": "That skill file was truncated because it is too large to import safely. Copy it manually into your project skill folder instead.",
+  "004a51076d6373c9": "Loaded skill contents for review. Saving creates a copy in your project skill folder without altering the source file.",
+  "02256f099c3d3bfe": ["Parsed ", ["fileName"], ". Review the skill ID and folder, then save."],
+  "1271a367269a1468": "Could not read the selected file.",
+  "04c919762ad27ec2": "Cannot import this SKILL.md without dropping behavior-controlling frontmatter. Copy the original file directly into your project skill folder instead.",
+  "45f9b73b43c05620": "Open a project workspace with a supported provider before saving a skill.",
+  "0d5c31a610d18b22": "This session does not have permission to write files in this environment.",
+  "5c4a1ae17653b245": "Enter a valid skill ID using letters, numbers, hyphens, or underscores (for example: release-notes).",
+  "8bf723db95c1c7cb": "Provide both a concise purpose and instructions for this skill.",
+  "e4fb6e9e8da7979e": "Could not save the skill. Check for duplicate names or write permissions.",
+  "03cc4642aac89d1f": "This environment's server does not support creating project skills yet. Update the server or add SKILL.md directly on that host.",
+  "4d0b465ae9b8a64f": ["Saved $", ["slug"], " to ", ["path"], "."],
+  "48e103f0fb26a992": "Could not delete that skill folder.",
+  "b5a1ed5453d431fe": "This environment's server does not support deleting project skills yet. Update the server or use Hide instead.",
+  "9f09ebfe1fe187fd": ["Deleted ", ["path"], "."],
+  "a6eae27b3345310c": "Open a project workspace to create or import a project skill.",
+  "fee0aec689282012": "This provider does not support local project skill folders.",
+  "b0985e06f254fca9": "This session does not have file-write permission for this environment. You can still hide skills or customize local display labels.",
+  "6305d937a15c07c3": "Search by localized name, $id, source, or path",
+  "56b74515b80d312a": "Search skills",
+  "11fd1795a59acdad": "Restored all hidden skills to the $ menu.",
+  "cc61c0e08d01bcfe": "All",
+  "9bd8769988bcc967": "Visible",
+  "b3662f3c76c281d1": ["Hidden (", ["count"], ")"],
+  "cb12c9f761fea286": "No skills are available for this provider and workspace yet.",
+  "f2a9ca68b95a5f78": "No skills match the current filter.",
+  "d4bbf6e8b71b2dd5": "No description provided by this skill.",
+  "1f912503ffd98000": "File-write permission is required to delete this skill folder.",
+  "7f3841b4f93c6910": "External, built-in, or pre-existing repository skills cannot be deleted here. Use Hide to remove them from your $ menu.",
+  "b3a90d19b22e8ad6": "Brief purpose shown in the $ menu",
+  "5428a34dbbbe8b47": "e.g. release-notes",
+  "4f343e53c40f826d": "e.g. Release Notes Helper",
+  "eb1d840e3f5fc5a4": "Short explanation of when and how to use this skill",
+  "d6dfc2f9f2794cbe": "Write clear step-by-step instructions the agent should follow when this skill is invoked...",
+  "25caacb5dc8765d6": "Or load path (e.g. ~/skills/my-skill/SKILL.md)",
+  "5d14f364b24f55b4": "Existing skill file path",
+  "236fb808be79c6b0": "Paste a SKILL.md file (YAML frontmatter + instructions) to auto-fill the fields below...",
+  "af028d367b9c6017": "e.g. code-audit",
+  "a07fa1a71e239c5f": "Optional localized display name",
+  "bfacdc3d61628943": "Short explanation of this skill",
+  "11730faa0b9c53a9": "Skill instructions to write into SKILL.md",
+  "12d7f44b1ea14c9d": "Understand where each skill comes from, customize display names for your language, hide unused entries, or create and import project skills.",
+  "fcfdb7227fcfdcf2": [
+    "Installed (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fc54d2660eaa4264": "Create skill",
+  "81ac26736d9a7f3e": "Import skill",
+  "67366941f63dae46": "Source guide",
+  "6c818732ea7e67bf": [
+    "Restore hidden (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "db9929e0c418527e": "What do skill sources mean?",
+  "917a2ab840a8bcd4": "Hide only removes a skill from your $ and / menus without touching any files. Delete permanently removes a skill folder you created or imported in this workspace.",
+  "3fe9728594a7340c": "Clear filters",
+  "96c61afe645221d1": "Custom label",
+  "baa7f4c5029d2c34": "Hidden",
+  "1c1ddbbd4567f2ab": "Disabled",
+  "744e1d8bceea42f3": "Agent only",
+  "dbc89be871663f92": "Use",
+  "4fc630d6b2bf647f": "Restore",
+  "d95c0ec500affcbd": "Hide",
+  "12213bee093a9859": "Label",
+  "00513a3b28638818": "View",
+  "83d97ea3321d9a4a": [
+    "ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "254eab4fec9e2b52": [
+    "Original: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6647bceb8fc7a6f0": "Managed directly by the provider runtime (no local file path).",
+  "4e44faa8a583a4a1": "Customize how this skill appears in the current app language. Your changes stay local and never modify SKILL.md or $id.",
+  "65788a6765d80d36": "Short description",
+  "f9e65169fb27534a": "Restore default",
+  "4df7bf23a4c37861": "Save label",
+  "92ae226d36b6813e": "Cannot create project skill here",
+  "78238240d179372c": "Skill ID ($name)",
+  "5a1451e2e96ba2fa": [
+    "Invocation ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "4c6202201f1e99be": "Display name (optional, current language)",
+  "a80f6d931edef872": "Workspace folder",
+  "5933d3199794d67b": "Purpose",
+  "770091050c4d0f29": "Instructions (Markdown)",
+  "a50bb832d4b083b7": "Create and refresh skills",
+  "f0999dac145e26c0": "Cannot import project skill here",
+  "4a54e3f9609e11c0": "Import an existing SKILL.md file from your computer, from a path in this environment, or by pasting Markdown. Existing files will never be overwritten.",
+  "8e191002abe4ce06": "Choose SKILL.md file",
+  "b4d66bc37d4ef86d": "Load",
+  "1f08fd0e9ef35d9e": "File-read permission is required to load a path from this environment. You can still choose a local file or paste Markdown below.",
+  "d317b481f61169da": "Malformed SKILL.md frontmatter",
+  "d86fd5fd45254cae": "The YAML frontmatter opening delimiter (---) is not closed. Fix the frontmatter before importing.",
+  "d4e18411a4adb020": "Cannot safely import restricted frontmatter",
+  "2aeee0301007244f": [
+    "This file sets behavior-controlling fields (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") that this importer does not preserve. Copy the original file directly into your project skill folder so those restrictions remain intact."
+  ],
+  "070fda0dcb7bc625": [
+    "Additional frontmatter metadata (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") will not be copied into the imported SKILL.md."
+  ],
+  "e6bec87c8778d7b7": "Paste SKILL.md Markdown",
+  "d4b3fe97dd0501a8": "Instructions",
+  "7b903c34f52d5a48": "Import into workspace",
+  "336c76d984bbb3a0": "Delete skill from workspace?",
+  "b0447d3c96b0b030": [
+    "This permanently deletes",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "from your project folder. If you only want to remove it from the $ menu without deleting files, choose Hide instead."
+  ],
+  "d283c9861e0bef80": "Delete permanently",
+  "768ea59d9a37e946": ["Inspect expanded prompt for /", ["command"]],
+  "a6bc415715a77fa0": "View expanded command details",
+  "09872e60275d423e": "Custom prompt command",
+  "3445f25695a944ad": "All skills are hidden. Open Manage skills to restore them or create a new skill.",
+  "7bffdef31b4c26a6": "No matching skills. Try another name, $id, or open Manage skills.",
+  "2e53f5cbd8880299": "No skills found for this workspace yet. Create or import one in Manage skills.",
+  "90ffdccef3b46637": "No matching command. Search by English command name, or create a custom command.",
+  "06fbb7359db6d908": "Could not expand custom command"
 }

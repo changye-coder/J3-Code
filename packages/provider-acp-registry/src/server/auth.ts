@@ -21,6 +21,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { HOST_APP_NAME } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 import { normalizeAcpRegistryAuthMethods, normalizeAcpRegistryWebUrl } from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
@@ -144,7 +145,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
               fs: { readTextFile: false, writeTextFile: false },
               terminal: false,
             },
-            clientInfo: { name: "t3-code-provider-auth", version: "0.0.0" },
+            clientInfo: { name: "j3-code-provider-auth", title: HOST_APP_NAME, version: "0.0.0" },
           }).pipe(
             Layer.provide(
               Layer.mergeAll(

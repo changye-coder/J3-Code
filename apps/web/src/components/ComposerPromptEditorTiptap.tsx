@@ -5,6 +5,15 @@ import { documentChipKindForFileName } from "~/pierre-icons";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import {
+  getSkillSourceCopy,
+  resolveProviderSkillPresentation,
+} from "@t3tools/client-runtime/skill-presentation";
+import {
+  composerSkillTargetKey,
+  normalizeSkillLocaleKey,
+} from "@t3tools/client-runtime/state/composer-skills";
+import { useSkillLocalizedOverrides } from "~/composerSkillsStore";
+import {
   Extension,
   findChildren,
   InputRule,
@@ -16,7 +25,7 @@ import {
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
-import { useGT } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import {
@@ -503,22 +512,57 @@ function composerSkillMeta(
 function ComposerSkillNodeView({ node }: NodeViewProps) {
   const actions = use(ComposerContextActionsContext);
   const skills = use(RichComposerSkillsContext);
+  const locale = useLocale();
+  const messages = useMessages();
+  const overrides = useSkillLocalizedOverrides();
   const skillName = (node.attrs.skillName as string) ?? "";
   const skillDescription = (node.attrs.skillDescription as string | null) ?? null;
   const skill = skills.find(
     (candidate) => candidate.name === skillName && isProviderSkillUserInvocable(candidate),
   );
+  const targetKey =
+    skill && actions.environmentId && actions.providerDriver
+      ? composerSkillTargetKey({
+          environmentId: actions.environmentId,
+          providerDriver: actions.providerDriver,
+          cwd: actions.cwd ?? null,
+          skill,
+        })
+      : null;
+  const presentation = skill
+    ? resolveProviderSkillPresentation(skill, {
+        resolve: messages,
+        cwd: actions.cwd,
+        customOverride: targetKey
+          ? (overrides[targetKey]?.[normalizeSkillLocaleKey(locale)] ?? null)
+          : null,
+      })
+    : null;
+  const sourceCopy = presentation
+    ? getSkillSourceCopy(presentation.origin.sourceKind, messages)
+    : null;
   // The node outlives a provider switch, so its stored label can be another provider's.
-  const skillLabel = skill
-    ? formatProviderSkillDisplayName(skill)
+  const skillLabel = presentation
+    ? presentation.title
     : (node.attrs.skillLabel as string) || skillName;
   return (
     <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
       <SkillChipPopover
         label={skillLabel}
-        description={skill ? skillPopoverDescription(skill) : skillDescription}
+        rawName={skill?.name ?? skillName}
+        description={
+          presentation
+            ? presentation.description || skillPopoverDescription(skill!)
+            : skillDescription
+        }
+        sourceLabel={sourceCopy?.skillBadge}
+        sourceExplanation={sourceCopy?.explanation}
+        pluginName={presentation?.origin.pluginName}
+        path={presentation && !presentation.origin.isVirtualPath ? skill?.path : null}
         onViewInstructions={
-          skill?.path && actions.environmentId ? () => actions.openMention(skill.path) : undefined
+          skill?.path && !presentation?.origin.isVirtualPath && actions.environmentId
+            ? () => actions.openMention(skill.path)
+            : undefined
         }
       />
     </NodeViewWrapper>

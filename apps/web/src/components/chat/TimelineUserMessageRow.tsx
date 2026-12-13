@@ -13,7 +13,12 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  buildCustomCommandDisplayMarkdown,
+  formatCustomCommandDisplayLabel,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
@@ -613,6 +618,65 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const customCommands = userMessage.customCommands ?? [];
+  const customCommandDisplay =
+    customCommands.length > 0
+      ? buildCustomCommandDisplayMarkdown(row.message.text, customCommands)
+      : null;
+  const customCommandsById =
+    customCommands.length > 0
+      ? new Map(customCommands.map((invocation) => [invocation.id, invocation] as const))
+      : null;
+  const renderCustomCommand =
+    customCommandDisplay && customCommandsById
+      ? (invocationId: string, token: string): ReactNode => {
+          if (token !== customCommandDisplay.token) return null;
+          const invocation = customCommandsById.get(
+            invocationId as (typeof customCommands)[number]["id"],
+          );
+          if (!invocation) return null;
+          const displayLabel = formatCustomCommandDisplayLabel(invocation.rawInvocation);
+          if (!ctx.threadRef) {
+            return (
+              <span
+                className="inline rounded-md border border-current/20 bg-background/40 px-1.5 py-0.5 align-baseline font-mono text-xs"
+                data-markdown-copy={invocation.rawInvocation}
+                data-custom-command-invocation={invocation.id}
+              >
+                {displayLabel}
+              </span>
+            );
+          }
+          const threadRef = ctx.threadRef;
+          return (
+            <SharedTooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={gt`Inspect expanded prompt for /${{ command: invocation.commandName }}`}
+                  data-markdown-copy={invocation.rawInvocation}
+                  data-custom-command-invocation={invocation.id}
+                  data-custom-command-name={invocation.commandName}
+                  className="inline max-w-full cursor-pointer rounded-md border border-current/20 bg-background/50 px-1.5 py-0.5 align-baseline font-mono text-xs text-inherit transition-colors hover:border-current/40 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring"
+                  onClick={() => {
+                    useRightPanelStore.getState().openCustomCommand(threadRef, {
+                      messageId: row.message.id,
+                      invocationId: invocation.id,
+                      commandName: invocation.commandName,
+                      rawInvocation: invocation.rawInvocation,
+                      parameters: invocation.parameters,
+                      expandedPrompt: invocation.expandedPrompt,
+                    });
+                  }}
+                />
+              }
+              label={gt`View expanded command details`}
+            >
+              {displayLabel}
+            </SharedTooltipTrigger>
+          );
+        }
+      : undefined;
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -1230,8 +1294,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             {fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
                 <CollapsibleUserMessageBody
-                  text={resolvedContext.text}
+                  text={customCommandDisplay?.markdown ?? resolvedContext.text}
                   renderContextReference={renderContextReference}
+                  renderCustomCommand={renderCustomCommand}
                   skills={ctx.skills}
                   markdownCwd={ctx.markdownCwd}
                   collapsible={!folded}
@@ -1343,6 +1408,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
+  renderCustomCommand?: ((invocationId: string, token: string) => ReactNode) | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
   collapsible?: boolean;
@@ -1382,6 +1448,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             <UserMessageBody
               text={props.text}
               renderContextReference={props.renderContextReference}
+              renderCustomCommand={props.renderCustomCommand}
               skills={props.skills}
               markdownCwd={props.markdownCwd}
             />
@@ -1414,6 +1481,7 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 const UserMessageBody = memo(function UserMessageBody(props: {
   text: string;
   renderContextReference?: (reference: ChatMarkdownContextReference) => ReactNode;
+  renderCustomCommand?: ((invocationId: string, token: string) => ReactNode) | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
 }) {
@@ -1432,6 +1500,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
       parseRawHtml={false}
       extensions={USER_MESSAGE_MARKDOWN}
       renderContextReference={props.renderContextReference}
+      renderCustomCommand={props.renderCustomCommand}
       headingLevelOffset={MESSAGE_HEADING_LEVEL}
     />
   );

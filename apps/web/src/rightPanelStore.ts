@@ -3,7 +3,14 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type CustomCommandInvocationParameter,
+  EnvironmentId,
+  type MessageId,
+  RunId,
+  ThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -35,6 +42,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "custom-command",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -124,7 +132,23 @@ export type RightPanelSurface =
       environmentId: string;
       runId: string;
       title: string;
-    };
+    }
+  /** Read-only snapshot of an expanded custom slash command invocation from a sent message. */
+  | CustomCommandSurface;
+
+export interface CustomCommandSurfaceTarget {
+  readonly messageId: MessageId;
+  readonly invocationId: string;
+  readonly commandName: string;
+  readonly rawInvocation: string;
+  readonly parameters: ReadonlyArray<CustomCommandInvocationParameter>;
+  readonly expandedPrompt: string;
+}
+
+export type CustomCommandSurface = CustomCommandSurfaceTarget & {
+  readonly id: `custom-command:${string}`;
+  readonly kind: "custom-command";
+};
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -183,8 +207,15 @@ export interface ThreadPanelVisibility {
   popoverOpen: boolean;
 }
 
+export interface UserOpenedFileEvent {
+  readonly threadKey: string;
+  readonly relativePath: string;
+  readonly sequence: number;
+}
+
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
+  lastUserOpenedFile: UserOpenedFileEvent | null;
   pendingMaximizeThreadKey: string | null;
   requestMaximize: (ref: ScopedThreadRef) => void;
   consumeMaximizeRequest: (ref: ScopedThreadRef) => boolean;
@@ -210,7 +241,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
+      | "custom-command"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -237,6 +275,7 @@ interface RightPanelStoreState {
     keepSource?: boolean,
   ) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
+  openCustomCommand: (ref: ScopedThreadRef, target: CustomCommandSurfaceTarget) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -308,7 +347,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
+      | "custom-command"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -347,6 +393,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
+    | "custom-command"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -406,6 +453,17 @@ const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface =>
   revealLine: null,
   revealRequestId: 0,
   attachment,
+});
+
+const customCommandSurface = (target: CustomCommandSurfaceTarget): CustomCommandSurface => ({
+  id: `custom-command:${encodeURIComponent(target.messageId)}:${encodeURIComponent(target.invocationId)}`,
+  kind: "custom-command",
+  messageId: target.messageId,
+  invocationId: target.invocationId,
+  commandName: target.commandName,
+  rawInvocation: target.rawInvocation,
+  parameters: target.parameters,
+  expandedPrompt: target.expandedPrompt,
 });
 
 const terminalSurface = (terminalId: string): RightPanelSurface => ({
@@ -847,6 +905,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         }),
                       ];
                     }
+                    if (surface.kind === "custom-command") return [];
                     if (surface.kind !== "terminal") return [surface];
                     if (
                       !("resourceId" in surface) ||
@@ -973,6 +1032,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
 
 // One counter for every file tab, so a reopened tab never reuses a request a viewer already handled.
 let lastFileRevealRequestId = 0;
+let lastUserOpenedFileSequence = 0;
 
 function subagentsKeyIds(key: string | undefined): string[] {
   if (!key) return [];
@@ -998,6 +1058,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
+      lastUserOpenedFile: null,
       pendingMaximizeThreadKey: null,
       requestMaximize: (ref) => set({ pendingMaximizeThreadKey: scopedThreadKey(ref) }),
       consumeMaximizeRequest: (ref) => {
@@ -1274,8 +1335,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           }));
         }),
       openFile: (ref, requestedPath, line, tabMode = "kept") =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => {
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          const next = userAction(state, threadKey, (current) => {
             if (requestedPath === ".") {
               return upsertSurface(current, singletonSurface("files"));
             }
@@ -1312,8 +1374,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                       index === previewIndex ? surface : entry,
                     ),
             };
-          }),
-        ),
+          });
+          if (requestedPath === ".") return next;
+          return {
+            ...next,
+            lastUserOpenedFile: {
+              threadKey,
+              relativePath: normalizeWorkspaceFilePath(requestedPath),
+              sequence: ++lastUserOpenedFileSequence,
+            },
+          };
+        }),
       keepFile: (ref, requestedPath) =>
         set((state) => {
           const threadKey = scopedThreadKey(rightPanelHostRef(ref));
@@ -1369,6 +1440,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
+      openCustomCommand: (ref, target) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface = customCommandSurface(target);
+            const next = upsertSurface(current, surface);
+            return {
+              ...next,
+              surfaces: next.surfaces.map((entry) => (entry.id === surface.id ? surface : entry)),
+            };
+          }),
+        ),
       openTerminal: (ref, terminalId) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) =>
@@ -1416,9 +1498,24 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           ),
         ),
       activateSurface: (ref, surfaceId) =>
-        set((state) =>
-          userAction(state, scopedThreadKey(ref), (current) => activated(current, surfaceId)),
-        ),
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          const targetSurface = state.byThreadKey[threadKey]?.surfaces.find(
+            (surface) => surface.id === surfaceId,
+          );
+          const next = userAction(state, threadKey, (current) => activated(current, surfaceId));
+          if (targetSurface?.kind !== "file" || targetSurface.attachment !== undefined) {
+            return next;
+          }
+          return {
+            ...next,
+            lastUserOpenedFile: {
+              threadKey,
+              relativePath: targetSurface.relativePath,
+              sequence: ++lastUserOpenedFileSequence,
+            },
+          };
+        }),
       revealSurface: (ref, surfaceId) =>
         set((state) =>
           automaticUpdate(state, scopedThreadKey(ref), (current) => activated(current, surfaceId)),
@@ -1736,16 +1833,28 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       ),
       partialize: (state) => ({
         byThreadKey: Object.fromEntries(
-          Object.entries(state.byThreadKey).flatMap(([threadKey, threadState]) =>
-            isPullRequestsPanelKey(threadKey)
-              ? []
-              : [
-                  [
-                    threadKey,
-                    { ...threadState, surfaces: threadState.surfaces.map(withoutReveal) },
-                  ],
-                ],
-          ),
+          Object.entries(state.byThreadKey).flatMap(([threadKey, threadState]) => {
+            if (isPullRequestsPanelKey(threadKey)) return [];
+            const persistedSurfaces = threadState.surfaces
+              .filter((surface) => surface.kind !== "custom-command")
+              .map(withoutReveal);
+            const activeSurfaceId = persistedSurfaces.some(
+              (surface) => surface.id === threadState.activeSurfaceId,
+            )
+              ? threadState.activeSurfaceId
+              : (persistedSurfaces[0]?.id ?? null);
+            return [
+              [
+                threadKey,
+                {
+                  ...threadState,
+                  isOpen: persistedSurfaces.length > 0 && threadState.isOpen,
+                  activeSurfaceId,
+                  surfaces: persistedSurfaces,
+                },
+              ],
+            ];
+          }),
         ),
         threadPanelVisibilityByThreadKey: Object.fromEntries(
           Object.entries(state.threadPanelVisibilityByThreadKey).flatMap(

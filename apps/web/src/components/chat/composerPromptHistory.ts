@@ -1,3 +1,4 @@
+import { resolveCustomCommandInvocations } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
   EnvironmentContextRecord,
@@ -164,10 +165,14 @@ export function recallComposerMessage(
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
+  const originalText = resolveCustomCommandInvocations(
+    message.text,
+    message.context?.customCommands,
+  ).originalText;
   const prompt = restoreTrailingTokenSpace(
     replaceComposerContextReferences(
       recallableComposerPrompt(
-        message.text,
+        originalText,
         new Set([
           ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
           ...attachmentChips.keys(),

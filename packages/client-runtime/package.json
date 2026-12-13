@@ -560,6 +560,10 @@
       "types": "./src/state/composerDispatch.ts",
       "default": "./src/state/composerDispatch.ts"
     },
+    "./state/composer-file-mentions": {
+      "types": "./src/state/composerFileMentions.ts",
+      "default": "./src/state/composerFileMentions.ts"
+    },
     "./state/context-window": {
       "types": "./src/state/contextWindow.ts",
       "default": "./src/state/contextWindow.ts"
@@ -795,6 +799,22 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./skill-presentation": {
+      "types": "./src/skillPresentation.ts",
+      "default": "./src/skillPresentation.ts"
+    },
+    "./slash-command-presentation": {
+      "types": "./src/slashCommandPresentation.ts",
+      "default": "./src/slashCommandPresentation.ts"
+    },
+    "./state/composer-skills": {
+      "types": "./src/state/composerSkills.ts",
+      "default": "./src/state/composerSkills.ts"
+    },
+    "./state/composer-custom-commands": {
+      "types": "./src/state/composerCustomCommands.ts",
+      "default": "./src/state/composerCustomCommands.ts"
     }
   },
   "scripts": {

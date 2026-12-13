@@ -3,6 +3,7 @@ import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@t3tools/con
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
+import { parseCustomCommandHref } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { renderCodexInlineDirectivesAsMarkdown } from "@t3tools/shared/codexMarkdownDirectives";
 import { resolveMarkdownLinkPath, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -628,6 +629,8 @@ interface MessageMarkdownProps {
   readonly directory?: string | null;
   /** Where the message is drawn, when not on the thread's canvas (a user bubble). */
   readonly variant?: MarkdownStyleVariant;
+  /** Handles synthetic display-only links before the default link opener runs. */
+  readonly onCustomLinkPress?: ((url: string) => boolean) | undefined;
 }
 
 /**
@@ -662,7 +665,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     readonly mentionTarget?: (url: string) => MentionLinkTarget | null;
   },
 ) {
-  const { threadRef, directory = null, mentionTarget } = props;
+  const { threadRef, directory = null, mentionTarget, onCustomLinkPress } = props;
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
   const workspaceRoot = useThreadWorkspaceRoot(threadRef);
@@ -670,6 +673,8 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
   // apps/mobile: a model mention says what it is, a skill mention opens its instructions.
   const onLinkPress = useCallback(
     (url: string) => {
+      if (onCustomLinkPress?.(url) === true) return;
+      if (parseCustomCommandHref(url) !== null) return;
       const mention = mentionTarget?.(url) ?? null;
       if (mention === null) {
         openLink(url);
@@ -680,7 +685,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
         if (paths !== null) navigation.push("ThreadFile", { ...threadRef, path: paths.open });
       }
     },
-    [mentionTarget, openLink, navigation, threadRef],
+    [mentionTarget, onCustomLinkPress, openLink, navigation, threadRef],
   );
   const text = useMemo(() => renderCodexInlineDirectivesAsMarkdown(props.text), [props.text]);
   // A streaming message keeps the default menus until it settles, so a tick does not rescan it.

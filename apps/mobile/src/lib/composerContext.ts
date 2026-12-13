@@ -234,6 +234,7 @@ export function uploadedComposerContext(
   if (!context) return undefined;
   const ids = new Map(drafts.map((draft, index) => [draft.id, uploaded[index]?.id]));
   return {
+    ...context,
     version: 1,
     records: context.records.map((record) =>
       "attachmentId" in record

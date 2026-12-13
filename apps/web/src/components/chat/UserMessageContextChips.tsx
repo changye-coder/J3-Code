@@ -1,4 +1,13 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages } from "gt-react";
+import {
+  getSkillSourceCopy,
+  resolveProviderSkillPresentation,
+} from "@t3tools/client-runtime/skill-presentation";
+import {
+  composerSkillTargetKey,
+  normalizeSkillLocaleKey,
+} from "@t3tools/client-runtime/state/composer-skills";
+import { useSkillLocalizedOverrides } from "~/composerSkillsStore";
 import type { MessageResolver } from "~/i18n/messages";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -45,6 +54,7 @@ import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextC
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import {
+  resolveThreadProviderDriver,
   SkillChipPopover,
   skillInstructionsOpener,
   skillPopoverDescription,
@@ -114,12 +124,44 @@ function UserMessageSkillChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "skill" }>;
   copyMarkdown: string;
 }) {
-  const { skills, threadRef } = use(TimelineRowCtx);
+  const { skills, threadRef, activeThreadEnvironmentId, workspaceRoot } = use(TimelineRowCtx);
+  const locale = useLocale();
+  const messages = useMessages();
+  const overrides = useSkillLocalizedOverrides();
   const skill = skills.find((candidate) => candidate.name === props.record.name);
+  const providerDriver = resolveThreadProviderDriver(threadRef, activeThreadEnvironmentId);
+  const targetKey =
+    skill && providerDriver
+      ? composerSkillTargetKey({
+          environmentId: activeThreadEnvironmentId,
+          providerDriver,
+          cwd: workspaceRoot ?? null,
+          skill,
+        })
+      : null;
+  const presentation = skill
+    ? resolveProviderSkillPresentation(skill, {
+        resolve: messages,
+        cwd: workspaceRoot,
+        customOverride: targetKey
+          ? (overrides[targetKey]?.[normalizeSkillLocaleKey(locale)] ?? null)
+          : null,
+      })
+    : null;
+  const sourceCopy = presentation
+    ? getSkillSourceCopy(presentation.origin.sourceKind, messages)
+    : null;
   return (
     <SkillChipPopover
-      label={props.record.label || props.record.name}
-      description={skill ? skillPopoverDescription(skill) : null}
+      label={presentation?.title ?? (props.record.label || props.record.name)}
+      rawName={skill?.name ?? props.record.name}
+      description={
+        presentation ? presentation.description || skillPopoverDescription(skill!) : null
+      }
+      sourceLabel={sourceCopy?.skillBadge}
+      sourceExplanation={sourceCopy?.explanation}
+      pluginName={presentation?.origin.pluginName}
+      path={presentation && !presentation.origin.isVirtualPath ? skill?.path : null}
       copyMarkdown={props.copyMarkdown}
       onViewInstructions={skillInstructionsOpener(threadRef, skill)}
     />

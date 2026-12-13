@@ -11,13 +11,35 @@ import {
   scoreQueryMatch,
 } from "@t3tools/shared/searchRanking";
 
-export function scoreProviderSkill(skill: ServerProviderSkill, rawQuery: string): number | null {
+export interface ProviderSkillSearchContext {
+  readonly localizedTitle?: string | undefined;
+  readonly localizedDescription?: string | undefined;
+  readonly extraTerms?: ReadonlyArray<string> | undefined;
+}
+
+export function scoreProviderSkill(
+  skill: ServerProviderSkill,
+  rawQuery: string,
+  context?: ProviderSkillSearchContext,
+): number | null {
   const query = providerSkillSearchText(rawQuery);
   const normalizedName = providerSkillSearchText(skill.name);
   const normalizedLabel = providerSkillSearchText(formatProviderSkillDisplayName(skill));
+  const normalizedLocalizedTitle = providerSkillSearchText(context?.localizedTitle);
+  const normalizedLocalizedDescription = providerSkillSearchText(context?.localizedDescription);
   const normalizedShortDescription = providerSkillSearchText(skill.shortDescription);
   const normalizedDescription = providerSkillSearchText(skill.description);
   const normalizedScope = providerSkillSearchText(skill.scope);
+
+  const extraScores = (context?.extraTerms ?? []).map((term) =>
+    scoreQueryMatch({
+      value: providerSkillSearchText(term),
+      query,
+      exactBase: 38,
+      prefixBase: 40,
+      includesBase: 43,
+    }),
+  );
 
   const scores = [
     scoreQueryMatch({
@@ -28,7 +50,16 @@ export function scoreProviderSkill(skill: ServerProviderSkill, rawQuery: string)
       boundaryBase: 4,
       includesBase: 6,
       fuzzyBase: 100,
-      boundaryMarkers: ["-", "_", "/"],
+      boundaryMarkers: ["-", "_", "/", ":"],
+    }),
+    scoreQueryMatch({
+      value: normalizedLocalizedTitle,
+      query,
+      exactBase: 1,
+      prefixBase: 3,
+      boundaryBase: 5,
+      includesBase: 7,
+      fuzzyBase: 108,
     }),
     scoreQueryMatch({
       value: normalizedLabel,
@@ -38,6 +69,14 @@ export function scoreProviderSkill(skill: ServerProviderSkill, rawQuery: string)
       boundaryBase: 5,
       includesBase: 7,
       fuzzyBase: 110,
+    }),
+    scoreQueryMatch({
+      value: normalizedLocalizedDescription,
+      query,
+      exactBase: 18,
+      prefixBase: 20,
+      boundaryBase: 22,
+      includesBase: 24,
     }),
     scoreQueryMatch({
       value: normalizedShortDescription,
@@ -62,6 +101,7 @@ export function scoreProviderSkill(skill: ServerProviderSkill, rawQuery: string)
       prefixBase: 42,
       includesBase: 44,
     }),
+    ...extraScores,
   ].filter((score): score is number => score !== null);
 
   if (scores.length === 0) {
@@ -75,8 +115,20 @@ export function searchProviderSkills(
   skills: ReadonlyArray<ServerProviderSkill>,
   query: string,
   limit = Number.POSITIVE_INFINITY,
+  options?: {
+    readonly getContext?: (skill: ServerProviderSkill) => ProviderSkillSearchContext | undefined;
+    readonly isHidden?: (skill: ServerProviderSkill) => boolean;
+    readonly hiddenNames?: ReadonlySet<string> | undefined;
+  },
 ): ServerProviderSkill[] {
-  const enabledSkills = dedupeProviderSkillsByName(skills.filter(isProviderSkillUserInvocable));
+  const enabledSkills = dedupeProviderSkillsByName(
+    skills.filter(
+      (skill) =>
+        isProviderSkillUserInvocable(skill) &&
+        !options?.isHidden?.(skill) &&
+        !options?.hiddenNames?.has(skill.name.trim().toLowerCase()),
+    ),
+  );
   const normalizedQuery = normalizeSearchQuery(query, { trimLeadingPattern: /^\p{Sc}+/u });
 
   if (!normalizedQuery) {
@@ -90,17 +142,21 @@ export function searchProviderSkills(
   }> = [];
 
   for (const skill of enabledSkills) {
-    const score = scoreProviderSkill(skill, normalizedQuery);
+    const context = options?.getContext?.(skill);
+    const score = scoreProviderSkill(skill, normalizedQuery, context);
     if (score === null) {
       continue;
     }
 
+    const tieLabel = (
+      context?.localizedTitle?.trim() || formatProviderSkillDisplayName(skill)
+    ).toLowerCase();
     insertRankedSearchResult(
       ranked,
       {
         item: skill,
         score,
-        tieBreaker: `${formatProviderSkillDisplayName(skill).toLowerCase()}\u0000${skill.name}`,
+        tieBreaker: `${tieLabel}\u0000${skill.name}`,
       },
       limit,
     );

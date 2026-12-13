@@ -37,6 +37,8 @@ import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { CustomCommandDetailPanel } from "./CustomCommandDetailPanel";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
@@ -2444,4 +2446,222 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
   });
+});
+
+it("renders clickable inline custom commands from expanded history, opens read-only right panel detail on click, and copies original text", async () => {
+  const props = baseProps();
+  const threadRef = { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-custom-cmd") };
+  useRightPanelStore.getState().removeThread(threadRef);
+  onTestFinished(() => {
+    useRightPanelStore.getState().removeThread(threadRef);
+  });
+
+  const expandedFirst = "请审查前端代码，重点检查正确性与边界";
+  const expandedSecond = "请审查服务端代码，重点检查性能";
+  const expandedText = `先 ${expandedFirst}，再 ${expandedSecond}，忽略 \`/review(代码块)\` 和 /plain，暂时别改代码`;
+  const firstStart = "先 ".length;
+  const firstEnd = firstStart + expandedFirst.length;
+  const secondStart = firstEnd + "，再 ".length;
+  const secondEnd = secondStart + expandedSecond.length;
+
+  const customCommandEntry = message(
+    "msg-custom-cmd",
+    {
+      text: expandedText,
+      context: {
+        version: 1,
+        records: [],
+        customCommands: [
+          {
+            id: ComposerContextId.make("cmd_1"),
+            commandName: "review",
+            rawInvocation: "/review(前端)",
+            expandedStart: firstStart,
+            expandedEnd: firstEnd,
+            parameters: [
+              { name: "审查对象", value: "前端", source: "provided" },
+              { name: "检查方向", value: "正确性与边界", source: "default" },
+            ],
+          },
+          {
+            id: ComposerContextId.make("cmd_2"),
+            commandName: "review",
+            rawInvocation: "/review(服务端, 性能)",
+            expandedStart: secondStart,
+            expandedEnd: secondEnd,
+            parameters: [
+              { name: "审查对象", value: "服务端", source: "provided" },
+              { name: "检查方向", value: "性能", source: "provided" },
+            ],
+          },
+        ],
+      },
+    },
+    "run-custom-cmd",
+  );
+
+  const writeText = vi.fn(async () => undefined);
+  using _clipboard = stubGlobal("navigator", {
+    ...navigator,
+    clipboard: { writeText },
+  });
+
+  function Harness() {
+    const activeSurface = useRightPanelStore((state) =>
+      selectActiveRightPanelSurface(state.byThreadKey, threadRef),
+    );
+    return (
+      <RegistryContext value={appAtomRegistry}>
+        <MessagesTimeline
+          {...props}
+          routeThreadKey={`${ENVIRONMENT_ID}:thread-custom-cmd`}
+          timelineEntries={[customCommandEntry]}
+        />
+        {activeSurface?.kind === "custom-command" ? (
+          <CustomCommandDetailPanel surface={activeSurface} />
+        ) : null}
+      </RegistryContext>
+    );
+  }
+
+  await using screen = await renderElement(<Harness />);
+
+  const bubble = screen.container.querySelector('[data-user-message-bubble=""]');
+  expect(bubble?.textContent).toContain("先 /review(前端)，再 /review(服务端, 性能)");
+  expect(bubble?.textContent).toContain("暂时别改代码");
+  expect(bubble?.textContent).not.toContain("请审查前端代码");
+
+  // Only the two expanded invocations become clickable; inline code and plain text stay literal.
+  const commandButtons = screen.container.querySelectorAll("[data-custom-command-invocation]");
+  expect(commandButtons).toHaveLength(2);
+  expect(commandButtons[0]?.textContent).toBe("/review(前端)");
+  expect(commandButtons[1]?.textContent).toBe("/review(服务端, 性能)");
+
+  // Detail panel must not auto-open before clicking.
+  expect(screen.container.querySelector('[data-custom-command-detail-panel="true"]')).toBeNull();
+
+  // Click first invocation -> shows first call details including Default badge.
+  await userEvent.click(commandButtons[0]!);
+  await vi.waitFor(() => {
+    const panel = screen.container.querySelector('[data-custom-command-detail-panel="true"]');
+    expect(panel).not.toBeNull();
+    expect(panel?.querySelector('[data-custom-command-raw-invocation="true"]')?.textContent).toBe(
+      "/review(前端)",
+    );
+    expect(panel?.querySelector('[data-custom-command-parameters="true"]')?.textContent).toContain(
+      "Default",
+    );
+    expect(panel?.querySelector('[data-custom-command-expanded-prompt="true"]')?.textContent).toBe(
+      expandedFirst,
+    );
+  });
+
+  // Click second invocation -> switches to second call details.
+  await userEvent.click(commandButtons[1]!);
+  await vi.waitFor(() => {
+    const panel = screen.container.querySelector('[data-custom-command-detail-panel="true"]');
+    expect(panel?.querySelector('[data-custom-command-raw-invocation="true"]')?.textContent).toBe(
+      "/review(服务端, 性能)",
+    );
+    expect(panel?.querySelector('[data-custom-command-expanded-prompt="true"]')?.textContent).toBe(
+      expandedSecond,
+    );
+  });
+
+  // Copying the message copies original text, not expanded text.
+  const copyButton = screen.getByRole("button", { name: "Copy message" });
+  await userEvent.click(copyButton);
+  await vi.waitFor(() => {
+    expect(writeText).toHaveBeenCalledWith(
+      "先 /review(前端)，再 /review(服务端, 性能)，忽略 `/review(代码块)` 和 /plain，暂时别改代码",
+    );
+  });
+});
+
+it("keeps custom command links intact inside GFM tables, lone CR args, and context refs while degrading unmatched custom-command links to plain text", async () => {
+  const props = baseProps();
+  const threadRef = {
+    environmentId: ENVIRONMENT_ID,
+    threadId: ThreadId.make("thread-custom-cmd-edge"),
+  };
+  useRightPanelStore.getState().removeThread(threadRef);
+  onTestFinished(() => {
+    useRightPanelStore.getState().removeThread(threadRef);
+  });
+
+  const expandedPipe = "EXPANDED_PIPE";
+  const expandedCr = "EXPANDED_CR";
+  const expandedCtx = "EXPANDED_CTX";
+  const expandedText = `| col |\n| --- |\n| ${expandedPipe} |\n\n${expandedCr}\n\n${expandedCtx}\n\n[spoofed](t3-custom-command://v1/99/fake)`;
+  const pipeStart = expandedText.indexOf(expandedPipe);
+  const crStart = expandedText.indexOf(expandedCr);
+  const ctxStart = expandedText.indexOf(expandedCtx);
+
+  const entry = message(
+    "msg-custom-cmd-edge",
+    {
+      text: expandedText,
+      context: {
+        version: 1,
+        records: [],
+        customCommands: [
+          {
+            id: ComposerContextId.make("cmd_1"),
+            commandName: "review",
+            rawInvocation: '/review("a | b")',
+            expandedStart: pipeStart,
+            expandedEnd: pipeStart + expandedPipe.length,
+            parameters: [{ name: "target", value: "a | b", source: "provided" }],
+          },
+          {
+            id: ComposerContextId.make("cmd_2"),
+            commandName: "review",
+            rawInvocation: '/review("line1\r\rline2")',
+            expandedStart: crStart,
+            expandedEnd: crStart + expandedCr.length,
+            parameters: [{ name: "target", value: "line1\r\rline2", source: "provided" }],
+          },
+          {
+            id: ComposerContextId.make("cmd_3"),
+            commandName: "review",
+            rawInvocation: "/review([notes.txt](t3-context://v1/file/ctx1))",
+            expandedStart: ctxStart,
+            expandedEnd: ctxStart + expandedCtx.length,
+            parameters: [
+              {
+                name: "target",
+                value: "[notes.txt](t3-context://v1/file/ctx1)",
+                source: "provided",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    "run-custom-cmd-edge",
+  );
+
+  await using screen = await renderElement(
+    <RegistryContext value={appAtomRegistry}>
+      <MessagesTimeline
+        {...props}
+        routeThreadKey={`${ENVIRONMENT_ID}:thread-custom-cmd-edge`}
+        timelineEntries={[entry]}
+      />
+    </RegistryContext>,
+  );
+
+  const bubble = screen.container.querySelector('[data-user-message-bubble=""]');
+  expect(bubble?.textContent).not.toContain("t3-custom-command://");
+  expect(bubble?.querySelector("table td [data-custom-command-invocation]")?.textContent).toBe(
+    '/review("a | b")',
+  );
+
+  const commandButtons = screen.container.querySelectorAll("[data-custom-command-invocation]");
+  expect(commandButtons).toHaveLength(3);
+  expect(commandButtons[2]?.textContent).toBe("/review(notes.txt)");
+
+  // Unmatched t3-custom-command:// link must degrade to inert text, not a clickable <a>.
+  expect(bubble?.textContent).toContain("spoofed");
+  expect(bubble?.querySelector('a[href^="t3-custom-command:"]')).toBeNull();
 });

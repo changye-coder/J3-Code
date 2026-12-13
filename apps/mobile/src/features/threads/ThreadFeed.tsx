@@ -76,7 +76,13 @@ import {
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
 } from "@t3tools/client-runtime/user-message";
+import {
+  buildCustomCommandDisplayMarkdown,
+  parseCustomCommandHref,
+  type ResolvedCustomCommandInvocation,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { CustomCommandDetailModal } from "./CustomCommandDetailModal";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   AuthFilesystemReadScope,
@@ -1655,7 +1661,10 @@ function AssistantMarkdownBlocks(props: {
         if (androidParts) {
           const imageCounts = new Map<string, number>();
           let markdownIndex = 0;
-          return androidParts.map((part, partIndex) => {
+          const renderedParts: Array<ReactNode> = [];
+          for (let partIndex = 0; partIndex < androidParts.length; partIndex += 1) {
+            const part = androidParts[partIndex];
+            if (!part) continue;
             if (part.kind === "image") {
               const occurrence = imageCounts.get(part.href) ?? 0;
               imageCounts.set(part.href, occurrence + 1);
@@ -1666,7 +1675,7 @@ function AssistantMarkdownBlocks(props: {
               });
               if (isValidElement(element)) {
                 const previous = partIndex > 0 ? androidParts[partIndex - 1] : undefined;
-                return (
+                renderedParts.push(
                   <View
                     key={`image:${offset}:${part.href}:${occurrence}`}
                     style={{
@@ -1675,13 +1684,20 @@ function AssistantMarkdownBlocks(props: {
                     }}
                   >
                     {element}
-                  </View>
+                  </View>,
+                );
+              } else {
+                renderedParts.push(
+                  renderChunk(part.raw, `image-raw:${offset}:${part.href}:${occurrence}`),
                 );
               }
-              return renderChunk(part.raw, `image-raw:${offset}:${part.href}:${occurrence}`);
+            } else {
+              renderedParts.push(
+                renderChunk(part.markdown, `markdown:${offset}:${markdownIndex++}`),
+              );
             }
-            return renderChunk(part.markdown, `markdown:${offset}:${markdownIndex++}`);
-          });
+          }
+          return renderedParts;
         }
       }
       return renderChunk(preparedMarkdown, `markdown:${offset}`);
@@ -2773,6 +2789,8 @@ function renderFeedEntry(
                       >
                         <UserMessageContent
                           text={renderedText}
+                          rawText={message.text}
+                          customCommands={presentation.customCommands}
                           environmentId={props.environmentId}
                           context={message.context}
                           markdownStyles={styles}
@@ -2851,9 +2869,11 @@ function renderFeedEntry(
                   text={presentation.text}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={
-                    message.context && presentation.attribution !== "guest"
+                    message.context &&
+                    message.context.records.length > 0 &&
+                    presentation.attribution !== "guest"
                       ? () =>
-                          writeComposerContextClipboard(message.text, {
+                          writeComposerContextClipboard(presentation.text, {
                             version: 1,
                             source: { environmentId: props.environmentId, messageId: message.id },
                             records: message.context!.records,
@@ -2975,6 +2995,8 @@ function renderFeedEntry(
 
 type UserMessageContentProps = {
   readonly text: string;
+  readonly rawText?: string;
+  readonly customCommands?: ReadonlyArray<ResolvedCustomCommandInvocation> | undefined;
   readonly environmentId: EnvironmentId;
   readonly context?: OrchestrationMessageContext;
   readonly markdownStyles: MarkdownStyleSet;
@@ -2990,15 +3012,23 @@ function UserMessageContent(props: UserMessageContentProps) {
   const messages = useMessages();
   const locale = useFormattingLocale();
   const [selected, setSelected] = useState<{ contextId: string; label: string } | null>(null);
+  const [selectedCustomCommand, setSelectedCustomCommand] =
+    useState<ResolvedCustomCommandInvocation | null>(null);
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const { selectedThread } = useThreadSelection();
+  const customCommands = props.customCommands ?? [];
+  const customCommandDisplay =
+    customCommands.length > 0 && props.rawText !== undefined
+      ? buildCustomCommandDisplayMarkdown(props.rawText, customCommands)
+      : null;
+  const sourceText = customCommandDisplay?.markdown ?? props.text;
   const liveText = useLiveThreadLinkLabels(
-    props.text,
+    sourceText,
     props.environmentId,
     useLinkedEnvironments(
-      hasThreadLinks(props.text) ? props.environmentId : null,
-      linkedThreadEnvironmentIds(props.text, props.environmentId),
+      hasThreadLinks(sourceText) ? props.environmentId : null,
+      linkedThreadEnvironmentIds(sourceText, props.environmentId),
     ),
   );
   const threadIcons = useThreadChipIcons(props.environmentId, liveText, props.context?.records);
@@ -3015,7 +3045,19 @@ function UserMessageContent(props: UserMessageContentProps) {
       : gt`${{ label: ref.label }} (unavailable)`;
     return `[${label}](t3-context://v1/${ref.kind}/${ref.contextId})`;
   });
+  const findCustomCommandForHref = (href: string): ResolvedCustomCommandInvocation | null => {
+    if (!customCommandDisplay) return null;
+    const parsed = parseCustomCommandHref(href);
+    if (!parsed || parsed.token !== customCommandDisplay.token) return null;
+    return customCommands.find((invocation) => invocation.id === parsed.invocationId) ?? null;
+  };
   const onLinkPress = (href: string) => {
+    const customCommand = findCustomCommandForHref(href);
+    if (customCommand) {
+      setSelectedCustomCommand(customCommand);
+      return;
+    }
+    if (parseCustomCommandHref(href) !== null) return;
     const reference = parseComposerContextHref(href);
     if (!reference) return props.linkHandlers.onLinkPress?.(href);
     const record = props.context?.records.find(
@@ -3055,6 +3097,16 @@ function UserMessageContent(props: UserMessageContentProps) {
           ...props.linkHandlers,
           onLinkPress,
           fileContextMenu: (href) => {
+            const customCommand = findCustomCommandForHref(href);
+            if (customCommand) {
+              return {
+                title: `/${customCommand.commandName}`,
+                actions: [
+                  { id: "open-custom-command", title: gt`View command details` },
+                  { id: "copy-custom-command", title: gt`Copy invocation` },
+                ],
+              };
+            }
             const reference = parseComposerContextHref(href);
             if (!reference) return props.linkHandlers.fileContextMenu(href);
             const record = props.context?.records.find(
@@ -3069,6 +3121,18 @@ function UserMessageContent(props: UserMessageContentProps) {
             };
           },
           onFileContextMenuAction: (href, actionId) => {
+            const customCommand = findCustomCommandForHref(href);
+            if (customCommand) {
+              if (actionId === "open-custom-command") {
+                setSelectedCustomCommand(customCommand);
+                return;
+              }
+              if (actionId === "copy-custom-command") {
+                props.onCancelPendingWorkRowCopy();
+                copyTextWithHaptic(customCommand.rawInvocation);
+              }
+              return;
+            }
             const reference = parseComposerContextHref(href);
             if (!reference) return props.linkHandlers.onFileContextMenuAction(href, actionId);
             if (actionId === "open-context") return onLinkPress(href);
@@ -3115,6 +3179,10 @@ function UserMessageContent(props: UserMessageContentProps) {
           onClose={() => setSelected(null)}
         />
       ) : null}
+      <CustomCommandDetailModal
+        invocation={selectedCustomCommand}
+        onClose={() => setSelectedCustomCommand(null)}
+      />
     </>
   );
 }

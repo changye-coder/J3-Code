@@ -3,6 +3,7 @@ import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  ComposerContextId,
   MessageId,
   EventId,
   NodeId,
@@ -3037,4 +3038,275 @@ it.effect("deletes a thread without reading its finished runs' history", () =>
     });
     assert.isNotNull((yield* projections.getThread(threadId)).deletedAt);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "queued-run.edit clears inherited customCommands only when text changes without explicit context",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:queued-edit-custom-commands");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:queued-edit-custom-commands"),
+        threadId,
+        projectId: ProjectId.make("project:queued-edit-custom-commands"),
+        title: "Queued edit customCommands",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      // Start an active run so subsequent dispatches become queued runs.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch:active"),
+        threadId,
+        messageId: MessageId.make("msg:active"),
+        text: "Active turn",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const activeRun = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("event:queued-edit-active-running"),
+        type: "run.updated",
+        threadId,
+        runId: activeRun.id,
+        occurredAt: now,
+        payload: {
+          ...activeRun,
+          status: "running",
+          queuePosition: null,
+          startedAt: now,
+          completedAt: null,
+        },
+      });
+
+      const skillRecord = {
+        version: 1 as const,
+        kind: "skill" as const,
+        contextId: ComposerContextId.make("ctx_skill"),
+        label: "$lint",
+        name: "lint",
+      };
+      const originalCommand = {
+        id: ComposerContextId.make("cmd_1"),
+        commandName: "review",
+        rawInvocation: "/review(前端)",
+        expandedStart: 0,
+        expandedEnd: 18,
+        parameters: [{ name: "target", value: "前端", source: "provided" as const }],
+      };
+
+      // Queued run 1: has both records and customCommands.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch:queued-with-records"),
+        threadId,
+        messageId: MessageId.make("msg:queued-with-records"),
+        text: "Expanded prompt 12",
+        attachments: [],
+        context: {
+          version: 1,
+          records: [skillRecord],
+          customCommands: [originalCommand],
+        },
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      // Queued run 2: has ONLY customCommands (empty records).
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("dispatch:queued-only-cmd"),
+        threadId,
+        messageId: MessageId.make("msg:queued-only-cmd"),
+        text: "Expanded prompt 12",
+        attachments: [],
+        context: {
+          version: 1,
+          records: [],
+          customCommands: [originalCommand],
+        },
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const before = yield* projections.getThreadProjection(threadId);
+      const runWithRecords = before.runs.find(
+        (run) => run.userMessageId === MessageId.make("msg:queued-with-records"),
+      )!;
+      const runOnlyCmd = before.runs.find(
+        (run) => run.userMessageId === MessageId.make("msg:queued-only-cmd"),
+      )!;
+      assert.equal(runWithRecords.status, "queued");
+      assert.equal(runOnlyCmd.status, "queued");
+
+      // Seed matching user_message turn items so queued-run.edit exercises both message.updated and turn-item.updated.
+      const providerThreadId = ProviderThreadId.make("provider-thread:queued-edit-custom-commands");
+      for (const [index, entry] of [
+        {
+          run: runWithRecords,
+          messageId: MessageId.make("msg:queued-with-records"),
+          context: {
+            version: 1 as const,
+            records: [skillRecord],
+            customCommands: [originalCommand],
+          },
+        },
+        {
+          run: runOnlyCmd,
+          messageId: MessageId.make("msg:queued-only-cmd"),
+          context: { version: 1 as const, records: [], customCommands: [originalCommand] },
+        },
+      ].entries()) {
+        yield* projections.apply({
+          id: EventId.make(`event:queued-edit-turn-item:${index}`),
+          type: "turn-item.updated",
+          threadId,
+          runId: entry.run.id,
+          nodeId: entry.run.rootNodeId ?? NodeId.make(`node:queued-edit:${index}`),
+          providerInstanceId: instanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:queued-edit:${index}`),
+            threadId,
+            runId: entry.run.id,
+            nodeId: entry.run.rootNodeId ?? NodeId.make(`node:queued-edit:${index}`),
+            providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: (index + 1) * 100,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "user_message",
+            messageId: entry.messageId,
+            inputIntent: "turn_start",
+            text: "Expanded prompt 12",
+            attachments: [],
+            context: entry.context,
+            createdBy: "user",
+            creationSource: "web",
+          },
+        });
+      }
+
+      // 1) Unchanged text + omitted context preserves inherited customCommands & records.
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make("edit:unchanged-text"),
+        threadId,
+        runId: runWithRecords.id,
+        text: "Expanded prompt 12",
+      });
+      const afterUnchanged = yield* projections.getThreadProjection(threadId);
+      const unchangedMsg = afterUnchanged.messages.find(
+        (message) => message.id === MessageId.make("msg:queued-with-records"),
+      )!;
+      const unchangedItem = afterUnchanged.turnItems.find(
+        (item) => item.runId === runWithRecords.id && item.type === "user_message",
+      )!;
+      assert.deepEqual(unchangedMsg.context?.customCommands, [originalCommand]);
+      assert.deepEqual(unchangedMsg.context?.records, [skillRecord]);
+      assert.deepEqual(
+        unchangedItem.type === "user_message" ? unchangedItem.context?.customCommands : undefined,
+        [originalCommand],
+      );
+
+      // 2) Changed text + omitted context clears ONLY customCommands while keeping records.
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make("edit:changed-text-with-records"),
+        threadId,
+        runId: runWithRecords.id,
+        text: "Plain replacement text longer than 18 characters",
+      });
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make("edit:changed-text-only-cmd"),
+        threadId,
+        runId: runOnlyCmd.id,
+        text: "Another plain replacement text longer than 18 characters",
+      });
+      const afterCleared = yield* projections.getThreadProjection(threadId);
+      const clearedMsgWithRecords = afterCleared.messages.find(
+        (message) => message.id === MessageId.make("msg:queued-with-records"),
+      )!;
+      const clearedItemWithRecords = afterCleared.turnItems.find(
+        (item) => item.runId === runWithRecords.id && item.type === "user_message",
+      )!;
+      assert.isUndefined(clearedMsgWithRecords.context?.customCommands);
+      assert.deepEqual(clearedMsgWithRecords.context?.records, [skillRecord]);
+      assert.isUndefined(
+        clearedItemWithRecords.type === "user_message"
+          ? clearedItemWithRecords.context?.customCommands
+          : "unexpected",
+      );
+      assert.deepEqual(
+        clearedItemWithRecords.type === "user_message"
+          ? clearedItemWithRecords.context?.records
+          : undefined,
+        [skillRecord],
+      );
+
+      const clearedMsgOnlyCmd = afterCleared.messages.find(
+        (message) => message.id === MessageId.make("msg:queued-only-cmd"),
+      )!;
+      const clearedItemOnlyCmd = afterCleared.turnItems.find(
+        (item) => item.runId === runOnlyCmd.id && item.type === "user_message",
+      )!;
+      assert.isUndefined(clearedMsgOnlyCmd.context);
+      assert.isUndefined(
+        clearedItemOnlyCmd.type === "user_message" ? clearedItemOnlyCmd.context : "unexpected",
+      );
+
+      // 3) Explicit new context is stored on both message and turn item.
+      const replacementCommand = {
+        id: ComposerContextId.make("cmd_2"),
+        commandName: "review",
+        rawInvocation: "/review(后端)",
+        expandedStart: 0,
+        expandedEnd: 15,
+        parameters: [{ name: "target", value: "后端", source: "provided" as const }],
+      };
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make("edit:explicit-context"),
+        threadId,
+        runId: runOnlyCmd.id,
+        text: "Expanded后端12345",
+        context: {
+          version: 1,
+          records: [],
+          customCommands: [replacementCommand],
+        },
+      });
+      const afterExplicit = yield* projections.getThreadProjection(threadId);
+      const explicitMsg = afterExplicit.messages.find(
+        (message) => message.id === MessageId.make("msg:queued-only-cmd"),
+      )!;
+      const explicitItem = afterExplicit.turnItems.find(
+        (item) => item.runId === runOnlyCmd.id && item.type === "user_message",
+      )!;
+      assert.deepEqual(explicitMsg.context?.customCommands, [replacementCommand]);
+      assert.deepEqual(
+        explicitItem.type === "user_message" ? explicitItem.context?.customCommands : undefined,
+        [replacementCommand],
+      );
+    }).pipe(Effect.provide(layerTest)),
 );

@@ -19,6 +19,7 @@ import {
 } from "./baseSchemas.ts";
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
+const PROJECT_SEARCH_PRIORITY_PATHS_MAX = 64;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
 export const PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH = 256;
 const PROJECT_FILE_PATH_MAX_LENGTH = 4096;
@@ -282,6 +283,12 @@ export const ProjectSearchEntriesInput = Schema.Struct({
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(PROJECT_SEARCH_ENTRIES_MAX_LIMIT)),
   kind: Schema.optional(ProjectEntryKind),
   imageOnly: Schema.optional(Schema.Boolean),
+  composerMention: Schema.optional(Schema.Boolean),
+  priorityPaths: Schema.optional(
+    Schema.Array(
+      Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
+    ).check(Schema.isMaxLength(PROJECT_SEARCH_PRIORITY_PATHS_MAX)),
+  ),
 });
 export type ProjectSearchEntriesInput = typeof ProjectSearchEntriesInput.Type;
 
@@ -290,12 +297,14 @@ export const ProjectEntry = Schema.Struct({
   path: Schema.NonEmptyString,
   kind: ProjectEntryKind,
   ignored: Schema.optional(Schema.Boolean),
+  modifiedAtMs: Schema.optional(NonNegativeInt),
 });
 export type ProjectEntry = typeof ProjectEntry.Type;
 
 export const ProjectSearchEntriesResult = Schema.Struct({
   entries: Schema.Array(ProjectEntry),
   truncated: Schema.Boolean,
+  missingPriorityPaths: Schema.optional(Schema.Array(Schema.NonEmptyString)),
 });
 export type ProjectSearchEntriesResult = typeof ProjectSearchEntriesResult.Type;
 
@@ -618,3 +627,90 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
     } as any);
   }
 }
+
+export const WORKSPACE_SKILL_ROOTS = [
+  ".agents/skills",
+  ".claude/skills",
+  ".cursor/skills",
+  ".gemini/skills",
+  ".fx/skills",
+  ".opencode/skills",
+  "skills",
+] as const;
+
+export const WorkspaceSkillRoot = Schema.Literals(WORKSPACE_SKILL_ROOTS);
+export type WorkspaceSkillRoot = typeof WorkspaceSkillRoot.Type;
+
+export const WORKSPACE_SKILL_SLUG_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+
+export const WorkspaceSkillSlug = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(WORKSPACE_SKILL_SLUG_PATTERN),
+);
+export type WorkspaceSkillSlug = typeof WorkspaceSkillSlug.Type;
+
+export const ProjectCreateSkillInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  root: WorkspaceSkillRoot,
+  slug: WorkspaceSkillSlug,
+  description: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  instructions: TrimmedNonEmptyString.check(Schema.isMaxLength(256_000)),
+});
+export type ProjectCreateSkillInput = typeof ProjectCreateSkillInput.Type;
+
+export const ProjectCreateSkillResult = Schema.Struct({
+  relativePath: Schema.NonEmptyString,
+  path: Schema.NonEmptyString,
+  root: WorkspaceSkillRoot,
+  slug: WorkspaceSkillSlug,
+});
+export type ProjectCreateSkillResult = typeof ProjectCreateSkillResult.Type;
+
+export const ProjectSkillFailureReason = Schema.Literals([
+  "conflict",
+  "invalid-slug",
+  "not-found",
+  "not-empty",
+  "unmanaged",
+  "modified",
+  "outside-root",
+  "symlink",
+  "unknown-workspace",
+  "io",
+]);
+export type ProjectSkillFailureReason = typeof ProjectSkillFailureReason.Type;
+
+export class ProjectCreateSkillError extends Schema.TaggedError<ProjectCreateSkillError>()(
+  "ProjectCreateSkillError",
+  {
+    cwd: Schema.optional(TrimmedNonEmptyString),
+    relativePath: Schema.optional(Schema.NonEmptyString),
+    reason: ProjectSkillFailureReason,
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export const ProjectDeleteSkillInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  root: WorkspaceSkillRoot,
+  slug: WorkspaceSkillSlug,
+});
+export type ProjectDeleteSkillInput = typeof ProjectDeleteSkillInput.Type;
+
+export const ProjectDeleteSkillResult = Schema.Struct({
+  relativePath: Schema.NonEmptyString,
+  deleted: Schema.Literal(true),
+});
+export type ProjectDeleteSkillResult = typeof ProjectDeleteSkillResult.Type;
+
+export class ProjectDeleteSkillError extends Schema.TaggedError<ProjectDeleteSkillError>()(
+  "ProjectDeleteSkillError",
+  {
+    cwd: Schema.optional(TrimmedNonEmptyString),
+    relativePath: Schema.optional(Schema.NonEmptyString),
+    reason: ProjectSkillFailureReason,
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}

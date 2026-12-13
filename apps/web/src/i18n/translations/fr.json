@@ -11838,7 +11838,7 @@
   "7622fc5f36567f48": "Poser une question annexe dans une nouvelle discussion annexe",
   "fc03ea4f0b8998b7": "Identique à /side",
   "cdba0f49a3696806": "Démarrer une nouvelle session ; les messages précédents restent visibles",
-  "5b64e8bec77304dd": "Exécuter une commande du fournisseur",
+  "5b64e8bec77304dd": "Exécuter la commande du fournisseur",
   "e9be2b28ba668425": ["Skill ", ["scope"]],
   "574819fc38a37ad1": "Exécuter un skill du fournisseur",
   "aa0675d23935cd93": "Les pull requests ne sont pas disponibles pour ce projet.",
@@ -18698,7 +18698,7 @@
   "8e312c92e9aaa529": "Choisissez un projet pour gérer son nom, son icône, ses checkouts et ses actions.",
   "067beea7d8f6e2c9": "Afficher tous les environnements",
   "eb576a5feda7b535": "Ouvrir",
-  "c2a156c79373dce9": "Commande de création",
+  "c2a156c79373dce9": "Créer la commande",
   "bdcdd717b7d6bdb4": "Commande de suppression",
   "fde32582280275c3": "Disposition des worktrees",
   "7acdb0a46d9d1b5b": "Impossible de charger les commandes de disposition des worktrees",
@@ -23691,5 +23691,522 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "f183c4a9c7dc7863": "Contrôle de l'ordinateur",
+  "14de79f85c6ba52d": "Contrôler directement les applications, fenêtres et actions à l'écran.",
+  "2a363c0b3c18f928": "Documents Word",
+  "6d3ce5c30a8e3edd": "Créer, modifier et mettre en forme des documents Word (.docx).",
+  "c288dd39ee48dc63": "Documents PDF",
+  "fa80ca5a491724ae": "Lire, extraire, fusionner, annoter et générer des fichiers PDF.",
+  "d00b8610010fff02": "Présentations",
+  "2afb94caf7324dac": "Créer et modifier des diapositives PowerPoint (.pptx).",
+  "c700669bdf734588": "Feuilles de calcul",
+  "744bb6680a6a81dd": "Créer, analyser et formater des classeurs Excel (.xlsx).",
+  "8c12aaa7d92b69b9": "Contrôle Excel en direct",
+  "a6d8941abfb4b699": "Inspecter et mettre à jour des classeurs Microsoft Excel ouverts en direct.",
+  "7eb98dc711cb346c": "Créateur de modèles",
+  "e098f93adcf105a4": "Créer des modèles réutilisables de documents, diapositives ou tableaux.",
+  "4a1fca5e1f94f4a3": "Visualiser",
+  "f20048bd1df8242f": "Générer des graphiques, schémas et synthèses visuelles à partir de données.",
+  "39bad33f0d964612": "Créer une barre d'état",
+  "eb313277c85b8ee5": "Configurer et personnaliser la barre d'état de la CLI.",
+  "4ffc1ea4ab0447bd": "Créateur de compétence",
+  "7faa115a9b2c95ce": "Guide la création et l'empaquetage d'une nouvelle compétence réutilisable pour l'agent.",
+  "bd4a909616d6eab2": "Installateur de compétence",
+  "460e0a24c935d33d": "Installe des compétences depuis des collections sélectionnées ou des dépôts GitHub.",
+  "2ac73027b3d28266": "Créer une règle",
+  "233df4abff9c65a3": "Crée des règles persistantes d'espace de travail et des directives de code pour l'agent.",
+  "7c458d9ebafae46a": "Mettre à jour Cursor",
+  "5f967f542aac26f1": "Inspecte et met à jour les fichiers de configuration de l'éditeur ou de l'agent Cursor.",
+  "cc01fe1125be01e6": "Migrer vers les compétences",
+  "5ca5268f2f59929e": "Convertit d'anciennes règles ou commandes slash en compétences SKILL.md réutilisables.",
+  "edac51ad68c92dc6": "Personnalisations Antigravity",
+  "e9da0701fa384427": "Crée et configure les compétences, règles, hooks et serveurs MCP d'Antigravity.",
+  "a2a47ca97e1560cc": "Guide Antigravity",
+  "6e7d84bc0f76761b": "Guide de référence pour la CLI, l'IDE, les workflows et la configuration d'Antigravity.",
+  "4bb41fa4a7e4eee3": "Conversations",
+  "1d08246a148fc056": "Liste, inspecte, renomme, organise et gère les conversations locales.",
+  "fbd27e109660e838": "Exécuter un workflow",
+  "fcbe6b56d140f861": "Écrit et exécute des scripts Python de workflow multi-agents.",
+  "2bcad22b0902f244": "Moniteur d'essaim",
+  "eb081aef97b8ea9a": "Surveille un essaim d'agents actif et débloque les workers bloqués.",
+  "46e045c73b3319ec": "Vue d'ensemble d'essaim",
+  "83d05c74fa04306b": "Maintient la vue de coordination et la chronologie d'avancement d'un essaim.",
+  "341a507592d33368": "Triage des contributions",
+  "3426e9e520b59b98": "Vérifie l'éligibilité des PR selon les règles du dépôt et oriente les revues.",
+  "a0c4773173cc6fbd": "Vidéo de lancement",
+  "7c4b301319b79884": "Crée une vidéo de lancement soignée avec outro à partir de la vraie application.",
+  "05c096e6b0a21beb": "Capturer un extrait",
+  "c8692d6f4f6eb880": "Enregistre un court clip de démonstration ou GIF réel pour une PR ou une note de version.",
+  "d916e75ac73adbf1": "Tester l'app Web & bureau",
+  "97b63109f2a17fdf": "Vérifie les parcours UI Web et bureau dans le navigateur intégré avec un état isolé.",
+  "878a03f69c099a0a": "Tester l'app mobile",
+  "4135b6199c4153fa": "Vérifie les parcours iOS et Android via le panneau Appareil avec un état isolé.",
+  "5bab4b1c28c2e678": "Workflows T3",
+  "0e85596fcb2e8c3c": "Crée, exécute et débogue des workflows J3 Code durables en plusieurs étapes.",
+  "cc8cacc466bda37e": "Nitro UI",
+  "52b78d82b725523d": "Crée et met à jour les écrans du client mobile Nitro UI.",
+  "8c0035e3932e492c": "Code natif Nitro UI",
+  "488bfd0c8fcb0c44": "Écrit et maintient les bindings natifs Swift/Kotlin pour Nitro UI.",
+  "24de93f7be84ba1a": "Performance Nitro UI",
+  "691c4f5f2a5d6520": "Audite et optimise le rendu et les performances de démarrage dans Nitro UI.",
+  "dd98ce2bcedd1b8e": "Mise à niveau Nitro UI",
+  "01cfcf2a96e11b17": "Met à niveau les paquets Nitro UI et aligne l'intégration native/JS.",
+  "f49dd07a11c52eb8": "Versionnée dans ce dépôt (par exemple sous .agents/skills) et disponible dans ce dépôt.",
+  "e8527f06f109dacd": "S'applique à ce dépôt",
+  "ae8de9a2c3aba0da": "Stockée dans le dossier de travail de ce projet et disponible uniquement ici.",
+  "44cd8317844df8c4": "S'applique à ce projet",
+  "1d0fff3b99ff2498": "Fournie par une application ou une extension installée du fournisseur actif.",
+  "599c843ced25f7ce": "Fournie par une extension installée",
+  "c187cd3f7f1bfbe7": "Installée dans votre répertoire personnel et disponible dans tous les projets.",
+  "fe4c9b45893e51d7": "S'applique à tous les projets",
+  "bcf952e96ae6a6f1": "Intégrée ou gérée par l'environnement d'exécution du fournisseur.",
+  "f9e144197a602d39": "Intégrée au fournisseur",
+  "d7058c04629163c6": "Signalée directement par le fournisseur actif sans portée plus précise.",
+  "08431cc9c0c2cf4a": "Signalée par le fournisseur actif",
+  "8eae1ec76ce8a908": "Ce fournisseur ne charge pas directement les dossiers locaux de compétences de projet. Passez à un fournisseur prenant en charge les dossiers SKILL.md (comme Codex, Claude Code, Cursor, Antigravity, OpenCode, Pi ou fx).",
+  "e42e6dd6a2a95228": "Intégré",
+  "136baf8aa337865c": "Intégré à l'application et traité localement.",
+  "7b989d4bdee3cb59": "Projet",
+  "beaeaf8995644fe3": "Commande d'invite personnalisée enregistrée localement pour ce projet.",
+  "e4aa657f4140808e": "Personnel",
+  "e649b98403ed58e8": "Commande d'invite personnalisée enregistrée localement pour tous les projets.",
+  "2fdeea772901ff19": "Fournisseur",
+  "3f85d468985f897c": "Fourni directement par le fournisseur actif.",
+  "eb35637aad586508": "Afficher les limites d'utilisation de ce fournisseur",
+  "605409d4dcb43a38": "Résumer la conversation et réduire l'utilisation du contexte",
+  "a74b081dcac7995a": "Définir un objectif sur lequel l'agent continue de travailler jusqu'à achèvement",
+  "f8831c31e4eb5ed8": "Envoyer ce fil et les journaux Codex à OpenAI",
+  "a553d683b7f177c8": "Effacer l'historique de la conversation",
+  "5ca09d2c0b0e0e14": "Planifier les modifications étape par étape avant de les implémenter",
+  "7b07472de6b43a2c": "Examiner les modifications de code ou une pull request",
+  "764c5bfd60f27a6a": "Initialiser les instructions du projet pour ce dépôt",
+  "e2ead3b316d5ae42": "Inspecter l'utilisation actuelle du contexte de la conversation",
+  "e80b893948874eb7": "Afficher l'utilisation des jetons et le coût estimé de cette session",
+  "23fdf24f8de77aef": "Afficher l'état actuel de la session et du fournisseur",
+  "a39edf09fac5b876": "Afficher les commandes disponibles et l'aide",
+  "19755f932b827a1c": "Vérifier l'installation du fournisseur et l'état de l'environnement",
+  "9aaf3ad8f525731a": "Afficher ou modifier les fichiers de mémoire persistante",
+  "54c191aaa8c30cd5": "Inspecter ou gérer les serveurs MCP connectés",
+  "f9f27d90c924306a": "Afficher ou mettre à jour les autorisations d'outils",
+  "7c4673a324ea375c": "Recharger les compétences de l'espace de travail",
+  "f6c9eac5f533aecd": "Recharger les extensions installées",
+  "8d819583aac7aafd": "Exécuter une tâche selon un calendrier récurrent ou un minuteur",
+  "e6e4730d28f09751": "Parcourir des pages web ou interagir avec elles",
+  "41177ac99614ccd5": "Enregistrer un flux de travail ou une préférence pour les tâches futures",
+  "b2533cd85b098def": "Utiliser une planification et une vérification approfondies pour les tâches complexes",
+  "d544544b4d441abf": "Affiner un plan par des questions-réponses interactives",
+  "07572ac463fa2a84": "Coordonner plusieurs agents sur un projet d'envergure",
+  "abf0d948f5fbb5af": "Récupérer et examiner les commentaires de pull request",
+  "a8563220785458e1": "Auditer les modifications en attente pour détecter les problèmes de sécurité",
+  "ae76c71a300893af": "Afficher les notes de version récentes",
+  "8af851edf0b75943": "Exporter la conversation actuelle",
+  "e2665f5411e0a6c4": "Renommer la session actuelle",
+  "65f6abb4a3b32076": "Reprendre une session précédente",
+  "4bff667d14c9d23d": "Se connecter au compte du fournisseur",
+  "5d105f432b2fab48": "Se déconnecter du compte du fournisseur",
+  "8e5cdc770c1f92dc": "Gérer les sous-agents personnalisés",
+  "a5bfd6723f730d43": "Inspecter ou configurer les hooks de cycle de vie",
+  "f2cd590f5dd8244a": "Lister les compétences disponibles",
+  "d82cf19d5f349e6d": "Inspecter les modifications actuelles du dépôt",
+  "1f903d647d66d38b": "Ajouter un répertoire de travail à cette session",
+  "aeb8e8c9a701c2d8": "Ouvrez un espace de travail de projet pour enregistrer une commande spécifique au projet.",
+  "4a30e22410be7441": "Saisissez un nom de commande en anglais.",
+  "17b1e51354429b07": "Utilisez des lettres anglaises minuscules, des chiffres, des tirets ou des traits de soulignement (ex. : review).",
+  "ddac950e2bc56020": [
+    "/",
+    ["name"],
+    " entre en conflit avec une commande intégrée ou un alias. Choisissez un autre nom."
+  ],
+  "1f6deb56fedbc809": [
+    "/",
+    ["name"],
+    " entre en conflit avec une commande du fournisseur actif. Choisissez un autre nom."
+  ],
+  "fad69f147dc16ef8": ["/", ["name"], " existe déjà dans ce projet."],
+  "2a4ba98b115360cb": ["/", ["name"], " existe déjà dans les commandes personnelles."],
+  "1af233d808f8f21f": "Saisissez le texte d'invite pour cette commande.",
+  "6f0cee77a15773a2": ["Guillemet non fermé dans /", ["command"], "."],
+  "f8b434b12b7735b0": [
+    "Texte inattendu après le guillemet fermant dans /",
+    ["command"],
+    ". Séparez les arguments par une virgule."
+  ],
+  "736ad7331db49e0a": [
+    "Les arguments positionnels ne peuvent pas suivre des arguments nommés dans /",
+    ["command"],
+    "."
+  ],
+  "3e98a1518417b8ad": ["/", ["command"], " n'accepte aucun paramètre."],
+  "69851299a4ecb330": ["/", ["command"], " accepte au maximum ", ["max"], " paramètres."],
+  "dfb2f13c62fe4045": [
+    "Paramètre inconnu « ",
+    ["param"],
+    " » pour /",
+    ["command"],
+    ". Disponibles : ",
+    ["available"],
+    "."
+  ],
+  "827ebe8b57bec68a": [
+    "Le paramètre « ",
+    ["param"],
+    " » a été fourni plusieurs fois dans /",
+    ["command"],
+    "."
+  ],
+  "06d3e657416536dc": [
+    "Il manque des paramètres obligatoires pour /",
+    ["command"],
+    " : ",
+    ["params"],
+    "."
+  ],
+  "8016b44d612f122f": [
+    "Parenthèse non fermée dans /",
+    ["command"],
+    "(...). Fermez-la avec « ) » avant d'envoyer."
+  ],
+  "4641f0980bbfc61f": ["Paramètre inconnu « ", ["param"], " » pour /", ["command"], "."],
+  "6ddf36d5f8c301be": ["Utilisez nom=valeur après les arguments nommés dans /", ["command"], "."],
+  "5f59d5a4ea55d9d3": [["name"], " épinglé"],
+  "deae2f0cfd113ae4": [["name"], " désépinglé"],
+  "18f14fab0b50226f": "Chargement des commandes...",
+  "dddfd375a7928a6b": "Rechercher par nom de commande anglais",
+  "bf455b736b9ab058": "Nouvelle commande",
+  "37d37670d182f4ec": "Gérer les commandes",
+  "142c469f236337e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " masquée(s)"
+  ],
+  "b1f43f438c672c11": "Rechercher par nom localisé ou $id",
+  "188008e0210539e9": "Nouvelle skill",
+  "5ff4f1d264d7c1bb": "Gérer les skills",
+  "06f1fb97eae742f1": [
+    "Fournisseur : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e94bd7afe2c478d8": [
+    "Extension : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f3536de013c3c18d": "Obligatoire",
+  "ff2b1b3f373a3e9e": [
+    "Par défaut : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "173b23f18eb287c8": "Séparez les arguments par des virgules ou utilisez nom=valeur.",
+  "08e7054147db8f68": "Invocation d'origine",
+  "a523552a978b9621": "Copier l'invocation",
+  "2e78f998decc4338": "Paramètres",
+  "4d84cab59ae67f34": "Copier la valeur",
+  "5cb5a0808c04a914": "Prompt développé",
+  "53d70acb2d24e284": "Copier le prompt développé",
+  "84827b359700cc4f": "Invocation d'origine",
+  "909abb4f1fbd0695": "Paramètres",
+  "426f84395873c148": "Aucun paramètre n'a été utilisé pour cette commande.",
+  "affaa9baf4210546": "Par défaut",
+  "dc9325090f8dbb94": "Vide",
+  "708a1cae8be8ac1a": "Prompt développé",
+  "3b4d8b6071b8eb83": "Filtrer les commandes personnalisées...",
+  "94f366f4592949b8": "Filtrer les commandes personnalisées",
+  "9b2d85a9beb66e2b": ["Modifier /", ["name"]],
+  "531fe8e6c9711e95": ["Supprimer /", ["name"]],
+  "6809f301e838c05f": "Court résumé affiché dans le menu / (facultatif)",
+  "9a078ce3d42ade31": "Saisissez l'invite à développer à l'envoi, en utilisant {{parameter}} pour les entrées réutilisables",
+  "9be42a3720f452c2": ["Paramètre obligatoire ", ["name"]],
+  "23aa8ce0f3544577": "Description du paramètre (facultatif)",
+  "a8b128b576dd1b59": ["Description pour ", ["name"]],
+  "c8922fcce6d4f5a7": "Valeur par défaut (facultatif)",
+  "1ff2d2d92a98f375": ["Valeur par défaut pour ", ["name"]],
+  "410ad2cdaa959ee2": "Commandes personnalisées",
+  "4a7865dba9af3de9": "Modifier la commande personnalisée",
+  "3140a2b550b8eaac": "Nouvelle commande personnalisée",
+  "e9f11eb273bc161e": "Modèles d'invites locaux réutilisables sur tous les fournisseurs. Tapez / suivi d'un nom de commande en anglais pour en insérer un.",
+  "1babc0b8ad81e3a3": [
+    "Définissez une commande / locale avec des espaces réservés ",
+    "{{parameter}}",
+    " facultatifs. Les commandes ne se développent qu'à l'envoi."
+  ],
+  "a20d733abebb9305": "Projet actuel",
+  "53aa9d1471a982c5": "Personnel",
+  "7fed6d16e601c6f1": "Aucune commande personnalisée pour le moment",
+  "3aecbe2671e5a386": "Aucune commande personnalisée correspondante",
+  "ef2d1ede1199c22d": "Créez des raccourcis d'invite réutilisables comme /review ou /progress avec des paramètres facultatifs.",
+  "210bfe8d73ec6ccc": "Créer une commande personnalisée",
+  "5e0b981b4bfc534b": "Remplace la commande personnelle",
+  "fef3f738b7422fbe": "Remplacée dans ce projet",
+  "18384d5a3924da17": "Conflit avec une commande native",
+  "4affa8e4e3ef3e51": "Insérer",
+  "aba29e77e52bca46": "Supprimer",
+  "42162d30cbe9c6c2": "Nom de la commande (anglais)",
+  "aaaceecbb4a6934e": [
+    "Remplace votre commande personnelle /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans ce projet."
+  ],
+  "99cad022fe960da1": [
+    "Une commande de projet nommée /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " existe déjà et a la priorité dans ce projet."
+  ],
+  "5932e39f562fbbdf": "Portée",
+  "9eda62107551fc6d": "Tous les projets",
+  "42a1639190d57468": [
+    "Projet actuel (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "75cc0cb840c0b2c3": "Modèle d'invite",
+  "382350314d01dfae": [
+    "Les espaces réservés tels que ",
+    "{{target}}",
+    " ou ",
+    "{{审查对象}}",
+    " sont extraits automatiquement dans leur ordre d'apparition."
+  ],
+  "baebfbe9aab950a9": [
+    "Paramètres (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "5417f94e7febf3eb": [
+    "Aucun paramètre détecté. Ajoutez ",
+    "{{name}}",
+    " dans le modèle d'invite pour configurer des arguments."
+  ],
+  "110d70106f4c6715": "Créer la commande",
+  "eae5702eafb4921e": [
+    "Supprimer /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ?"
+  ],
+  "824f0b308524ee39": "Cela supprime la commande personnalisée de votre configuration locale.",
+  "dc99c2304329af17": "Une compétence avec cet ID existe déjà dans ce dossier. Choisissez un autre ID afin de ne jamais écraser de fichiers existants.",
+  "0d323c173f71fbbd": "ID de compétence invalide. Utilisez des lettres minuscules, chiffres, tirets ou tirets bas.",
+  "9ee55e6cb24df765": "Ce dossier de compétence n'existe plus sur le disque.",
+  "6eea63925a895614": "Impossible de supprimer cette compétence car son dossier contient d'autres fichiers. Utilisez Masquer à la place.",
+  "ca5088172d8d5fe3": "Impossible de supprimer cette compétence car le serveur ne peut pas vérifier qu'elle a été créée ici. Utilisez Masquer à la place.",
+  "54e3dc2f4228444b": "Impossible de supprimer cette compétence car SKILL.md a été modifié à l'extérieur depuis sa création. Utilisez Masquer à la place.",
+  "667b01a4e4d4637f": "Le chemin cible sort des répertoires de compétences autorisés pour cet espace de travail.",
+  "225476762b9f144f": "Impossible d'agir sur des liens symboliques ou des jonctions de répertoires dans les dossiers de compétences.",
+  "0bb6535fff38f57a": "Impossible de résoudre la racine de l'espace de travail sur le serveur.",
+  "e9fb2cd378fe320b": "Impossible d'actualiser les compétences depuis le fournisseur actif.",
+  "ce34e3fbba6a4933": "Nom d'affichage enregistré pour la langue actuelle. Le fichier de compétence et $id n'ont pas été modifiés.",
+  "c8e8dfc5b78e04e4": "Nom d'affichage par défaut restauré pour cette compétence.",
+  "14beee56bc5c9dce": "Ce fichier de compétence dépasse la limite d'importation de 256 Ko. Copiez-le manuellement dans votre dossier de compétences du projet.",
+  "4b6c98dbae48ad94": "L'autorisation de lecture de fichiers est requise pour charger une compétence depuis un chemin de cet environnement.",
+  "7534db98518dc365": "Impossible de lire ce fichier. Vérifiez le chemin et les droits de lecture.",
+  "5706135846d4835a": "Ce fichier de compétence est introuvable.",
+  "563a7a7a988889f8": "Ce fichier a été tronqué car il est trop volumineux pour être importé en toute sécurité. Copiez-le manuellement dans votre dossier de compétences du projet.",
+  "004a51076d6373c9": "Contenu de la compétence chargé pour vérification. L'enregistrement crée une copie dans votre dossier projet sans modifier le fichier source.",
+  "02256f099c3d3bfe": [
+    ["fileName"],
+    " analysé. Vérifiez l'ID de compétence et le dossier, puis enregistrez."
+  ],
+  "1271a367269a1468": "Impossible de lire le fichier sélectionné.",
+  "04c919762ad27ec2": "Impossible d'importer ce SKILL.md sans perdre le frontmatter contrôlant son comportement. Copiez directement le fichier d'origine dans votre dossier de compétences du projet.",
+  "45f9b73b43c05620": "Ouvrez un espace de travail de projet avec un fournisseur compatible avant d'enregistrer une compétence.",
+  "0d5c31a610d18b22": "Cette session n'a pas l'autorisation d'écrire des fichiers dans cet environnement.",
+  "5c4a1ae17653b245": "Saisissez un ID de compétence valide avec lettres, chiffres, tirets ou tirets bas (par ex. : release-notes).",
+  "8bf723db95c1c7cb": "Indiquez à la fois un objectif concis et des instructions pour cette compétence.",
+  "e4fb6e9e8da7979e": "Impossible d'enregistrer la compétence. Vérifiez les doublons ou les droits d'écriture.",
+  "03cc4642aac89d1f": "Le serveur de cet environnement ne prend pas encore en charge la création de compétences de projet. Mettez à jour le serveur ou ajoutez SKILL.md directement sur cet hôte.",
+  "4d0b465ae9b8a64f": ["$", ["slug"], " enregistré dans ", ["path"], "."],
+  "48e103f0fb26a992": "Impossible de supprimer ce dossier de compétence.",
+  "b5a1ed5453d431fe": "Le serveur de cet environnement ne prend pas encore en charge la suppression de compétences de projet. Mettez à jour le serveur ou utilisez Masquer.",
+  "9f09ebfe1fe187fd": [["path"], " supprimé."],
+  "a6eae27b3345310c": "Ouvrez un espace de travail de projet pour créer ou importer une compétence de projet.",
+  "fee0aec689282012": "Ce fournisseur ne prend pas en charge les dossiers locaux de compétences de projet.",
+  "b0985e06f254fca9": "Cette session n'a pas l'autorisation d'écriture dans cet environnement. Vous pouvez toujours masquer des compétences ou personnaliser leurs noms locaux.",
+  "6305d937a15c07c3": "Rechercher par nom localisé, $id, source ou chemin",
+  "56b74515b80d312a": "Rechercher des compétences",
+  "11fd1795a59acdad": "Toutes les compétences masquées ont été restaurées dans le menu $.",
+  "cc61c0e08d01bcfe": "Toutes",
+  "9bd8769988bcc967": "Visibles",
+  "b3662f3c76c281d1": ["Masquées (", ["count"], ")"],
+  "cb12c9f761fea286": "Aucune compétence n'est encore disponible pour ce fournisseur et cet espace de travail.",
+  "f2a9ca68b95a5f78": "Aucune compétence ne correspond au filtre actuel.",
+  "d4bbf6e8b71b2dd5": "Aucune description fournie par cette compétence.",
+  "1f912503ffd98000": "L'autorisation d'écriture est requise pour supprimer ce dossier de compétence.",
+  "7f3841b4f93c6910": "Les compétences externes, intégrées ou déjà présentes dans le dépôt ne peuvent pas être supprimées ici. Utilisez Masquer pour les retirer du menu $.",
+  "b3a90d19b22e8ad6": "Bref objectif affiché dans le menu $",
+  "5428a34dbbbe8b47": "ex. : release-notes",
+  "4f343e53c40f826d": "ex. : Assistant notes de version",
+  "eb1d840e3f5fc5a4": "Courte explication sur quand et comment utiliser cette compétence",
+  "d6dfc2f9f2794cbe": "Rédigez des instructions claires étape par étape que l'agent suivra lors de l'appel...",
+  "25caacb5dc8765d6": "Ou charger un chemin (ex. : ~/skills/my-skill/SKILL.md)",
+  "5d14f364b24f55b4": "Chemin du fichier de compétence existant",
+  "236fb808be79c6b0": "Collez un fichier SKILL.md (frontmatter YAML + instructions) pour préremplir les champs ci-dessous...",
+  "af028d367b9c6017": "ex. : code-audit",
+  "a07fa1a71e239c5f": "Nom d'affichage localisé facultatif",
+  "bfacdc3d61628943": "Courte explication de cette compétence",
+  "11730faa0b9c53a9": "Instructions de la compétence à écrire dans SKILL.md",
+  "12d7f44b1ea14c9d": "Identifiez l'origine de chaque compétence, personnalisez les noms dans votre langue, masquez les entrées inutilisées ou créez et importez des compétences de projet.",
+  "fcfdb7227fcfdcf2": [
+    "Installées (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fc54d2660eaa4264": "Créer une compétence",
+  "81ac26736d9a7f3e": "Importer une compétence",
+  "67366941f63dae46": "Guide des sources",
+  "6c818732ea7e67bf": [
+    "Restaurer les masquées (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "db9929e0c418527e": "Que signifient les sources de compétences ?",
+  "917a2ab840a8bcd4": "Masquer retire uniquement une compétence des menus $ et / sans toucher aux fichiers. Supprimer efface définitivement un dossier créé ou importé dans cet espace de travail.",
+  "3fe9728594a7340c": "Effacer les filtres",
+  "96c61afe645221d1": "Nom personnalisé",
+  "baa7f4c5029d2c34": "Masquée",
+  "1c1ddbbd4567f2ab": "Désactivée",
+  "744e1d8bceea42f3": "Agent seul",
+  "dbc89be871663f92": "Utiliser",
+  "4fc630d6b2bf647f": "Restaurer",
+  "d95c0ec500affcbd": "Masquer",
+  "12213bee093a9859": "Libellé",
+  "00513a3b28638818": "Voir",
+  "83d97ea3321d9a4a": [
+    "ID :",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "254eab4fec9e2b52": [
+    "Original : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6647bceb8fc7a6f0": "Gérée directement par le runtime du fournisseur (aucun fichier local).",
+  "4e44faa8a583a4a1": "Personnalisez l'affichage de cette compétence dans la langue actuelle. Vos modifications restent locales et ne changent jamais SKILL.md ni $id.",
+  "65788a6765d80d36": "Description courte",
+  "f9e65169fb27534a": "Rétablir par défaut",
+  "4df7bf23a4c37861": "Enregistrer le libellé",
+  "92ae226d36b6813e": "Impossible de créer une compétence projet ici",
+  "78238240d179372c": "ID de compétence ($name)",
+  "5a1451e2e96ba2fa": [
+    "ID d'appel :",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "4c6202201f1e99be": "Nom d'affichage (facultatif, langue actuelle)",
+  "a80f6d931edef872": "Dossier de l'espace de travail",
+  "5933d3199794d67b": "Objectif",
+  "770091050c4d0f29": "Instructions (Markdown)",
+  "a50bb832d4b083b7": "Créer et actualiser les compétences",
+  "f0999dac145e26c0": "Impossible d'importer une compétence projet ici",
+  "4a54e3f9609e11c0": "Importez un fichier SKILL.md depuis votre ordinateur, un chemin de cet environnement ou en collant du Markdown. Aucun fichier existant ne sera écrasé.",
+  "8e191002abe4ce06": "Choisir un fichier SKILL.md",
+  "b4d66bc37d4ef86d": "Charger",
+  "1f08fd0e9ef35d9e": "L'autorisation de lecture est requise pour charger un chemin de cet environnement. Vous pouvez toujours choisir un fichier local ou coller du Markdown ci-dessous.",
+  "d317b481f61169da": "Frontmatter SKILL.md invalide",
+  "d86fd5fd45254cae": "Le délimiteur d'ouverture du frontmatter YAML (---) n'est pas fermé. Corrigez le frontmatter avant d'importer.",
+  "d4e18411a4adb020": "Impossible d'importer en sécurité un frontmatter restreint",
+  "2aeee0301007244f": [
+    "Ce fichier définit des champs de contrôle comportemental (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") que cet importateur ne conserve pas. Copiez directement le fichier d'origine dans votre dossier de compétences du projet pour garder ces restrictions."
+  ],
+  "070fda0dcb7bc625": [
+    "Des métadonnées frontmatter supplémentaires (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") ne seront pas copiées dans le SKILL.md importé."
+  ],
+  "e6bec87c8778d7b7": "Coller le Markdown SKILL.md",
+  "d4b3fe97dd0501a8": "Instructions",
+  "7b903c34f52d5a48": "Importer dans l'espace de travail",
+  "336c76d984bbb3a0": "Supprimer la compétence de l'espace de travail ?",
+  "b0447d3c96b0b030": [
+    "Cela supprime définitivement",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "de votre dossier projet. Si vous souhaitez uniquement la retirer du menu $ sans supprimer de fichiers, choisissez Masquer."
+  ],
+  "d283c9861e0bef80": "Supprimer définitivement",
+  "768ea59d9a37e946": ["Afficher le prompt développé pour /", ["command"]],
+  "a6bc415715a77fa0": "Afficher les détails de la commande développée",
+  "09872e60275d423e": "Commande d'invite personnalisée",
+  "3445f25695a944ad": "Toutes les compétences sont masquées. Ouvrez Gérer les compétences pour les restaurer ou en créer une.",
+  "7bffdef31b4c26a6": "Aucune compétence correspondante. Essayez un autre nom, $id ou ouvrez Gérer les compétences.",
+  "2e53f5cbd8880299": "Aucune compétence trouvée dans cet espace de travail. Créez-en ou importez-en une dans Gérer les compétences.",
+  "90ffdccef3b46637": "Aucune commande correspondante. Recherchez par nom anglais ou créez une commande personnalisée.",
+  "06fbb7359db6d908": "Impossible de développer la commande personnalisée"
 }

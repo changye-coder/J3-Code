@@ -18695,7 +18695,7 @@
   "8e312c92e9aaa529": "Wähle ein Projekt, um Name, Symbol, Checkouts und Aktionen zu verwalten.",
   "067beea7d8f6e2c9": "Alle Umgebungen anzeigen",
   "eb576a5feda7b535": "Öffnen",
-  "c2a156c79373dce9": "Befehl zum Erstellen",
+  "c2a156c79373dce9": "Befehl erstellen",
   "bdcdd717b7d6bdb4": "Befehl zum Entfernen",
   "fde32582280275c3": "Worktree-Layout",
   "7acdb0a46d9d1b5b": "Die Worktree-Layout-Befehle konnten nicht geladen werden",
@@ -23654,5 +23654,517 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "f183c4a9c7dc7863": "Computersteuerung",
+  "14de79f85c6ba52d": "Desktop-Apps, Fenster und Bildschirmaktionen direkt steuern.",
+  "2a363c0b3c18f928": "Word-Dokumente",
+  "6d3ce5c30a8e3edd": "Word-Dokumente (.docx) erstellen, bearbeiten und formatieren.",
+  "c288dd39ee48dc63": "PDF-Dokumente",
+  "fa80ca5a491724ae": "PDF-Dateien lesen, extrahieren, zusammenführen, kommentieren und erstellen.",
+  "d00b8610010fff02": "Präsentationen",
+  "2afb94caf7324dac": "Folien und PowerPoint-Präsentationen (.pptx) erstellen und bearbeiten.",
+  "c700669bdf734588": "Tabellenkalkulation",
+  "744bb6680a6a81dd": "Excel-Tabellen (.xlsx) erstellen, analysieren und formatieren.",
+  "8c12aaa7d92b69b9": "Excel-Live-Steuerung",
+  "a6d8941abfb4b699": "Geöffnete Microsoft-Excel-Arbeitsmappen direkt prüfen und aktualisieren.",
+  "7eb98dc711cb346c": "Vorlagen-Generator",
+  "e098f93adcf105a4": "Wiederverwendbare Dokument-, Folien- oder Tabellenvorlagen erstellen.",
+  "4a1fca5e1f94f4a3": "Visualisieren",
+  "f20048bd1df8242f": "Diagramme, Schaubilder und visuelle Zusammenfassungen aus Daten erzeugen.",
+  "39bad33f0d964612": "Statuszeile erstellen",
+  "eb313277c85b8ee5": "Die Anzeige der CLI-Statuszeile konfigurieren und anpassen.",
+  "4ffc1ea4ab0447bd": "Skill-Ersteller",
+  "7faa115a9b2c95ce": "Führt durch das Erstellen und Paketieren eines wiederverwendbaren Agenten-Skills.",
+  "bd4a909616d6eab2": "Skill-Installer",
+  "460e0a24c935d33d": "Installiert Skills aus kuratierten Sammlungen oder GitHub-Repositories.",
+  "2ac73027b3d28266": "Regel erstellen",
+  "233df4abff9c65a3": "Erstellt dauerhafte Workspace-Regeln und Coding-Richtlinien für den Agenten.",
+  "7c458d9ebafae46a": "Cursor-Einstellungen aktualisieren",
+  "5f967f542aac26f1": "Prüft und aktualisiert Konfigurationsdateien für den Cursor-Editor oder -Agenten.",
+  "cc01fe1125be01e6": "Zu Skills migrieren",
+  "5ca5268f2f59929e": "Wandelt ältere Regeln oder Slash-Befehle in wiederverwendbare SKILL.md-Skills um.",
+  "edac51ad68c92dc6": "Antigravity-Anpassungen",
+  "e9da0701fa384427": "Erstellt und konfiguriert Antigravity-Skills, Regeln, Hooks und MCP-Server.",
+  "a2a47ca97e1560cc": "Antigravity-Handbuch",
+  "6e7d84bc0f76761b": "Referenzhandbuch für Antigravity-CLI, IDE, Workflows und Konfiguration.",
+  "4bb41fa4a7e4eee3": "Konversationen",
+  "1d08246a148fc056": "Lokale Konversationen auflisten, prüfen, umbenennen, ordnen und verwalten.",
+  "fbd27e109660e838": "Workflow ausführen",
+  "fcbe6b56d140f861": "Multi-Agenten-Python-Workflow-Skripte schreiben und ausführen.",
+  "2bcad22b0902f244": "Schwarm-Monitor",
+  "eb081aef97b8ea9a": "Einen aktiven Agenten-Schwarm überwachen und blockierte Worker freigeben.",
+  "46e045c73b3319ec": "Schwarm-Übersicht",
+  "83d05c74fa04306b": "Koordinator-Übersicht und Fortschritts-Zeitachse eines Schwarms pflegen.",
+  "341a507592d33368": "Beitragsprüfung",
+  "3426e9e520b59b98": "PR-Zulässigkeit anhand der Repository-Richtlinien prüfen und Reviews weiterleiten.",
+  "a0c4773173cc6fbd": "Launch-Video",
+  "7c4b301319b79884": "Ein hochwertiges Feature-Launch-Video samt Outro aus der echten App erstellen.",
+  "05c096e6b0a21beb": "Feature-Clip aufnehmen",
+  "c8692d6f4f6eb880": "Einen kurzen Demo-Clip oder ein GIF aus der App für einen PR oder Release-Hinweis aufnehmen.",
+  "d916e75ac73adbf1": "Web- & Desktop-App testen",
+  "97b63109f2a17fdf": "Web- und Desktop-UI-Abläufe im integrierten Browser mit isoliertem Zustand prüfen.",
+  "878a03f69c099a0a": "Mobile App testen",
+  "4135b6199c4153fa": "iOS- und Android-Abläufe über das Geräte-Panel mit isoliertem Zustand prüfen.",
+  "5bab4b1c28c2e678": "T3-Workflows",
+  "0e85596fcb2e8c3c": "Dauerhafte mehrstufige J3 Code-Workflows erstellen, ausführen und debuggen.",
+  "cc8cacc466bda37e": "Nitro UI",
+  "52b78d82b725523d": "Ansichten im mobilen Nitro UI-Client erstellen und aktualisieren.",
+  "8c0035e3932e492c": "Nitro UI-Nativcode",
+  "488bfd0c8fcb0c44": "Native Swift-/Kotlin-Bindings für Nitro UI schreiben und pflegen.",
+  "24de93f7be84ba1a": "Nitro UI-Leistung",
+  "691c4f5f2a5d6520": "Rendering- und Startleistung in Nitro UI prüfen und optimieren.",
+  "dd98ce2bcedd1b8e": "Nitro UI-Upgrade",
+  "01cfcf2a96e11b17": "Nitro UI-Pakete aktualisieren und Native-/JS-Integration abgleichen.",
+  "f49dd07a11c52eb8": "In diesem Repository eingecheckt (z. B. unter .agents/skills) und hier verfügbar.",
+  "e8527f06f109dacd": "Gilt für dieses Repository",
+  "ae8de9a2c3aba0da": "Im Workspace-Ordner dieses Projekts gespeichert und nur in diesem Projekt verfügbar.",
+  "44cd8317844df8c4": "Gilt für dieses Projekt",
+  "1d0fff3b99ff2498": "Wird von einer installierten App oder einem Plugin des aktiven Anbieters bereitgestellt.",
+  "599c843ced25f7ce": "Durch installiertes Plugin bereitgestellt",
+  "c187cd3f7f1bfbe7": "Im persönlichen Benutzerverzeichnis installiert und projektübergreifend verfügbar.",
+  "fe4c9b45893e51d7": "Gilt projektübergreifend",
+  "bcf952e96ae6a6f1": "In der Laufzeitumgebung des Anbieters integriert oder von ihr verwaltet.",
+  "f9e144197a602d39": "In Anbieter-Laufzeit integriert",
+  "d7058c04629163c6": "Direkt vom aktiven Anbieter ohne genaueren Geltungsbereich gemeldet.",
+  "08431cc9c0c2cf4a": "Vom aktiven Anbieter gemeldet",
+  "8eae1ec76ce8a908": "Dieser Anbieter lädt lokale Projekt-Skill-Ordner nicht direkt. Wechsle zu einem Anbieter, der Workspace-Ordner mit SKILL.md unterstützt (z. B. Codex, Claude Code, Cursor, Antigravity, OpenCode, Pi oder fx).",
+  "e42e6dd6a2a95228": "Integriert",
+  "136baf8aa337865c": "In der App integriert und lokal verarbeitet.",
+  "7b989d4bdee3cb59": "Projekt",
+  "beaeaf8995644fe3": "Lokal für dieses Projekt gespeicherter benutzerdefinierter Prompt-Befehl.",
+  "e4aa657f4140808e": "Persönlich",
+  "e649b98403ed58e8": "Lokal für alle Projekte gespeicherter benutzerdefinierter Prompt-Befehl.",
+  "2fdeea772901ff19": "Anbieter",
+  "3f85d468985f897c": "Direkt vom aktiven Anbieter bereitgestellt.",
+  "eb35637aad586508": "Nutzungslimits dieses Anbieters anzeigen",
+  "605409d4dcb43a38": "Unterhaltung zusammenfassen und Kontextverbrauch reduzieren",
+  "a74b081dcac7995a": "Ein Ziel festlegen, an dem der Agent bis zur Fertigstellung weiterarbeitet",
+  "f8831c31e4eb5ed8": "Diesen Thread und Codex-Protokolle an OpenAI senden",
+  "a553d683b7f177c8": "Gesprächsverlauf löschen",
+  "5ca09d2c0b0e0e14": "Änderungen vor der Umsetzung Schritt für Schritt planen",
+  "7b07472de6b43a2c": "Codeänderungen oder einen Pull Request prüfen",
+  "764c5bfd60f27a6a": "Projektanweisungen für dieses Repository initialisieren",
+  "e2ead3b316d5ae42": "Aktuelle Kontextnutzung der Unterhaltung prüfen",
+  "e80b893948874eb7": "Token-Verbrauch und geschätzte Kosten dieser Sitzung anzeigen",
+  "23fdf24f8de77aef": "Aktuellen Sitzungs- und Anbieterstatus anzeigen",
+  "a39edf09fac5b876": "Verfügbare Befehle und Hilfe anzeigen",
+  "19755f932b827a1c": "Anbieterinstallation und Umgebungszustand prüfen",
+  "9aaf3ad8f525731a": "Persistente Speicherdateien anzeigen oder bearbeiten",
+  "54c191aaa8c30cd5": "Verbundene MCP-Server prüfen oder verwalten",
+  "f9f27d90c924306a": "Tool-Berechtigungen anzeigen oder aktualisieren",
+  "7c4673a324ea375c": "Workspace-Skills neu laden",
+  "f6c9eac5f533aecd": "Installierte Plugins neu laden",
+  "8d819583aac7aafd": "Aufgabe nach einem Zeitplan oder Timer ausführen",
+  "e6e4730d28f09751": "Webseiten durchsuchen oder mit ihnen interagieren",
+  "41177ac99614ccd5": "Workflow oder Einstellung für zukünftige Aufgaben speichern",
+  "b2533cd85b098def": "Tiefere Planung und Überprüfung für komplexe Aufgaben verwenden",
+  "d544544b4d441abf": "Plan durch interaktive Fragen und Antworten verfeinern",
+  "07572ac463fa2a84": "Mehrere Agenten für ein größeres Projekt koordinieren",
+  "abf0d948f5fbb5af": "Pull-Request-Kommentare abrufen und prüfen",
+  "a8563220785458e1": "Ausstehende Änderungen auf Sicherheitsprobleme prüfen",
+  "ae76c71a300893af": "Aktuelle Versionshinweise anzeigen",
+  "8af851edf0b75943": "Aktuelle Unterhaltung exportieren",
+  "e2665f5411e0a6c4": "Aktuelle Sitzung umbenennen",
+  "65f6abb4a3b32076": "Frühere Sitzung fortsetzen",
+  "4bff667d14c9d23d": "Beim Anbieterkonto anmelden",
+  "5d105f432b2fab48": "Vom Anbieterkonto abmelden",
+  "8e5cdc770c1f92dc": "Benutzerdefinierte Subagenten verwalten",
+  "a5bfd6723f730d43": "Lebenszyklus-Hooks prüfen oder konfigurieren",
+  "f2cd590f5dd8244a": "Verfügbare Skills auflisten",
+  "d82cf19d5f349e6d": "Aktuelle Repository-Änderungen prüfen",
+  "1f903d647d66d38b": "Arbeitsverzeichnis zu dieser Sitzung hinzufügen",
+  "aeb8e8c9a701c2d8": "Öffnen Sie einen Projekt-Workspace, um einen projektbezogenen Befehl zu speichern.",
+  "4a30e22410be7441": "Geben Sie einen englischen Befehlsnamen ein.",
+  "17b1e51354429b07": "Verwenden Sie englische Kleinbuchstaben, Ziffern, Bindestriche oder Unterstriche (z. B. review).",
+  "ddac950e2bc56020": [
+    "/",
+    ["name"],
+    " steht im Konflikt mit einem integrierten Befehl oder Alias. Wählen Sie einen anderen Namen."
+  ],
+  "1f6deb56fedbc809": [
+    "/",
+    ["name"],
+    " steht im Konflikt mit einem aktiven Anbieterbefehl. Wählen Sie einen anderen Namen."
+  ],
+  "fad69f147dc16ef8": ["/", ["name"], " existiert bereits in diesem Projekt."],
+  "2a4ba98b115360cb": ["/", ["name"], " existiert bereits in den persönlichen Befehlen."],
+  "1af233d808f8f21f": "Geben Sie den Prompt-Text für diesen Befehl ein.",
+  "6f0cee77a15773a2": ["Nicht geschlossenes Anführungszeichen in /", ["command"], "."],
+  "f8b434b12b7735b0": [
+    "Unerwarteter Text nach schließendem Anführungszeichen in /",
+    ["command"],
+    ". Trennen Sie Argumente mit einem Komma."
+  ],
+  "736ad7331db49e0a": [
+    "Positionsargumente dürfen in /",
+    ["command"],
+    " nicht nach benannten Argumenten stehen."
+  ],
+  "3e98a1518417b8ad": ["/", ["command"], " akzeptiert keine Parameter."],
+  "69851299a4ecb330": ["/", ["command"], " akzeptiert höchstens ", ["max"], " Parameter."],
+  "dfb2f13c62fe4045": [
+    "Unbekannter Parameter „",
+    ["param"],
+    "“ für /",
+    ["command"],
+    ". Verfügbar: ",
+    ["available"],
+    "."
+  ],
+  "827ebe8b57bec68a": [
+    "Parameter „",
+    ["param"],
+    "“ wurde in /",
+    ["command"],
+    " mehrfach angegeben."
+  ],
+  "06d3e657416536dc": ["In /", ["command"], " fehlen erforderliche Parameter: ", ["params"], "."],
+  "8016b44d612f122f": [
+    "Nicht geschlossene Klammer in /",
+    ["command"],
+    "(...). Schließen Sie sie mit „)“ vor dem Senden."
+  ],
+  "4641f0980bbfc61f": ["Unbekannter Parameter „", ["param"], "“ für /", ["command"], "."],
+  "6ddf36d5f8c301be": [
+    "Verwenden Sie nach benannten Argumenten in /",
+    ["command"],
+    " das Format name=wert."
+  ],
+  "5f59d5a4ea55d9d3": [["name"], " angeheftet"],
+  "deae2f0cfd113ae4": [["name"], " losgelöst"],
+  "18f14fab0b50226f": "Befehle werden geladen...",
+  "dddfd375a7928a6b": "Nach englischem Befehlsnamen suchen",
+  "bf455b736b9ab058": "Neuer Befehl",
+  "37d37670d182f4ec": "Befehle verwalten",
+  "142c469f236337e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ausgeblendet"
+  ],
+  "b1f43f438c672c11": "Nach lokalisiertem Namen oder $id suchen",
+  "188008e0210539e9": "Neuer Skill",
+  "5ff4f1d264d7c1bb": "Skills verwalten",
+  "06f1fb97eae742f1": [
+    "Anbieter: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e94bd7afe2c478d8": [
+    "Plugin: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f3536de013c3c18d": "Erforderlich",
+  "ff2b1b3f373a3e9e": [
+    "Standard: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "173b23f18eb287c8": "Argumente mit Kommas trennen oder name=wert verwenden.",
+  "08e7054147db8f68": "Ursprünglicher Aufruf",
+  "a523552a978b9621": "Aufruf kopieren",
+  "2e78f998decc4338": "Parameter",
+  "4d84cab59ae67f34": "Wert kopieren",
+  "5cb5a0808c04a914": "Erweiterter Prompt",
+  "53d70acb2d24e284": "Erweiterten Prompt kopieren",
+  "84827b359700cc4f": "Ursprünglicher Aufruf",
+  "909abb4f1fbd0695": "Parameter",
+  "426f84395873c148": "Für diesen Befehl wurden keine Parameter verwendet.",
+  "affaa9baf4210546": "Standard",
+  "dc9325090f8dbb94": "Leer",
+  "708a1cae8be8ac1a": "Erweiterter Prompt",
+  "3b4d8b6071b8eb83": "Benutzerdefinierte Befehle filtern...",
+  "94f366f4592949b8": "Benutzerdefinierte Befehle filtern",
+  "9b2d85a9beb66e2b": ["/", ["name"], " bearbeiten"],
+  "531fe8e6c9711e95": ["/", ["name"], " löschen"],
+  "6809f301e838c05f": "Kurze Beschreibung im /-Menü (optional)",
+  "9a078ce3d42ade31": "Geben Sie den beim Senden zu erweiternden Prompt ein, mit {{parameter}} für wiederverwendbare Eingaben",
+  "9be42a3720f452c2": ["Erforderlicher Parameter ", ["name"]],
+  "23aa8ce0f3544577": "Parameterbeschreibung (optional)",
+  "a8b128b576dd1b59": ["Beschreibung für ", ["name"]],
+  "c8922fcce6d4f5a7": "Standardwert (optional)",
+  "1ff2d2d92a98f375": ["Standardwert für ", ["name"]],
+  "410ad2cdaa959ee2": "Benutzerdefinierte Befehle",
+  "4a7865dba9af3de9": "Benutzerdefinierten Befehl bearbeiten",
+  "3140a2b550b8eaac": "Neuer benutzerdefinierter Befehl",
+  "e9f11eb273bc161e": "Wiederverwendbare lokale Prompt-Vorlagen für alle Anbieter. Geben Sie / gefolgt von einem englischen Befehlsnamen ein.",
+  "1babc0b8ad81e3a3": [
+    "Definieren Sie einen lokalen /-Befehl mit optionalen ",
+    "{{parameter}}",
+    "-Platzhaltern. Befehle werden erst beim Senden erweitert."
+  ],
+  "a20d733abebb9305": "Aktuelles Projekt",
+  "53aa9d1471a982c5": "Persönlich",
+  "7fed6d16e601c6f1": "Noch keine benutzerdefinierten Befehle",
+  "3aecbe2671e5a386": "Keine passenden benutzerdefinierten Befehle",
+  "ef2d1ede1199c22d": "Erstellen Sie wiederverwendbare Prompt-Kurzbefehle wie /review oder /progress mit optionalen Parametern.",
+  "210bfe8d73ec6ccc": "Benutzerdefinierten Befehl erstellen",
+  "5e0b981b4bfc534b": "Überschreibt persönlichen Befehl",
+  "fef3f738b7422fbe": "In diesem Projekt überschrieben",
+  "18384d5a3924da17": "Konflikt mit nativem Befehl",
+  "4affa8e4e3ef3e51": "Einfügen",
+  "aba29e77e52bca46": "Löschen",
+  "42162d30cbe9c6c2": "Befehlsname (Englisch)",
+  "aaaceecbb4a6934e": [
+    "Überschreibt Ihren persönlichen Befehl /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in diesem Projekt."
+  ],
+  "99cad022fe960da1": [
+    "In diesem Projekt existiert bereits ein Projektbefehl /",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", der hier Vorrang hat."
+  ],
+  "5932e39f562fbbdf": "Geltungsbereich",
+  "9eda62107551fc6d": "Alle Projekte",
+  "42a1639190d57468": [
+    "Aktuelles Projekt (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "75cc0cb840c0b2c3": "Prompt-Vorlage",
+  "382350314d01dfae": [
+    "Platzhalter wie ",
+    "{{target}}",
+    " oder ",
+    "{{审查对象}}",
+    " werden automatisch in der Reihenfolge ihres ersten Auftretens extrahiert."
+  ],
+  "baebfbe9aab950a9": [
+    "Parameter (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "5417f94e7febf3eb": [
+    "Keine Parameter erkannt. Fügen Sie ",
+    "{{name}}",
+    " in die Prompt-Vorlage ein, um Argumente zu konfigurieren."
+  ],
+  "110d70106f4c6715": "Befehl erstellen",
+  "eae5702eafb4921e": [
+    "/",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " löschen?"
+  ],
+  "824f0b308524ee39": "Dadurch wird der benutzerdefinierte Befehl aus Ihrer lokalen Konfiguration entfernt.",
+  "dc99c2304329af17": "In diesem Ordner existiert bereits ein Skill mit dieser ID. Wähle eine andere ID, damit bestehende Dateien nicht überschrieben werden.",
+  "0d323c173f71fbbd": "Ungültige Skill-ID. Verwende Kleinbuchstaben, Ziffern, Bindestriche oder Unterstriche.",
+  "9ee55e6cb24df765": "Dieser Skill-Ordner existiert auf der Festplatte nicht mehr.",
+  "6eea63925a895614": "Dieser Skill kann nicht gelöscht werden, da sein Ordner weitere Dateien enthält. Nutze stattdessen Ausblenden.",
+  "ca5088172d8d5fe3": "Dieser Skill kann nicht gelöscht werden, da der Server nicht bestätigen kann, dass er hier erstellt wurde. Nutze stattdessen Ausblenden.",
+  "54e3dc2f4228444b": "Dieser Skill kann nicht gelöscht werden, da SKILL.md seit der Erstellung extern geändert wurde. Nutze stattdessen Ausblenden.",
+  "667b01a4e4d4637f": "Der Zielpfad liegt außerhalb der zulässigen Skill-Verzeichnisse dieses Workspaces.",
+  "225476762b9f144f": "Symbolische Links oder Verzeichnisverknüpfungen in Skill-Ordnern können nicht bearbeitet werden.",
+  "0bb6535fff38f57a": "Das Workspace-Stammverzeichnis konnte auf dem Server nicht aufgelöst werden.",
+  "e9fb2cd378fe320b": "Skills konnten beim aktiven Anbieter nicht aktualisiert werden.",
+  "ce34e3fbba6a4933": "Anzeigename für die aktuelle Sprache gespeichert. Die Skill-Datei und $id bleiben unverändert.",
+  "c8e8dfc5b78e04e4": "Standard-Anzeigename für diesen Skill wiederhergestellt.",
+  "14beee56bc5c9dce": "Diese Skill-Datei überschreitet das Importlimit von 256 KB. Kopiere sie stattdessen manuell in deinen Projekt-Skill-Ordner.",
+  "4b6c98dbae48ad94": "Zum Laden eines Skills aus einem Pfad in dieser Umgebung ist eine Leseberechtigung für Dateien erforderlich.",
+  "7534db98518dc365": "Diese Datei konnte nicht gelesen werden. Prüfe den Pfad und die Dateileseberechtigung.",
+  "5706135846d4835a": "Diese Skill-Datei wurde nicht gefunden.",
+  "563a7a7a988889f8": "Diese Skill-Datei wurde wegen ihrer Größe abgeschnitten und kann nicht sicher importiert werden. Kopiere sie stattdessen manuell in deinen Projekt-Skill-Ordner.",
+  "004a51076d6373c9": "Skill-Inhalt zur Prüfung geladen. Beim Speichern wird eine Kopie im Projekt-Skill-Ordner angelegt, ohne die Quelldatei zu verändern.",
+  "02256f099c3d3bfe": [["fileName"], " eingelesen. Prüfe Skill-ID und Ordner und speichere dann."],
+  "1271a367269a1468": "Die ausgewählte Datei konnte nicht gelesen werden.",
+  "04c919762ad27ec2": "Diese SKILL.md kann nicht importiert werden, ohne verhaltenssteuerndes Frontmatter zu verlieren. Kopiere die Originaldatei direkt in deinen Projekt-Skill-Ordner.",
+  "45f9b73b43c05620": "Öffne vor dem Speichern eines Skills einen Projekt-Workspace mit einem unterstützten Anbieter.",
+  "0d5c31a610d18b22": "Diese Sitzung hat keine Berechtigung zum Schreiben von Dateien in dieser Umgebung.",
+  "5c4a1ae17653b245": "Gib eine gültige Skill-ID aus Buchstaben, Ziffern, Bindestrichen oder Unterstrichen ein (z. B. release-notes).",
+  "8bf723db95c1c7cb": "Gib sowohl einen kurzen Zweck als auch Anweisungen für diesen Skill an.",
+  "e4fb6e9e8da7979e": "Skill konnte nicht gespeichert werden. Prüfe auf doppelte Namen oder Schreibberechtigungen.",
+  "03cc4642aac89d1f": "Der Server dieser Umgebung unterstützt das Erstellen von Projekt-Skills noch nicht. Aktualisiere den Server oder lege SKILL.md direkt auf dem Host an.",
+  "4d0b465ae9b8a64f": ["$", ["slug"], " unter ", ["path"], " gespeichert."],
+  "48e103f0fb26a992": "Dieser Skill-Ordner konnte nicht gelöscht werden.",
+  "b5a1ed5453d431fe": "Der Server dieser Umgebung unterstützt das Löschen von Projekt-Skills noch nicht. Aktualisiere den Server oder nutze stattdessen Ausblenden.",
+  "9f09ebfe1fe187fd": [["path"], " gelöscht."],
+  "a6eae27b3345310c": "Öffne einen Projekt-Workspace, um einen Projekt-Skill zu erstellen oder zu importieren.",
+  "fee0aec689282012": "Dieser Anbieter unterstützt keine lokalen Projekt-Skill-Ordner.",
+  "b0985e06f254fca9": "Diese Sitzung hat keine Dateischreibberechtigung für diese Umgebung. Du kannst weiterhin Skills ausblenden oder lokale Anzeigenamen anpassen.",
+  "6305d937a15c07c3": "Nach lokalisiertem Namen, $id, Quelle oder Pfad suchen",
+  "56b74515b80d312a": "Skills suchen",
+  "11fd1795a59acdad": "Alle ausgeblendeten Skills im $-Menü wiederhergestellt.",
+  "cc61c0e08d01bcfe": "Alle",
+  "9bd8769988bcc967": "Sichtbar",
+  "b3662f3c76c281d1": ["Ausgeblendet (", ["count"], ")"],
+  "cb12c9f761fea286": "Für diesen Anbieter und Workspace sind noch keine Skills verfügbar.",
+  "f2a9ca68b95a5f78": "Keine Skills entsprechen dem aktuellen Filter.",
+  "d4bbf6e8b71b2dd5": "Für diesen Skill ist keine Beschreibung vorhanden.",
+  "1f912503ffd98000": "Zum Löschen dieses Skill-Ordners ist eine Dateischreibberechtigung erforderlich.",
+  "7f3841b4f93c6910": "Externe, integrierte oder bereits vorhandene Repository-Skills können hier nicht gelöscht werden. Nutze Ausblenden, um sie aus dem $-Menü zu entfernen.",
+  "b3a90d19b22e8ad6": "Kurzer Zweck für das $-Menü",
+  "5428a34dbbbe8b47": "z. B. release-notes",
+  "4f343e53c40f826d": "z. B. Release-Notes-Helfer",
+  "eb1d840e3f5fc5a4": "Kurze Erklärung, wann und wie dieser Skill verwendet wird",
+  "d6dfc2f9f2794cbe": "Schreibe klare Schritt-für-Schritt-Anweisungen, denen der Agent beim Aufruf folgen soll...",
+  "25caacb5dc8765d6": "Oder Pfad laden (z. B. ~/skills/my-skill/SKILL.md)",
+  "5d14f364b24f55b4": "Vorhandener Skill-Dateipfad",
+  "236fb808be79c6b0": "Füge eine SKILL.md-Datei (YAML-Frontmatter + Anweisungen) ein, um die Felder unten auszufüllen...",
+  "af028d367b9c6017": "z. B. code-audit",
+  "a07fa1a71e239c5f": "Optionaler lokalisierter Anzeigename",
+  "bfacdc3d61628943": "Kurze Beschreibung dieses Skills",
+  "11730faa0b9c53a9": "Skill-Anweisungen für SKILL.md",
+  "12d7f44b1ea14c9d": "Prüfe die Herkunft jedes Skills, passe Anzeigenamen für deine Sprache an, blende ungenutzte Einträge aus oder erstelle und importiere Projekt-Skills.",
+  "fcfdb7227fcfdcf2": [
+    "Installiert (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fc54d2660eaa4264": "Skill erstellen",
+  "81ac26736d9a7f3e": "Skill importieren",
+  "67366941f63dae46": "Quellen-Info",
+  "6c818732ea7e67bf": [
+    "Ausgeblendete wiederherstellen (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "db9929e0c418527e": "Was bedeuten die Skill-Quellen?",
+  "917a2ab840a8bcd4": "Ausblenden entfernt einen Skill nur aus dem $- und /-Menü, ohne Dateien anzutasten. Löschen entfernt einen in diesem Workspace erstellten oder importierten Skill-Ordner dauerhaft.",
+  "3fe9728594a7340c": "Filter zurücksetzen",
+  "96c61afe645221d1": "Eigener Name",
+  "baa7f4c5029d2c34": "Ausgeblendet",
+  "1c1ddbbd4567f2ab": "Deaktiviert",
+  "744e1d8bceea42f3": "Nur Agent",
+  "dbc89be871663f92": "Nutzen",
+  "4fc630d6b2bf647f": "Wiederherstellen",
+  "d95c0ec500affcbd": "Ausblenden",
+  "12213bee093a9859": "Bezeichnung",
+  "00513a3b28638818": "Ansehen",
+  "83d97ea3321d9a4a": [
+    "ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "254eab4fec9e2b52": [
+    "Original: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6647bceb8fc7a6f0": "Direkt von der Anbieter-Laufzeit verwaltet (kein lokaler Dateipfad).",
+  "4e44faa8a583a4a1": "Passe an, wie dieser Skill in der aktuellen App-Sprache angezeigt wird. Änderungen bleiben lokal und verändern weder SKILL.md noch $id.",
+  "65788a6765d80d36": "Kurzbeschreibung",
+  "f9e65169fb27534a": "Standard wiederherstellen",
+  "4df7bf23a4c37861": "Bezeichnung speichern",
+  "92ae226d36b6813e": "Projekt-Skill kann hier nicht erstellt werden",
+  "78238240d179372c": "Skill-ID ($name)",
+  "5a1451e2e96ba2fa": [
+    "Aufruf-ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "$",
+        {
+          "i": 2,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "4c6202201f1e99be": "Anzeigename (optional, aktuelle Sprache)",
+  "a80f6d931edef872": "Workspace-Ordner",
+  "5933d3199794d67b": "Zweck",
+  "770091050c4d0f29": "Anweisungen (Markdown)",
+  "a50bb832d4b083b7": "Erstellen und Skills aktualisieren",
+  "f0999dac145e26c0": "Projekt-Skill kann hier nicht importiert werden",
+  "4a54e3f9609e11c0": "Importiere eine vorhandene SKILL.md-Datei vom Computer, aus einem Pfad dieser Umgebung oder per Markdown-Einfügen. Bestehende Dateien werden nie überschrieben.",
+  "8e191002abe4ce06": "SKILL.md-Datei wählen",
+  "b4d66bc37d4ef86d": "Laden",
+  "1f08fd0e9ef35d9e": "Zum Laden eines Pfads aus dieser Umgebung ist eine Dateileseberechtigung erforderlich. Du kannst weiterhin eine lokale Datei wählen oder unten Markdown einfügen.",
+  "d317b481f61169da": "Ungültiges SKILL.md-Frontmatter",
+  "d86fd5fd45254cae": "Die öffnende YAML-Frontmatter-Markierung (---) ist nicht geschlossen. Korrigiere das Frontmatter vor dem Import.",
+  "d4e18411a4adb020": "Eingeschränktes Frontmatter kann nicht sicher importiert werden",
+  "2aeee0301007244f": [
+    "Diese Datei enthält verhaltenssteuernde Felder (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "), die dieser Importer nicht übernimmt. Kopiere die Originaldatei direkt in den Projekt-Skill-Ordner, damit diese Einschränkungen erhalten bleiben."
+  ],
+  "070fda0dcb7bc625": [
+    "Zusätzliche Frontmatter-Metadaten (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ") werden nicht in die importierte SKILL.md kopiert."
+  ],
+  "e6bec87c8778d7b7": "SKILL.md-Markdown einfügen",
+  "d4b3fe97dd0501a8": "Anweisungen",
+  "7b903c34f52d5a48": "In Workspace importieren",
+  "336c76d984bbb3a0": "Skill aus dem Workspace löschen?",
+  "b0447d3c96b0b030": [
+    "Dies löscht",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "dauerhaft aus deinem Projektordner. Wenn du den Skill nur ohne Löschen von Dateien aus dem $-Menü entfernen möchtest, wähle stattdessen Ausblenden."
+  ],
+  "d283c9861e0bef80": "Dauerhaft löschen",
+  "768ea59d9a37e946": ["Erweiterten Prompt für /", ["command"], " anzeigen"],
+  "a6bc415715a77fa0": "Details des erweiterten Befehls anzeigen",
+  "09872e60275d423e": "Benutzerdefinierter Prompt-Befehl",
+  "3445f25695a944ad": "Alle Skills sind ausgeblendet. Öffne „Skills verwalten“, um sie wiederherzustellen oder einen neuen Skill zu erstellen.",
+  "7bffdef31b4c26a6": "Keine passenden Skills. Versuche einen anderen Namen, eine $id oder öffne „Skills verwalten“.",
+  "2e53f5cbd8880299": "Für diesen Workspace wurden noch keine Skills gefunden. Erstelle oder importiere einen unter „Skills verwalten“.",
+  "90ffdccef3b46637": "Kein passender Befehl. Nach englischem Befehlsnamen suchen oder einen benutzerdefinierten Befehl erstellen.",
+  "06fbb7359db6d908": "Benutzerdefinierter Befehl konnte nicht erweitert werden"
 }

@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   type ChatFileAttachment,
+  type CustomCommandInvocation,
   type GuestMessageAttribution,
   type OrchestrationMessageContext,
   type OrchestrationV2Actor,
@@ -9,6 +10,10 @@ import {
   type OrchestrationV2UserMessageInputIntent,
   ScheduledTaskId,
 } from "@t3tools/contracts";
+import {
+  resolveCustomCommandInvocations,
+  type ResolvedCustomCommandInvocation,
+} from "./state/composerCustomCommands.ts";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
@@ -66,16 +71,27 @@ export function resolveUserMessagePresentation(message: {
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
-  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+  readonly context?:
+    | {
+        readonly guest?: GuestMessageAttribution | undefined;
+        readonly customCommands?: ReadonlyArray<CustomCommandInvocation> | undefined;
+      }
+    | undefined;
 }): {
   readonly text: string;
+  /** Set when the message expanded one or more custom slash commands. */
+  readonly customCommands?: ReadonlyArray<ResolvedCustomCommandInvocation>;
   readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
 } {
   if (message.role !== "user") {
-    return { text: message.text, attribution: null, scheduledTaskId: undefined };
+    return {
+      text: message.text,
+      attribution: null,
+      scheduledTaskId: undefined,
+    };
   }
   // The stored text names the guest for the agent; people see the guest's own words.
   const guest = message.context?.guest;
@@ -105,9 +121,28 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
+  if (isAttachmentOnlyBootstrapPrompt(message.text)) {
+    return {
+      // The agent needs words to start a turn; people sent only the attachments.
+      text: "",
+      attribution:
+        message.createdBy !== "agent"
+          ? null
+          : message.creationSource === "server"
+            ? "t3code"
+            : "agent",
+      scheduledTaskId: undefined,
+    };
+  }
+  const resolvedCustomCommands = resolveCustomCommandInvocations(
+    message.text,
+    message.context?.customCommands,
+  );
   return {
-    // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: resolvedCustomCommands.originalText,
+    ...(resolvedCustomCommands.invocations.length > 0
+      ? { customCommands: resolvedCustomCommands.invocations }
+      : {}),
     attribution:
       message.createdBy !== "agent"
         ? null

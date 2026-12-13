@@ -72,7 +72,7 @@ function isWhitespace(char: string): boolean {
 }
 
 /** A second slash or backslash makes the whole word a path, even when the caret precedes it. */
-export function isPathWord(
+function isPathWord(
   text: string,
   wordStart: number,
   cursor: number,
@@ -106,7 +106,7 @@ function isLineReferenceQuery(query: string): boolean {
   return /[^:]:\d+(?:-\d+)?[^\w/\\]*$/u.test(query);
 }
 
-export function detectComposerPullRequestTrigger(token: string, cursor: number) {
+function detectComposerPullRequestTrigger(token: string, cursor: number) {
   if (/^[@\p{Sc}]/u.test(token)) return null;
   const match = /(?:^|\p{Ps})#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)?$/u.exec(token);
   if (!match) return null;
@@ -126,7 +126,7 @@ const SKILL_TRIGGER_PATTERN = new RegExp(
 );
 
 /** The skill trigger in a word, `null` for a money amount, or `undefined` when the word has none. */
-export function detectComposerSkillTrigger(token: string, tokenStart: number, cursor: number) {
+function detectComposerSkillTrigger(token: string, tokenStart: number, cursor: number) {
   const match = SKILL_TRIGGER_PATTERN.exec(token);
   if (!match) return undefined;
   const query = match[1] ?? "";
@@ -145,7 +145,7 @@ const PATH_TRIGGER_PATTERN = new RegExp(
   "u",
 );
 
-export function detectComposerPathTrigger(token: string, tokenStart: number, cursor: number) {
+function detectComposerPathTrigger(token: string, tokenStart: number, cursor: number) {
   const match = PATH_TRIGGER_PATTERN.exec(token);
   if (!match) return null;
   const query = match[1] ?? "";
@@ -156,6 +156,33 @@ export function detectComposerPathTrigger(token: string, tokenStart: number, cur
     rangeStart: tokenStart + match.index,
     rangeEnd: cursor,
   };
+}
+
+// Slash commands can also start right after full-width punctuation, as in `请用，/review`.
+const SLASH_COMMAND_AFTER_PUNCTUATION_PATTERN = new RegExp(
+  String.raw`(?<=${SCRIPT_PUNCTUATION.source})\/([^\s/\\()（）]*)$`,
+  "u",
+);
+
+const CUSTOM_COMMAND_CALL_PREFIX_PATTERN = new RegExp(
+  String.raw`(?:^|(?<=${SCRIPT_PUNCTUATION.source}))\/[a-z0-9][a-z0-9_-]*[（(]`,
+  "iu",
+);
+const CUSTOM_COMMAND_ARG_BOUNDARY_PATTERN = /[（(,，=＝"'“‘]/g;
+
+/**
+ * Inside `/cmd(...)`, return the index right after the last argument delimiter so
+ * `@file`, `$skill`, and `#pr` triggers still open inside custom command arguments.
+ */
+function findCustomCommandArgTokenOffset(token: string): number | null {
+  const prefixMatch = CUSTOM_COMMAND_CALL_PREFIX_PATTERN.exec(token);
+  if (!prefixMatch) return null;
+  const searchFrom = prefixMatch.index + prefixMatch[0].length - 1;
+  let lastOffset = -1;
+  for (const match of token.slice(searchFrom).matchAll(CUSTOM_COMMAND_ARG_BOUNDARY_PATTERN)) {
+    lastOffset = searchFrom + match.index + match[0].length;
+  }
+  return lastOffset >= 0 ? lastOffset : null;
 }
 
 export function detectComposerTrigger(
@@ -172,7 +199,19 @@ export function detectComposerTrigger(
   const tokenStart = tokenIdx + 1;
 
   const token = text.slice(tokenStart, cursor);
+  const argOffset = findCustomCommandArgTokenOffset(token);
+  if (argOffset !== null) {
+    const innerToken = token.slice(argOffset);
+    const innerStart = tokenStart + argOffset;
+    if (innerToken.length === 0) return null;
+    const pullRequestTrigger = detectComposerPullRequestTrigger(innerToken, cursor);
+    if (pullRequestTrigger) return pullRequestTrigger;
+    const skillTrigger = detectComposerSkillTrigger(innerToken, innerStart, cursor);
+    if (skillTrigger !== undefined) return skillTrigger;
+    return detectComposerPathTrigger(innerToken, innerStart, cursor);
+  }
   if (token.startsWith("/")) {
+    if (/[()（）]/.test(token)) return null;
     if (isPathWord(text, tokenStart, cursor, wsCheck)) return null;
     return {
       kind: "slash-command",
@@ -180,6 +219,18 @@ export function detectComposerTrigger(
       rangeStart: tokenStart,
       rangeEnd: cursor,
     };
+  }
+  const slashAfterPunctuation = SLASH_COMMAND_AFTER_PUNCTUATION_PATTERN.exec(token);
+  if (slashAfterPunctuation) {
+    const slashStart = tokenStart + slashAfterPunctuation.index;
+    if (!isPathWord(text, slashStart, cursor, wsCheck)) {
+      return {
+        kind: "slash-command",
+        query: slashAfterPunctuation[1] ?? "",
+        rangeStart: slashStart,
+        rangeEnd: cursor,
+      };
+    }
   }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor);
   if (pullRequestTrigger) return pullRequestTrigger;

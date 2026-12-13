@@ -1,4 +1,4 @@
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
@@ -75,6 +75,15 @@ import {
   isModelSelectionUnavailable,
   resolveSelectableModelSelection,
 } from "../../lib/modelOptions";
+import { resolveProviderSlashCommandsForCwd } from "@t3tools/client-runtime/providerSkills";
+import { collectReservedSlashCommandNames } from "@t3tools/client-runtime/slash-command-presentation";
+import {
+  expandCustomCommandsInPrompt,
+  selectEffectiveCustomCommands,
+  trimExpandedCustomCommands,
+  withCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import { readMobileCustomCommandsState } from "../../state/composer-custom-commands";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import {
   useRemoteConnections,
@@ -703,9 +712,53 @@ export function NewTaskDraftScreen(props: {
     if (!message) {
       return null;
     }
+    const activeProvider = selectedEnvironmentServerConfig?.providers.find(
+      (entry) => entry.instanceId === (message.modelSelection ?? modelSelection).instanceId,
+    );
+    const workspaceCwd = flow.workspaceCwd ?? selectedProject.workspaceRoot;
+    const reservedNames = collectReservedSlashCommandNames(
+      activeProvider ? resolveProviderSlashCommandsForCwd(activeProvider, workspaceCwd) : [],
+    );
+    const expanded = expandCustomCommandsInPrompt({
+      prompt: message.text,
+      commands: selectEffectiveCustomCommands(
+        readMobileCustomCommandsState(),
+        workspaceCwd !== null
+          ? { environmentId: selectedProject.environmentId, cwd: workspaceCwd }
+          : null,
+        reservedNames,
+      ),
+      reservedNames,
+      resolve: m,
+    });
+    if (!expanded.ok) {
+      Dialog.alert(m(msg("Could not expand custom command")), expanded.error);
+      return null;
+    }
+    const trimmedExpanded = trimExpandedCustomCommands(expanded.text, expanded.invocations);
+    const expandedText = trimmedExpanded.text;
+    if (
+      expandedText.length === 0 &&
+      message.attachments.length === 0 &&
+      (message.context?.records.length ?? 0) === 0
+    ) {
+      return null;
+    }
+    const nextContext = withCustomCommandInvocationsContext(
+      message.context,
+      expandedText.length > 0 ? trimmedExpanded.invocations : [],
+    );
+    const messageToQueue =
+      expanded.expandedCount > 0
+        ? {
+            ...message,
+            text: expandedText,
+            ...(nextContext ? { context: nextContext } : {}),
+          }
+        : message;
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
-    const queued = await settlePromise(() => enqueueThreadOutboxMessage(message));
+    const queued = await settlePromise(() => enqueueThreadOutboxMessage(messageToQueue));
     flow.setSubmitting(false);
     if (AsyncResult.isFailure(queued)) {
       const error = squashAtomCommandFailure(queued);

@@ -1,4 +1,8 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  resolveCustomCommandInvocations,
+  withoutCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { trimMessageText } from "@t3tools/shared/model";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -534,8 +538,11 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
       // The merge publishes even when persisting it fails, so the rollback is captured either way.
       yield* storage("restore-to-draft", queuedMessage.messageId, () =>
         mergeComposerDraftContent(draftKey, {
-          text: queuedMessage.text,
-          context: queuedMessage.context,
+          text: resolveCustomCommandInvocations(
+            queuedMessage.text,
+            queuedMessage.context?.customCommands,
+          ).originalText,
+          context: withoutCustomCommandInvocationsContext(queuedMessage.context),
           attachments: queuedMessage.attachments,
         }),
       ).pipe(
@@ -1228,7 +1235,10 @@ export function createThreadOutboxDelivery(): {
         commandId: queuedMessage.commandId,
         messageId: queuedMessage.messageId,
         createdAt: queuedMessage.createdAt,
-        titleText: queuedMessage.text,
+        titleText: resolveCustomCommandInvocations(
+          queuedMessage.text,
+          queuedMessage.context?.customCommands,
+        ).originalText,
         ...serializeComposerMessageForServer(
           trimMessageText(queuedMessage.text),
           uploadedComposerContext(

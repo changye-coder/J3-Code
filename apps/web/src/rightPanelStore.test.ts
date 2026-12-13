@@ -992,4 +992,42 @@ describe("rightPanelStore", () => {
       "file:src/next.ts",
     ]);
   });
+
+  it("opens read-only custom command snapshots per invocation without persisting them across reload", () => {
+    const store = useRightPanelStore.getState();
+    const state = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    store.openCustomCommand(refA, {
+      messageId: "msg-1" as never,
+      invocationId: "cmd_1",
+      commandName: "review",
+      rawInvocation: "/review(前端)",
+      parameters: [{ name: "target", value: "前端", source: "provided" }],
+      expandedPrompt: "请审查前端代码",
+    });
+    store.openCustomCommand(refA, {
+      messageId: "msg-1" as never,
+      invocationId: "cmd_2",
+      commandName: "review",
+      rawInvocation: "/review(服务端)",
+      parameters: [{ name: "target", value: "服务端", source: "provided" }],
+      expandedPrompt: "请审查服务端代码",
+    });
+    expect(state().isOpen).toBe(true);
+    expect(state().surfaces.map((surface) => surface.id)).toEqual([
+      "custom-command:msg-1:cmd_1",
+      "custom-command:msg-1:cmd_2",
+    ]);
+    expect(state().activeSurfaceId).toBe("custom-command:msg-1:cmd_2");
+
+    // Reload migration drops transient custom-command tabs so reload never auto-opens them.
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: useRightPanelStore.getState().byThreadKey,
+      threadPanelVisibilityByThreadKey: {},
+    });
+    expect(
+      migrated.byThreadKey[Object.keys(useRightPanelStore.getState().byThreadKey)[0]!]?.surfaces ??
+        [],
+    ).toEqual([]);
+  });
 });

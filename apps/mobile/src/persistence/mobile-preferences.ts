@@ -6,6 +6,10 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import {
+  type ComposerCustomCommandsState,
+  sanitizeComposerCustomCommandsState,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import {
@@ -195,6 +199,8 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  readonly showSkillsInSlashMenu?: boolean;
+  readonly composerCustomCommands?: ComposerCustomCommandsState;
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -297,6 +303,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    showSkillsInSlashMenu?: boolean;
+    composerCustomCommands?: ComposerCustomCommandsState;
   } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
@@ -518,6 +526,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
+  }
+  if (typeof parsed.showSkillsInSlashMenu === "boolean") {
+    preferences.showSkillsInSlashMenu = parsed.showSkillsInSlashMenu;
+  }
+  if (parsed.composerCustomCommands !== undefined) {
+    preferences.composerCustomCommands = sanitizeComposerCustomCommandsState(
+      parsed.composerCustomCommands,
+    );
   }
   return preferences;
 }

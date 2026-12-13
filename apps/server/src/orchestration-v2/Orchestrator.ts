@@ -1,4 +1,5 @@
 import type {
+  OrchestrationMessageContext,
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
@@ -14180,9 +14181,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: updatedRun,
       });
     }
+    const withoutCustomCommandSnapshot = (
+      context: OrchestrationMessageContext | undefined,
+    ): OrchestrationMessageContext | undefined => {
+      if (context?.customCommands === undefined) return context;
+      const { customCommands: _dropped, ...rest } = context;
+      return rest.records.length === 0 && rest.guest === undefined ? undefined : rest;
+    };
+    const resolveEditedQueuedContext = (
+      existingContext: OrchestrationMessageContext | undefined,
+      textChanged: boolean,
+    ): OrchestrationMessageContext | undefined => {
+      if (command.context !== undefined) return command.context;
+      return textChanged ? withoutCustomCommandSnapshot(existingContext) : existingContext;
+    };
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
-    const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
+    const { context: _queuedMessageContext, ...queuedMessageWithoutContext } = queuedMessage;
+    const { followsThreadSelection: _followsThreadSelection, ...pinnedMessageWithoutContext } =
+      queuedMessageWithoutContext;
+    const editedMessageContext = resolveEditedQueuedContext(
+      queuedMessage.context,
+      command.text !== queuedMessage.text,
+    );
     yield* emitEvent({
       type: "message.updated",
       threadId: command.threadId,
@@ -14191,14 +14212,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: withoutGuestAttribution({
-        ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
+        ...(command.modelSelection === undefined
+          ? queuedMessageWithoutContext
+          : pinnedMessageWithoutContext),
         text: command.text,
         ...editedAttachments,
-        ...(command.context ? { context: command.context } : {}),
+        ...(editedMessageContext === undefined ? {} : { context: editedMessageContext }),
         updatedAt: now,
       }),
     });
     if (queuedTurnItem !== undefined && queuedTurnItem.type === "user_message") {
+      const { context: _queuedTurnItemContext, ...queuedTurnItemWithoutContext } = queuedTurnItem;
+      const editedTurnItemContext = resolveEditedQueuedContext(
+        queuedTurnItem.context,
+        command.text !== queuedTurnItem.text,
+      );
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,
@@ -14207,10 +14235,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
         payload: withoutGuestAttribution({
-          ...queuedTurnItem,
+          ...queuedTurnItemWithoutContext,
           text: command.text,
           ...editedAttachments,
-          ...(command.context ? { context: command.context } : {}),
+          ...(editedTurnItemContext === undefined ? {} : { context: editedTurnItemContext }),
           updatedAt: now,
         }),
       });

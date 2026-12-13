@@ -17,6 +17,10 @@ import {
   subagentThreadTarget,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import {
+  buildCustomCommandDisplayMarkdown,
+  parseCustomCommandHref,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
+import {
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
 } from "@t3tools/client-runtime/user-message";
@@ -90,6 +94,7 @@ import {
   openAssistantCitationSheet,
   openQuoteAssistantMessageSheet,
 } from "./AssistantCitationSheet.tsx";
+import { openCustomCommandDetailSheet } from "./CustomCommandDetailSheet.tsx";
 import { ForkButton } from "./ForkButton.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
 import { MessageMarkdown, useThreadLinkPress } from "./MessageMarkdown.tsx";
@@ -440,6 +445,11 @@ const UserMessage = memo(function UserMessage(props: {
       ? message.projectedItem.item.modelSwitch
       : undefined;
   const presentation = resolveUserMessagePresentation(message);
+  const customCommands = presentation.customCommands ?? [];
+  const customCommandDisplay =
+    customCommands.length > 0
+      ? buildCustomCommandDisplayMarkdown(message.text, customCommands)
+      : null;
   const citations = collectAssistantCitations(presentation.text);
   // Context chips, such as review comments, read as their labels.
   const withoutRefs = replaceComposerContextReferences(
@@ -448,8 +458,25 @@ const UserMessage = memo(function UserMessage(props: {
   );
   const shown = citations.length > 0 ? assistantCitationsToPlainText(withoutRefs) : withoutRefs;
   const text = shown.trim();
+  const displaySource = customCommandDisplay?.markdown ?? presentation.text;
   // Null for text that markdown would draw the same, which keeps its plain text node.
-  const markdown = text.length > 0 ? userMessageMarkdown(presentation.text, shown) : null;
+  const markdown =
+    customCommandDisplay !== null
+      ? (userMessageMarkdown(displaySource, displaySource) ?? displaySource)
+      : text.length > 0
+        ? userMessageMarkdown(presentation.text, shown)
+        : null;
+  const onCustomCommandLinkPress =
+    customCommandDisplay !== null
+      ? (url: string) => {
+          const parsed = parseCustomCommandHref(url);
+          if (!parsed || parsed.token !== customCommandDisplay.token) return false;
+          const invocation = customCommands.find((entry) => entry.id === parsed.invocationId);
+          if (!invocation) return false;
+          openCustomCommandDetailSheet(invocation);
+          return true;
+        }
+      : undefined;
   const attachments = message.attachments ?? [];
   // apps/mobile: media stands above the bubble, and a message of only files is file cards.
   const standaloneMedia =
@@ -566,7 +593,12 @@ const UserMessage = memo(function UserMessage(props: {
               ),
             )}
             {markdown !== null ? (
-              <MessageMarkdown threadRef={threadRef} text={markdown} variant="userBubble" />
+              <MessageMarkdown
+                threadRef={threadRef}
+                text={markdown}
+                variant="userBubble"
+                onCustomLinkPress={onCustomCommandLinkPress}
+              />
             ) : text.length > 0 ? (
               <Text fontSize={16} lineHeight={22} color={theme.userBubbleForeground}>
                 {shown}

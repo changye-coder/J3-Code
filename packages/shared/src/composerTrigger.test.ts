@@ -127,6 +127,33 @@ describe("detectComposerTrigger", () => {
     });
   });
 
+  it("stops the slash menu inside custom command parens while allowing @ and $ triggers", () => {
+    expect(detectComposerTrigger("/review()", "/review(".length)).toBeNull();
+    expect(detectComposerTrigger("/review(性能)", "/review(性能".length)).toBeNull();
+    expect(detectComposerTrigger("/review(@ChatComposer)", "/review(@ChatComposer".length)).toEqual(
+      {
+        kind: "path",
+        query: "ChatComposer",
+        rangeStart: "/review(".length,
+        rangeEnd: "/review(@ChatComposer".length,
+      },
+    );
+    expect(
+      detectComposerTrigger("/review(审查对象=$test-t3)", "/review(审查对象=$test-t3".length),
+    ).toEqual({
+      kind: "skill",
+      query: "test-t3",
+      rangeStart: "/review(审查对象=".length,
+      rangeEnd: "/review(审查对象=$test-t3".length,
+    });
+    expect(detectComposerTrigger("请用，/review", "请用，/review".length)).toEqual({
+      kind: "slash-command",
+      query: "review",
+      rangeStart: "请用，".length,
+      rangeEnd: "请用，/review".length,
+    });
+  });
+
   it.each([
     "budget $9.99",
     "only $.99",

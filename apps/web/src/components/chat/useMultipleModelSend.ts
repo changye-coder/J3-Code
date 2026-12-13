@@ -2,6 +2,7 @@ import { msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
+  type CustomCommandInvocation,
   type EnvironmentId,
   type ModelSelection,
   type CollaborationConfirmationPolicy,
@@ -9,6 +10,10 @@ import {
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  shiftCustomCommandInvocationsForPrefixedText,
+  withCustomCommandInvocationsContext,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -100,6 +105,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     selections,
     targets,
     sendSnapshot,
+    titleSnapshot,
+    customCommands,
     interactionMode: callInteractionMode,
     collaborationPolicy,
     createdAt,
@@ -116,6 +123,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly selections: ReadonlyArray<ModelSelection>;
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
+    readonly titleSnapshot?: ComposerSendSnapshot;
+    readonly customCommands?: ReadonlyArray<CustomCommandInvocation>;
     readonly interactionMode?: ProviderInteractionMode;
     readonly collaborationPolicy?: CollaborationConfirmationPolicy;
     readonly createdAt: string;
@@ -149,7 +158,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       const context = buildOutgoingMessageContext(
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
-      const title = deriveComposerSendTitle(sendSnapshot);
+      const title = deriveComposerSendTitle(titleSnapshot ?? sendSnapshot);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
@@ -186,6 +195,15 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
+              const targetCustomCommands = shiftCustomCommandInvocationsForPrefixedText(
+                sendSnapshot.messageText,
+                target.text,
+                customCommands ?? [],
+              );
+              const targetContext = withCustomCommandInvocationsContext(
+                context,
+                targetCustomCommands,
+              );
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -196,7 +214,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     attachments,
                     ...withMessageContext({
                       text: target.text,
-                      context,
+                      context: targetContext,
                     }),
                   },
                   modelSelection: target.selection,

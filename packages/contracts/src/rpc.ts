@@ -521,7 +521,17 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
-import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  Project,
+  ProjectCreateSkillError,
+  ProjectCreateSkillInput,
+  ProjectCreateSkillResult,
+  ProjectDeleteSkillError,
+  ProjectDeleteSkillInput,
+  ProjectDeleteSkillResult,
+  ProjectMutation,
+  ProjectMutationError,
+} from "./project.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -530,6 +540,8 @@ export const WS_METHODS = {
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsCreateSkill: "projects.createSkill",
+  projectsDeleteSkill: "projects.deleteSkill",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1815,6 +1827,18 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsCreateSkillRpc = Rpc.make(WS_METHODS.projectsCreateSkill, {
+  payload: ProjectCreateSkillInput,
+  success: ProjectCreateSkillResult,
+  error: Schema.Union([ProjectCreateSkillError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsDeleteSkillRpc = Rpc.make(WS_METHODS.projectsDeleteSkill, {
+  payload: ProjectDeleteSkillInput,
+  success: ProjectDeleteSkillResult,
+  error: Schema.Union([ProjectDeleteSkillError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2911,6 +2935,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateFromThreadRpc,
   WsThreadsMoveWorkspaceRpc,
   WsProjectsWriteFileRpc,
+  WsProjectsCreateSkillRpc,
+  WsProjectsDeleteSkillRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

@@ -292,6 +292,8 @@ const Preferences = Schema.Struct({
   streamingHapticsEnabled: Schema.Boolean,
   /** Fill usage limit bars from 0% to 100% used instead of draining remaining allowance. */
   usageLimitsShowUsed: Schema.Boolean,
+  /** Include skills in the `/` slash menu (skills always appear on `$`). */
+  showSkillsInSlashMenu: Schema.Boolean,
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -338,6 +340,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
   usageLimitsShowUsed: false,
+  showSkillsInSlashMenu: false,
 };
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -525,6 +528,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Schema.Boolean,
       record.usageLimitsShowUsed,
       DEFAULT_PREFERENCES.usageLimitsShowUsed,
+    ),
+    showSkillsInSlashMenu: fieldOr(
+      Schema.Boolean,
+      record.showSkillsInSlashMenu,
+      DEFAULT_PREFERENCES.showSkillsInSlashMenu,
     ),
   };
 }

@@ -1,5 +1,8 @@
 import { msg } from "gt-react";
-import { trimMessageText } from "@t3tools/shared/model";
+import {
+  resolveCustomCommandInvocations,
+  trimExpandedCustomCommands,
+} from "@t3tools/client-runtime/state/composer-custom-commands";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -14,6 +17,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
   type ComposerContextRecord,
+  type CustomCommandInvocation,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type EnvironmentId,
@@ -107,6 +111,7 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
+  readonly customCommands?: ReadonlyArray<CustomCommandInvocation>;
   readonly images: ReadonlyArray<ComposerImageAttachment>;
   readonly files: ReadonlyArray<ComposerFileAttachment>;
   readonly terminalContexts: ReadonlyArray<TerminalContextDraft>;
@@ -130,7 +135,9 @@ async function submitQueuedRunEdit(input: {
   readonly draftChanged: () => boolean;
 }): Promise<string | null> {
   const { environmentId, draftTarget, editing, content } = input;
-  const editText = trimMessageText(content.prompt);
+  const trimmedEdit = trimExpandedCustomCommands(content.prompt, content.customCommands ?? []);
+  const editText = trimmedEdit.text;
+  const customCommands = editText.length > 0 ? trimmedEdit.invocations : [];
   const newAttachments = [...content.images, ...content.files];
   const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
     const validateFiles = () => {
@@ -200,6 +207,7 @@ async function submitQueuedRunEdit(input: {
           attachments: uploads,
           context: {
             version: 1,
+            ...(customCommands.length > 0 ? { customCommands } : {}),
             records: [
               ...new Map(
                 [...keptRecords, ...newRecords].map(
@@ -318,9 +326,14 @@ export function useQueuedRunEdit(input: {
     if (activeThreadId === null) return;
     if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
     const target = queuedRunEditDraftId(routeThreadRef, request.runId);
-    const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
+    const rawText =
+      typeof message?.text === "string"
+        ? resolveCustomCommandInvocations(message.text, message.context?.customCommands)
+            .originalText
+        : request.text;
+    const sentText = stripAttachmentOnlyBootstrapPrompt(rawText);
     const referenced = new Set(collectInlineContextIds(sentText));
     const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
     // A reply shows above the composer while its message is edited, not as a chip in the text.

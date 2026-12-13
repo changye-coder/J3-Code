@@ -2426,7 +2426,7 @@ effectIt.effect.each([
     yield* harness.start;
     const providerText = harness.startTurn.mock.calls[0]?.[0].message.text;
     if ("expectedPolicy" in testCase) {
-      expect(providerText).toContain("## T3 Code interaction mode: Collaborate");
+      expect(providerText).toContain("## J3 Code interaction mode: Collaborate");
       expect(providerText).toContain(`Confirmation policy (${testCase.expectedPolicy})`);
       expect(providerText).toContain('model "worker-model"');
       expect(providerText).toContain(text);
