@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/composer-model-mentions";
 import {
   dedupeProviderSkillsByName,
+  dedupeSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -341,6 +342,7 @@ const PULL_REQUEST_STATE_LABELS = {
 /** `/`: built-in, custom, provider commands, and (when opted in) skills. */
 function slashItems(input: {
   readonly trigger: ComposerTrigger;
+  readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
   readonly cwd: string | null;
   readonly hasThread: boolean;
@@ -380,7 +382,7 @@ function slashItems(input: {
     });
   };
   // Providers expand commands only at the start of a message, and T3's own run only there too.
-  if (input.trigger.rangeStart === 0 && input.local.sideChatUnavailableReason === null) {
+  if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
     addLocal(
       "side",
       "/side",
@@ -389,7 +391,7 @@ function slashItems(input: {
     );
     addLocal("btw", "/btw", resolve(msg("Same as /side")), BUILTIN_SLASH_COMMAND_ALIASES.btw);
   }
-  if (input.trigger.rangeStart === 0 && input.local.offersFreshSession) {
+  if (input.atPromptStart && input.local.offersFreshSession) {
     addLocal(
       "clear",
       "/clear",
@@ -398,11 +400,13 @@ function slashItems(input: {
     );
   }
   const providerItems: Array<Extract<CommandItem, { type: "provider-slash-command" }>> = [];
-  if (input.trigger.rangeStart === 0 && input.provider) {
+  if (input.atPromptStart && input.provider) {
     const commands = [
       ...getProviderSlashCommandsForSlashMenu(
         resolveProviderSlashCommandsForCwd(input.provider, input.cwd),
         skills,
+        input.provider.driver,
+        input.showSkillsInSlashMenu,
       ),
     ].sort(compareProviderSlashCommands);
     for (const command of commands) {
@@ -518,7 +522,7 @@ function slashItems(input: {
     })
     .sort((left, right) => left.score - right.score)
     .map(({ skill, presentation }) => skillItem(skill, presentation));
-  return [...matchedCommands, ...rankedSkills];
+  return dedupeSlashMenuItems([...matchedCommands, ...rankedSkills]);
 }
 
 /** `$`: apps/mobile's skill ranking, 20 at most. */
@@ -652,6 +656,7 @@ function modelItems(
     query,
     (option) => ({
       name: option.label,
+      slug: option.selection.model,
       driverKind: option.driver,
       providerDisplayName: option.providerLabel,
     }),
@@ -958,6 +963,7 @@ function MenuPopover(props: {
   readonly threadRef: ScopedThreadRef;
   readonly draftKey: string;
   readonly trigger: ComposerTrigger;
+  readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly options: ReadonlyArray<ModelOption>;
@@ -1046,6 +1052,7 @@ function MenuPopover(props: {
     trigger.kind === "slash-command"
       ? slashItems({
           trigger,
+          atPromptStart: props.atPromptStart,
           provider: props.provider,
           cwd: props.cwd,
           hasThread: props.hasThread,
@@ -1410,6 +1417,8 @@ export const ComposerCommandMenu = memo(
     readonly draftKey: string;
     /** Null hides the popover. */
     readonly trigger: ComposerTrigger | null;
+    /** Whether only whitespace comes before the trigger in the draft. */
+    readonly atPromptStart: boolean;
     /** Whether the composer is an existing thread's rather than a new-thread draft's. */
     readonly hasThread: boolean;
     /** Must keep its identity across renders. */
@@ -1433,6 +1442,7 @@ export const ComposerCommandMenu = memo(
         threadRef={props.threadRef}
         draftKey={props.draftKey}
         trigger={props.trigger}
+        atPromptStart={props.atPromptStart}
         provider={provider}
         providers={providers}
         options={picks.options}
@@ -1448,6 +1458,7 @@ export const ComposerCommandMenu = memo(
   },
   (previous, next) =>
     previous.trigger === next.trigger &&
+    previous.atPromptStart === next.atPromptStart &&
     previous.hasThread === next.hasThread &&
     previous.onEdit === next.onEdit &&
     previous.draftKey === next.draftKey &&

@@ -26,3 +26,16 @@ describe("bare URLs next to CJK text", () => {
     },
   );
 });
+
+describe("single-tilde ranges", () => {
+  it("escapes single tildes in prose while keeping double-tilde strikethrough, code, and URLs intact", () => {
+    expect(
+      render("累积到几百 MB~GB，每秒几百 MB~GB，~~删除~~，`a~b`，参考：https://example.com/~user"),
+    ).toBe(
+      "累积到几百 MB\\~GB，每秒几百 MB\\~GB，~~删除~~，`a~b`，参考：<https://example.com/~user>",
+    );
+    expect(render("literal \\\\~range~ stays uncrossed")).toBe(
+      "literal \\\\\\~range\\~ stays uncrossed",
+    );
+  });
+});

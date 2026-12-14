@@ -45,7 +45,7 @@ export const USER_PROMPT_TOOL_NAMES = [
   "t3_thread_handoff",
 ] as const;
 const USER_PROMPT_TOOL_RE = new RegExp(
-  `(?:^|[._:/-])(?:${USER_PROMPT_TOOL_NAMES.join("|")})$`,
+  `(?:^|[\\s._:/-])(?:${USER_PROMPT_TOOL_NAMES.join("|")})$`,
   "i",
 );
 // T3's deferred-proxy MCP tool (`tool_call`) across provider tool-name prefixes.

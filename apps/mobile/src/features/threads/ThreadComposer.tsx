@@ -26,6 +26,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
+import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -91,6 +92,7 @@ import { composerAttachmentUploadKey } from "../../lib/composerAttachmentUploadQ
 import {
   buildModelOptions,
   isModelSelectionUnavailable,
+  resolveAvailableSideChatModelSelection,
   serverConfigForCwd,
 } from "../../lib/modelOptions";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
@@ -359,6 +361,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       currentModelSelection,
       props.selectedThread.projectId,
     );
+  const sideChatDraftModel =
+    props.connectionState === "connected" &&
+    queuedEdit === null &&
+    !props.isDraft &&
+    !props.redirectsApproval &&
+    parseSideChatCommand(draftMessage) !== null
+      ? resolveAvailableSideChatModelSelection(
+          props.serverConfig,
+          props.selectedThread.projectId,
+          currentModelSelection,
+        )
+      : null;
+  const sendModelUnavailable =
+    sideChatDraftModel?.usedConfiguredDefault === true ? false : modelUnavailable;
   const selectedProviderStatus = (() => {
     if (!props.serverConfig) return null;
     return (
@@ -479,17 +495,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   });
   const isSubmissionLocked =
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
-  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, 0, messages);
+  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, messages);
   const isRecordingDictation = voiceInput.state.phase === "recording";
-  // The bars stand in for an empty draft until the transcript lands, so stopping never flashes the
-  // placeholder. A draft that already had text stays readable, and its level floats above instead.
-  const dictationCoversDraft =
-    !voiceInput.draftHadText &&
-    (isRecordingDictation ||
-      voiceInput.state.phase === "transcribing" ||
-      voiceInput.state.phase === "post-processing");
-  const dictationLevelFloats =
-    voiceInput.draftHadText && (isRecordingDictation || voiceInput.state.phase === "transcribing");
+  const showDictationLevel =
+    isRecordingDictation ||
+    voiceInput.state.phase === "transcribing" ||
+    voiceInput.state.phase === "post-processing";
+  const dictationCoversDraft = showDictationLevel && !voiceInput.draftHadText;
   // The spoken message is the content, so Send takes the slot an empty draft gives to Stop or Resume.
   const dictationOwnsSend = isRecordingDictation || voiceInput.sendPending;
   const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
@@ -499,6 +511,23 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const editorPlaceholder = offeredPromptSuggestion ?? props.placeholder;
   const editorPlaceholderHint = offeredPromptSuggestion === null ? undefined : gt`Space to use`;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
+  const showsCommandMenu =
+    !isSubmissionLocked &&
+    composerMenu.trigger !== null &&
+    composerMenu.trigger !== undefined &&
+    (composerMenu.items.length > 0 ||
+      composerMenu.trigger.kind === "pull-request" ||
+      composerMenu.trigger.kind === "slash-command");
+  const dictationError =
+    voiceInput.state.phase === "error" &&
+    (!showsCommandMenu || voiceInput.state.errorCode !== "no-speech") ? (
+      <ComposerDictationError
+        floating={!showsCommandMenu}
+        error={voiceInput.state.error}
+        code={voiceInput.state.errorCode}
+        onDismiss={voiceInput.cancel}
+      />
+    ) : null;
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
   // Animate only while typing; a thread switch or restored draft lands in place.
@@ -532,7 +561,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.interactionLocked !== true &&
     queuedEdit?.saving !== true &&
     sendBlockedReason === null &&
-    !modelUnavailable;
+    !sendModelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && !voiceInput.sendPending
@@ -824,11 +853,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         style={{ maxWidth: props.contentMaxWidth }}
       >
         {props.draftControls}
-        {!isSubmissionLocked &&
-        composerMenu.trigger &&
-        (composerMenu.items.length > 0 ||
-          composerMenu.trigger.kind === "pull-request" ||
-          composerMenu.trigger.kind === "slash-command") ? (
+        {showsCommandMenu && composerMenu.trigger ? (
           <ComposerPopoverAnchor>
             <ComposerCommandPopover
               items={composerMenu.items}
@@ -866,7 +891,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               ) : null}
             </View>
           </ComposerPopoverAnchor>
-        ) : dictationLevelFloats ? (
+        ) : showDictationLevel && voiceInput.draftHadText ? (
           <ComposerPopoverAnchor passthrough>
             <ComposerDictationLevelPill audioLevels={voiceInput.audioLevels} />
           </ComposerPopoverAnchor>
@@ -893,6 +918,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             {selectedProviderStatus.compatibilityAdvisory.message}
           </Text>
         ) : null}
+        {/* The menu owns the popover. Let silence wait, but keep other errors dismissible. */}
+        {dictationError && !showsCommandMenu ? (
+          <ComposerPopoverAnchor passthrough={voiceInput.state.errorCode === "no-speech"}>
+            {dictationError}
+          </ComposerPopoverAnchor>
+        ) : null}
         {modelUnavailable ? (
           <Button
             label={gt`Model unavailable. Open model settings.`}
@@ -910,10 +941,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             paddingVertical: surfacePaddingVertical,
           }}
         >
-          <ComposerDictationError
-            error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
-            onDismiss={voiceInput.cancel}
-          />
+          {showsCommandMenu ? dictationError : null}
           {isExpanded ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">

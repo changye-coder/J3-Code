@@ -196,6 +196,7 @@ function MenuItemsProbe(props: {
     selectedProvider: ProviderDriverKind.make("claudeAgent"),
     selectedProviderSkills: [],
     selectedProviderSlashCommands: [],
+    slashCommandAtPromptStart: true,
     showSkillsInSlashMenu: false,
     workspaceSkillsScanning: false,
     questionAttachmentTarget: null,

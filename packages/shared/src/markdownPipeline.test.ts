@@ -68,7 +68,11 @@ it.each([["default", CHAT_MARKDOWN_REMARK_PLUGINS]] as const)(
       ["__https://x.com/dimasike__", `**${link("https://x.com/dimasike")}**`],
       ["~~https://example.com/name_~~", `~~${link("https://example.com/name_")}~~`],
       ["~~https://example.com/name~~", `~~${link("https://example.com/name")}~~`],
-      ["~https://example.com/name~", `~~${link("https://example.com/name")}~~`],
+      ["~https://example.com/name~", `~${link("https://example.com/name~")}`],
+      [
+        "累积到几百 MB~GB，每秒几百 MB~GB，以及 ~~gone~~",
+        "累积到几百 MB~GB，每秒几百 MB~GB，以及 ~~gone~~",
+      ],
       ["*https://example.com/name~*", `*${link("https://example.com/name~")}*`],
       ["_https://example.com/name~_", `*${link("https://example.com/name~")}*`],
       ["[test](https://example.com/name~)", "[test](https://example.com/name~)"],
@@ -686,6 +690,13 @@ it.each([["default", CHAT_MARKDOWN_REMARK_PLUGINS]] as const)(
       "/tmp/b.ts",
     ]);
     expect(links("<a x>see <a> /tmp/a.ts")).toEqual([]);
+    expect(links('<a href="x">outer [inner](https://other.com) /Users/me/app.ts:42')).toEqual([
+      "https://other.com",
+      "/Users/me/app.ts:42",
+    ]);
+    expect(links('<a href="x">outer[^1] /Users/me/app.ts:42\n\n[^1]: note')).toEqual([
+      "/Users/me/app.ts:42",
+    ]);
     expect(links("Use <textarea><a></textarea> and /Users/me/app.ts:42")).toEqual([
       "/Users/me/app.ts:42",
     ]);

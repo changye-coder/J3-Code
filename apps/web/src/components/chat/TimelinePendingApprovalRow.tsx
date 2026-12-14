@@ -40,6 +40,7 @@ const APPROVAL_PRESENTATION = {
   { icon: WorkEntryIconName; detailLabel: string | Msg }
 >;
 
+/** A pending approval as one card: what is asked, the request itself, then the answers. */
 export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
   approval,
 }: {
@@ -94,7 +95,13 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
             <PushHooksApprovalDetails pushHooks={pushHooks} />
           </>
         ) : (
-          <ApprovalText text={approval.detail || m(label)} label={m(presentation.detailLabel)} />
+          <ApprovalText
+            text={approval.detail || m(label)}
+            label={m(presentation.detailLabel)}
+            {...(approval.requestKind === "command"
+              ? {}
+              : { className: "font-sans text-muted-foreground" })}
+          />
         )}
         {approval.reason ? (
           <p className="text-xs text-muted-foreground select-text wrap-anywhere">

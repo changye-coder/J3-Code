@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- node:sqlite and fs/promises back up external Antigravity sessions read-only.
+// oxlint-disable effecttsgo/node-builtin-import -- node:sqlite and fs/promises back up external Antigravity sessions read-only.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

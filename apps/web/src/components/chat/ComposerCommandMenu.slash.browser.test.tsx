@@ -128,6 +128,7 @@ function SlashComposerHarness(props: {
     selectedProvider: CODEX,
     selectedProviderDisplayName: "Codex",
     selectedProviderSkills: SAMPLE_SKILLS,
+    slashCommandAtPromptStart: true,
     selectedProviderSlashCommands: PROVIDER_SLASH_COMMANDS,
     showSkillsInSlashMenu: props.showSkillsInSlashMenu ?? false,
     workspaceSkillsScanning: false,

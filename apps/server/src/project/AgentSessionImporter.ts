@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fallback host home lookup when optional HostProcess service is absent in tests.
 import * as NodeOS from "node:os";
 import {
   DEFAULT_MODEL,
