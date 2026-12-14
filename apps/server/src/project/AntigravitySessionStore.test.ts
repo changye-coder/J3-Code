@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests create SQLite WAL fixtures and verify cloned Antigravity session databases directly.
+// oxlint-disable effecttsgo/node-builtin-import -- tests create SQLite WAL fixtures and verify cloned Antigravity session databases directly.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - readdir with file types and realpath/stat avoid per-child overhead
+// oxlint-disable effecttsgo/node-builtin-import -- readdir with file types and realpath/stat avoid per-child overhead
 import * as NodeFSP from "node:fs/promises";
 
 import * as Clock from "effect/Clock";
@@ -703,33 +703,33 @@ export function makeComposerMentionSearcher(deps: {
       }
     }
 
-    const priorityChecks = yield* Effect.promise(async () => {
+    const priorityResults = yield* Effect.forEach(
+      uniquePriorityPaths,
+      (rawPath) =>
+        Effect.promise(async () => ({
+          rawPath,
+          entry: await resolveValidMentionEntry({
+            path,
+            realRoot,
+            rawPath,
+            hostIsWindows,
+            allowWorktreeRoot: /^\.worktrees[\\/]/i.test(rawPath),
+          }),
+        })),
+      { concurrency: STAT_BATCH_CONCURRENCY },
+    );
+    const priorityChecks = (() => {
       const valid: ProjectEntry[] = [];
       const missing: string[] = [];
-      for (let offset = 0; offset < uniquePriorityPaths.length; offset += STAT_BATCH_CONCURRENCY) {
-        const batch = uniquePriorityPaths.slice(offset, offset + STAT_BATCH_CONCURRENCY);
-        const results = await Promise.all(
-          batch.map(async (rawPath) => ({
-            rawPath,
-            entry: await resolveValidMentionEntry({
-              path,
-              realRoot,
-              rawPath,
-              hostIsWindows,
-              allowWorktreeRoot: /^\.worktrees[\\/]/i.test(rawPath),
-            }),
-          })),
-        );
-        for (const item of results) {
-          if (!item.entry) {
-            missing.push(item.rawPath);
-          } else if (request.kind === undefined || item.entry.kind === request.kind) {
-            valid.push(item.entry);
-          }
+      for (const item of priorityResults) {
+        if (!item.entry) {
+          missing.push(item.rawPath);
+        } else if (request.kind === undefined || item.entry.kind === request.kind) {
+          valid.push(item.entry);
         }
       }
       return { valid, missing };
-    });
+    })();
 
     // 2. Direct O(1) resolution for an explicit in-project normal relative path.
     const explicitEntry = !isEmptyQuery
@@ -855,31 +855,25 @@ export function makeComposerMentionSearcher(deps: {
 
     // Validate top unverified candidates (fff links, cached snapshot entries) against root, .git,
     // excluded dirs, sensitive targets, and mid-TTL deletions/swaps before returning them.
-    const validatedEntries = yield* Effect.promise(async () => {
-      const output: ProjectEntry[] = [];
-      for (let offset = 0; offset < preRanked.length; offset += STAT_BATCH_CONCURRENCY) {
-        const batch = preRanked.slice(offset, offset + STAT_BATCH_CONCURRENCY);
-        const checked = await Promise.all(
-          batch.map(async (entry) => {
-            const meta = candidateMap.get(canonicalKey(entry.path, hostIsWindows));
-            if (meta?.verified) return entry;
-            const resolved = await resolveValidMentionEntry({
-              path,
-              realRoot,
-              rawPath: entry.path,
-              hostIsWindows,
-              ...(request.kind !== undefined ? { kindFilter: request.kind } : {}),
-            });
-            if (!resolved) return null;
-            return entry.ignored ? { ...resolved, ignored: true } : resolved;
-          }),
-        );
-        for (const item of checked) {
-          if (item !== null) output.push(item);
-        }
-      }
-      return output;
-    });
+    const validatedEntries = (yield* Effect.forEach(
+      preRanked,
+      (entry) => {
+        const meta = candidateMap.get(canonicalKey(entry.path, hostIsWindows));
+        if (meta?.verified) return Effect.succeed<ProjectEntry | null>(entry);
+        return Effect.promise(async () => {
+          const resolved = await resolveValidMentionEntry({
+            path,
+            realRoot,
+            rawPath: entry.path,
+            hostIsWindows,
+            ...(request.kind !== undefined ? { kindFilter: request.kind } : {}),
+          });
+          if (!resolved) return null;
+          return entry.ignored ? { ...resolved, ignored: true } : resolved;
+        });
+      },
+      { concurrency: STAT_BATCH_CONCURRENCY },
+    )).filter((item): item is ProjectEntry => item !== null);
 
     const ranked = rankComposerFileEntries(validatedEntries, {
       query: request.query,

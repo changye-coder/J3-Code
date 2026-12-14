@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - creates symlinks/junctions in isolated temp workspaces for security tests.
+// oxlint-disable effecttsgo/node-builtin-import -- creates symlinks/junctions in isolated temp workspaces for security tests.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

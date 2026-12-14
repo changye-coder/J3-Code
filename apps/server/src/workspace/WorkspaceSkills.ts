@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- atomic temp-file writes and symlink checks need Node fs/promises
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
