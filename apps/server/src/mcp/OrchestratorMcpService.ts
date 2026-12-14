@@ -2051,6 +2051,7 @@ const make = Effect.gen(function* () {
             delegation: balance.delegation,
             defaultWorkerSelected: balance.defaultWorkerSelected,
             isRetryOfAcceptedDelegation: input.skipProjectEnablementFilter === true,
+            enabledForProject: balance.enabledForProject,
             canRunChildTask: (candidate) => {
               if (
                 providerConstraints(
@@ -2059,13 +2060,6 @@ const make = Effect.gen(function* () {
                 ).length > 0
               )
                 return false;
-              // An explicit selection still goes through the dispatcher's own project check.
-              if (
-                candidate === original &&
-                balance.delegation.target?.providerInstanceId !== undefined
-              )
-                return true;
-              if (!balance.enabledForProject(candidate)) return false;
               if (candidate === original) return true;
               const runtimeMode = balance.delegation.runtimeMode;
               const supportedModes = candidate.supportedRuntimeModes;
@@ -3364,87 +3358,107 @@ const make = Effect.gen(function* () {
           parent.thread.projectId,
           provider.instanceId,
         );
-      const cachedProviders = yield* loadProviders;
-      const fresh = input.refresh === true;
-      const unhealthy = cachedProviders.filter(
-        (provider) =>
-          provider.enabled &&
-          provider.installed &&
-          (provider.status === "error" || provider.auth.status === "unauthenticated") &&
-          enabledForCaller(provider) &&
-          orchestrationCapableInstanceIds.has(provider.instanceId),
+      const providerInstances = yield* Effect.serviceOption(
+        ProviderInstanceRegistry.ProviderInstanceRegistry,
       );
-      if (
-        fresh ||
-        unhealthy.length > 0 ||
-        (cwd !== undefined &&
-          cachedProviders.some(
-            (provider) =>
-              provider.enabled &&
-              !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd),
-          ))
-      ) {
-        // Full health and workspace probes can also read quota. Serve the published snapshot while they run.
-        const refreshKey = `${fresh ? "fresh" : "cached"}:${cwd ?? ""}`;
-        yield* FiberMap.run(capabilityRefreshes, refreshKey, {
-          onlyIfMissing: true,
-        })(
-          Effect.gen(function* () {
-            if (fresh) {
-              yield* providerRegistry.invalidateModelCaches({ cwd, fresh: true });
-              yield* providerRegistry.refresh();
-              const providerInstances = yield* Effect.serviceOption(
-                ProviderInstanceRegistry.ProviderInstanceRegistry,
-              );
-              if (Option.isSome(providerInstances)) {
-                const refreshedProviders = yield* loadProviders;
-                const instances = yield* providerInstances.value.listInstances;
-                yield* Effect.forEach(
-                  instances.filter(
-                    (instance) =>
-                      instance.refreshModels !== undefined &&
-                      refreshedProviders.some(
-                        (provider) =>
-                          provider.instanceId === instance.instanceId &&
-                          provider.enabled &&
-                          provider.installed,
-                      ),
-                  ),
-                  (instance) =>
-                    (instance.refreshModels?.() ?? Effect.void).pipe(
-                      Effect.ignore({ log: true }),
-                      Effect.andThen(providerRegistry.refreshInstance(instance.instanceId)),
-                    ),
-                  { concurrency: "unbounded", discard: true },
-                );
-              }
-            } else {
-              yield* Effect.forEach(
-                unhealthy,
-                (provider) => providerRegistry.refreshInstance(provider.instanceId),
-                { concurrency: "unbounded", discard: true },
-              );
-            }
-            if (cwd === undefined) return;
-            const toScan = (yield* loadProviders).filter(
+      if (input.refresh === true) {
+        yield* providerRegistry.invalidateModelCaches({ cwd, fresh: true });
+        yield* providerRegistry.refresh();
+        if (Option.isSome(providerInstances)) {
+          const refreshedProviders = yield* loadProviders;
+          const instances = yield* providerInstances.value.listInstances;
+          yield* Effect.forEach(
+            instances.filter(
+              (instance) =>
+                instance.refreshModels !== undefined &&
+                refreshedProviders.some(
+                  (provider) =>
+                    provider.instanceId === instance.instanceId &&
+                    provider.enabled &&
+                    provider.installed,
+                ),
+            ),
+            (instance) =>
+              (instance.refreshModels?.() ?? Effect.void).pipe(
+                Effect.ignore({ log: true }),
+                Effect.andThen(providerRegistry.refreshInstance(instance.instanceId)),
+              ),
+            { concurrency: "unbounded", discard: true },
+          );
+        }
+      }
+      const cachedProviders = yield* loadProviders;
+      // Periodic health checks need a client lease, so a headless or peer-driven host re-probes here.
+      const unhealthy =
+        input.refresh === true
+          ? []
+          : cachedProviders.filter(
               (provider) =>
                 provider.enabled &&
-                (fresh || !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd)),
+                provider.installed &&
+                (provider.status === "error" || provider.auth.status === "unauthenticated") &&
+                enabledForCaller(provider) &&
+                orchestrationCapableInstanceIds.has(provider.instanceId),
             );
-            if (fresh) {
-              // A fresh scan drops sibling snapshots for this cwd, so do it before the other scans.
-              const first = toScan.shift();
-              if (first !== undefined) yield* scanWorkspace(first.instanceId, cwd, true);
-            }
-            yield* Effect.forEach(toScan, (provider) => scanWorkspace(provider.instanceId, cwd), {
+      yield* Effect.forEach(
+        unhealthy,
+        (provider) => providerRegistry.refreshInstance(provider.instanceId),
+        { concurrency: "unbounded", discard: true },
+      );
+      const machineProviders = unhealthy.length > 0 ? yield* loadProviders : cachedProviders;
+      const toScan =
+        cwd === undefined
+          ? []
+          : machineProviders.filter(
+              (provider) =>
+                provider.enabled &&
+                (input.refresh === true ||
+                  !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd)),
+            );
+      if (cwd !== undefined && toScan.length > 0) {
+        if (input.refresh === true) {
+          // `fresh: true` drops sibling snapshots for `cwd`; run it once first so concurrent scans don't drop each other.
+          const [first, ...rest] = toScan;
+          if (first !== undefined) {
+            yield* scanWorkspace(first.instanceId, cwd, true);
+          }
+          if (rest.length > 0) {
+            yield* Effect.forEach(
+              rest,
+              (provider) => scanWorkspace(provider.instanceId, cwd, false),
+              {
+                concurrency: "unbounded",
+                discard: true,
+              },
+            );
+          }
+        } else {
+          yield* Effect.forEach(
+            toScan,
+            (provider) => scanWorkspace(provider.instanceId, cwd, false),
+            {
               concurrency: "unbounded",
               discard: true,
-            });
-          }),
+            },
+          );
+        }
+      }
+      const providers = withWorkspaceModels(
+        toScan.length > 0 ? yield* loadProviders : machineProviders,
+        cwd,
+      );
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (
+        providers.some((provider) => {
+          if (!provider.enabled || !provider.installed) return false;
+          const checkedAtMs = Date.parse(provider.usageLimits?.checkedAt ?? "");
+          return !Number.isFinite(checkedAtMs) || nowMs - checkedAtMs > 5 * 60 * 1000;
+        })
+      ) {
+        yield* FiberMap.run(capabilityRefreshes, "usageLimits", { onlyIfMissing: true })(
+          providerRegistry.refreshUsageLimits().pipe(Effect.ignoreCause({ log: true })),
         );
       }
-      const providers = withWorkspaceModels(cachedProviders, cwd);
-      const nowMs = yield* Clock.currentTimeMillis;
       const inherited = parent?.thread.modelSelection;
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];

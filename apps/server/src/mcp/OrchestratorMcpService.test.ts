@@ -1410,6 +1410,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     Layer.mock(ProviderRegistry.ProviderRegistry)({
       getProviders: Effect.succeed(providers),
       refreshInstance: () => Effect.succeed(providers),
+      refreshUsageLimits: () => Effect.void,
     });
 
   const adapterRegistryLayer = (instanceIds: ReadonlyArray<ProviderInstanceId>) =>
@@ -1753,6 +1754,12 @@ describe("OrchestratorMcpService provider resolution", () => {
     { selection: "unpinned driver and model", usedPercent: 67, routed: true },
     { selection: "pinned exhausted instance", usedPercent: 98, routed: true },
     { selection: "pinned signed-out instance", usedPercent: 0, routed: true },
+    {
+      selection: "pinned globally disabled instance",
+      usedPercent: 100,
+      refused: "provider_unavailable",
+    },
+    { selection: "pinned project-disabled instance", usedPercent: 100, refused: "invalid_request" },
     { selection: "pinned busy instance", usedPercent: 75, routed: false },
     { selection: "routing off", usedPercent: 100, routed: false },
     { selection: "sibling disabled for project", usedPercent: 100, routed: false },
@@ -1797,10 +1804,19 @@ describe("OrchestratorMcpService provider resolution", () => {
         },
       });
       const original = withUsage(codexInstanceId, testCase.usedPercent);
+      const globallyDisabled = testCase.selection === "pinned globally disabled instance";
+      const projectDisabled = testCase.selection === "pinned project-disabled instance";
+      const disabledForProject = projectDisabled
+        ? codexInstanceId
+        : testCase.selection === "sibling disabled for project"
+          ? backupId
+          : undefined;
       let snapshots: readonly ServerProvider[] = [
         testCase.selection === "pinned signed-out instance"
           ? { ...original, status: "warning", auth: { status: "unauthenticated" } }
-          : original,
+          : globallyDisabled
+            ? { ...original, enabled: false, status: "disabled" }
+            : original,
         withUsage(backupId, 10),
       ];
       const dependencies = Layer.mergeAll(
@@ -1812,10 +1828,10 @@ describe("OrchestratorMcpService provider resolution", () => {
             quotaRouting: testCase.selection === "routing off" ? "off" : "balanced",
           },
           providerInstances: { [backupId]: { driver, enabled: true } },
-          ...(testCase.selection === "sibling disabled for project"
+          ...(disabledForProject !== undefined
             ? {
                 projectSettingsOverrides: {
-                  [projectId]: { providerInstances: { [backupId]: { enabled: false } } },
+                  [projectId]: { providerInstances: { [disabledForProject]: { enabled: false } } },
                 },
               }
             : {}),
@@ -1838,9 +1854,18 @@ describe("OrchestratorMcpService provider resolution", () => {
           isProviderInstanceEnabledForProject: () => Effect.succeed(true),
           delegatedTaskResultPending: () => Effect.succeed(false),
           dispatch: (command) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               commands.push(command);
               if (command.type !== "delegated_task.request") throw new Error("Expected delegation");
+              const { instanceId } = command.modelSelection;
+              if (instanceId === disabledForProject) {
+                return yield* new ThreadManagementService.ThreadManagementProviderInstanceDisabledError(
+                  {
+                    projectId,
+                    instanceId,
+                  },
+                );
+              }
               accepted = {
                 ...initialTask,
                 id: IdAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
@@ -1855,6 +1880,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.sync(() => snapshots),
+          refreshInstance: () => Effect.sync(() => snapshots),
         }),
         adapterRegistryLayer([codexInstanceId, backupId]),
         Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
@@ -1876,6 +1902,17 @@ describe("OrchestratorMcpService provider resolution", () => {
           ...(target === undefined ? {} : { target }),
           ...(resume ? { workerThreadId: childThreadId } : {}),
         };
+        if ("refused" in testCase) {
+          const error = yield* service.delegateTask(scope, input).pipe(Effect.flip);
+          assert.equal(error.code, testCase.refused);
+          if (projectDisabled) {
+            assert.lengthOf(commands, 1);
+            assert.deepInclude(commands[0], { modelSelection: originalSelection });
+          } else {
+            assert.isEmpty(commands);
+          }
+          return;
+        }
         const result = yield* service.delegateTask(scope, input);
         assert.equal(result.providerInstanceId, testCase.routed ? backupId : codexInstanceId);
         assert.equal(result.routedFromInstanceId, testCase.routed ? codexInstanceId : undefined);
@@ -2810,7 +2847,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
-  it.effect("returns cached capabilities while a signed-out provider probe is blocked", () =>
+  it.effect("re-probes a signed-out provider before reporting it unable to run a child task", () =>
     Effect.gen(function* () {
       const piInstanceId = ProviderInstanceId.make("pi");
       const pi = providerSnapshot({
@@ -2827,9 +2864,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         codex,
         { ...pi, status: "warning", auth: { status: "unauthenticated" } },
       ];
-      const probeStarted = yield* Deferred.make<ProviderInstanceId>();
-      const releaseProbe = yield* Deferred.make<void>();
-      const published = yield* Deferred.make<void>();
+      const refreshedInstances: Array<ProviderInstanceId> = [];
       const dependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
@@ -2843,12 +2878,11 @@ describe("OrchestratorMcpService provider resolution", () => {
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.sync(() => providers),
+          refreshUsageLimits: () => Effect.void,
           refreshInstance: (instanceId) =>
-            Effect.gen(function* () {
-              yield* Deferred.succeed(probeStarted, instanceId);
-              yield* Deferred.await(releaseProbe);
+            Effect.sync(() => {
+              refreshedInstances.push(instanceId);
               providers = [codex, pi];
-              yield* Deferred.succeed(published, undefined);
               return providers;
             }),
         }),
@@ -2864,21 +2898,65 @@ describe("OrchestratorMcpService provider resolution", () => {
         const entry = capabilities.providers.find(
           (provider) => provider.providerInstanceId === piInstanceId,
         );
-        assert.equal(entry?.canRunChildTask, false);
-        assert.equal(yield* Deferred.await(probeStarted), piInstanceId);
-        yield* Deferred.succeed(releaseProbe, undefined);
-        yield* Deferred.await(published);
-        const refreshed = yield* service.capabilities(scope);
-        assert.equal(
-          refreshed.providers.find((provider) => provider.providerInstanceId === piInstanceId)
-            ?.canRunChildTask,
-          true,
-        );
+        assert.equal(entry?.canRunChildTask, true);
+        assert.deepEqual(refreshedInstances, [piInstanceId]);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
     }),
   );
 
-  it.effect("injects compact profiles and quota overrides without probing for usage", () =>
+  it.effect.each(["stale", "missing"] as const)(
+    "returns cached capabilities while refreshing %s usage",
+    (usage) =>
+      Effect.gen(function* () {
+        const checkedAt = "2026-12-13T00:00:00.000Z";
+        yield* TestClock.setTime(Date.parse(checkedAt) + 6 * 60 * 1000);
+        const snapshot = providerSnapshot({
+          instanceId: codexInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          model: "gpt-5.4",
+        });
+        const provider: ServerProvider =
+          usage === "missing"
+            ? snapshot
+            : {
+                ...snapshot,
+                usageLimits: {
+                  checkedAt,
+                  windows: [{ id: "session", label: "Session", kind: "session", usedPercent: 60 }],
+                },
+              };
+        const started = yield* Deferred.make<void>();
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(parentProjection([])),
+          }),
+          ServerSettings.layerTest(),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([provider]),
+            refreshUsageLimits: () =>
+              Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+          }),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const result = yield* service.capabilities(scope);
+          yield* Deferred.await(started);
+          assert.deepEqual(
+            result.providers[0]?.quota,
+            usage === "missing" ? undefined : { status: "busy", maxUsedPercent: 60 },
+          );
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
+
+  it.effect("injects compact profiles and quota overrides from cached usage", () =>
     Effect.gen(function* () {
       const checkedAtMs = Date.parse("2026-12-13T00:00:00.000Z");
       yield* TestClock.setTime(checkedAtMs + 60 * 60 * 1000);

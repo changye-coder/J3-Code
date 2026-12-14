@@ -109,6 +109,25 @@ describe("summarizeProviderQuota", () => {
     expect(report([window(20, { resetsAt: at(48 * hour) })])?.resetsIn).toBe("2d");
   });
 
+  it("omits invalid percentages and marks quota of unknown age stale", () => {
+    const summarize = (windows: readonly ServerProviderUsageWindow[]) =>
+      summarizeProviderQuota({
+        provider: provider("a", undefined, { usageLimits: { checkedAt: "invalid", windows } }),
+        nowMs,
+      });
+    expect(summarize([window(NaN), window(Infinity, { resetsAt: at(-1) })])).toBeUndefined();
+    expect(summarize([window(NaN), window(40)])).toEqual({
+      status: "healthy",
+      maxUsedPercent: 40,
+      stale: true,
+    });
+    expect(summarize([window(NaN), window(100, { resetsAt: at(-1) })])).toEqual({
+      status: "healthy",
+      maxUsedPercent: 0,
+      stale: true,
+    });
+  });
+
   it("uses Codex plan quota ahead of its supplemental credit limit", () => {
     const credits = window(100, { id: "individual", kind: "monthly" });
     const summarize = (windows: readonly ServerProviderUsageWindow[]) =>
@@ -203,6 +222,7 @@ describe("resolveBalancedProviderInstance", () => {
       delegation: {},
       isRetryOfAcceptedDelegation: false,
       defaultWorkerSelected: true,
+      enabledForProject: () => true,
       canRunChildTask: (candidate) =>
         candidate.enabled &&
         candidate.status !== "error" &&
@@ -301,6 +321,32 @@ describe("resolveBalancedProviderInstance", () => {
     }
   });
 
+  it("keeps an explicitly requested exhausted instance that is disabled", () => {
+    const original = provider("a", 100);
+    const siblings = [provider("b", 5)];
+    const delegation = { target: { providerInstanceId: original.instanceId } };
+    for (const disabled of [
+      { ...original, enabled: false },
+      { ...original, status: "disabled" as const },
+    ]) {
+      expect(resolve(disabled, siblings, { delegation })).toBe(disabled);
+    }
+    expect(
+      resolve(original, siblings, {
+        delegation,
+        enabledForProject: (candidate) => candidate !== original,
+      }),
+    ).toBe(original);
+  });
+
+  it("allows a ready ACP sibling with unknown auth status", () => {
+    const driver = ProviderDriverKind.make("acpRegistry");
+    const original = provider("a", 100, { driver });
+    const ready = provider("b", 10, { driver, auth: { status: "unknown" } });
+    const unprobed = provider("c", 0, { driver, status: "warning", auth: { status: "unknown" } });
+    expect(resolve(original, [unprobed, ready])).toBe(ready);
+  });
+
   it("keeps the original without an eligible healthier sibling for that exact model and driver", () => {
     const original = provider("a", 98);
     expect(
@@ -311,7 +357,7 @@ describe("resolveBalancedProviderInstance", () => {
         }),
         provider("d", 1, { enabled: false }),
         provider("e", 1, { status: "error" }),
-        provider("f", 1, { auth: { status: "unknown" } }),
+        provider("f", 1, { status: "warning", auth: { status: "unknown" } }),
         provider("g", 100),
       ]),
     ).toBe(original);

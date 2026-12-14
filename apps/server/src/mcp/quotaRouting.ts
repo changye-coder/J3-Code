@@ -91,9 +91,14 @@ function providerQuota({ provider, modelSlug, profileCostTier, nowMs }: QuotaInp
           )
       : windows.filter((window) => appliesToModel(provider, window, slug));
   let tightest: { readonly used: number; readonly resetsAt: number } | undefined;
+  let hasResetWindow = false;
   for (const window of applicable) {
+    if (!Number.isFinite(window.usedPercent)) continue;
     const reset = window.resetsAt === undefined ? NaN : Date.parse(window.resetsAt);
-    if (!Number.isFinite(window.usedPercent) || reset <= nowMs) continue;
+    if (reset <= nowMs) {
+      hasResetWindow = true;
+      continue;
+    }
     const used = Math.min(100, Math.max(0, Math.round(window.usedPercent)));
     const resetsAt = Number.isFinite(reset) ? reset : Infinity;
     if (
@@ -106,9 +111,11 @@ function providerQuota({ provider, modelSlug, profileCostTier, nowMs }: QuotaInp
   }
   if (tightest === undefined && profileCostTier === "payg")
     return { summary: { status: "payg" }, resetsAt: Infinity };
-  if (tightest === undefined && (limits === undefined || applicable.length === 0)) {
+  if (tightest === undefined && !hasResetWindow) {
     return { summary: undefined, resetsAt: Infinity };
   }
+  const checkedAtMs = Date.parse(limits?.checkedAt ?? "");
+  const stale = !Number.isFinite(checkedAtMs) || nowMs - checkedAtMs > HOUR_MS / 2;
   const { used, resetsAt } = tightest ?? { used: 0, resetsAt: Infinity };
   const status = used >= 98 ? "exhausted" : used >= 80 ? "low" : used >= 55 ? "busy" : "healthy";
   return {
@@ -116,9 +123,7 @@ function providerQuota({ provider, modelSlug, profileCostTier, nowMs }: QuotaInp
       status,
       maxUsedPercent: used,
       ...(Number.isFinite(resetsAt) ? { resetsIn: resetLabel(resetsAt - nowMs) } : {}),
-      ...(limits !== undefined && nowMs - Date.parse(limits.checkedAt) > HOUR_MS / 2
-        ? { stale: true }
-        : {}),
+      ...(stale ? { stale: true } : {}),
     },
     resetsAt,
   };
@@ -193,6 +198,7 @@ export function resolveBalancedProviderInstance(input: {
   readonly delegation: Pick<OrchestratorMcpDelegateTaskInput, "workerThreadId" | "target">;
   readonly defaultWorkerSelected: boolean;
   readonly isRetryOfAcceptedDelegation: boolean;
+  readonly enabledForProject: (provider: ServerProvider) => boolean;
   readonly canRunChildTask: (provider: ServerProvider) => boolean;
 }) {
   const { original, modelSlug, delegation } = input;
@@ -202,6 +208,10 @@ export function resolveBalancedProviderInstance(input: {
     delegation.workerThreadId !== undefined ||
     delegation.target?.environmentId !== undefined ||
     input.isRetryOfAcceptedDelegation ||
+    (requestedInstanceId !== undefined &&
+      (!original.enabled ||
+        original.status === "disabled" ||
+        !input.enabledForProject(original))) ||
     (!input.defaultWorkerSelected &&
       delegation.target?.model === undefined &&
       requestedInstanceId === undefined)
@@ -220,7 +230,8 @@ export function resolveBalancedProviderInstance(input: {
       nowMs: input.nowMs,
     });
   const originalQuota = quotaFor(original);
-  const originalAvailable = isOperational(original) && input.canRunChildTask(original);
+  const originalAvailable =
+    isOperational(original) && input.enabledForProject(original) && input.canRunChildTask(original);
   if (
     requestedInstanceId !== undefined &&
     originalAvailable &&
@@ -238,7 +249,8 @@ export function resolveBalancedProviderInstance(input: {
       provider.driver !== original.driver ||
       !advertisesModel(provider) ||
       !isOperational(provider) ||
-      provider.auth.status !== "authenticated" ||
+      (provider.auth.status !== "authenticated" && provider.status !== "ready") ||
+      !input.enabledForProject(provider) ||
       !input.canRunChildTask(provider)
     )
       continue;
