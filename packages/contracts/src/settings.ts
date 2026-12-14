@@ -1529,8 +1529,8 @@ export const CollaborationQuotaRouting = Schema.Literals(["balanced", "off"]);
 export type CollaborationQuotaRouting = typeof CollaborationQuotaRouting.Type;
 export const DEFAULT_COLLABORATION_QUOTA_ROUTING = "balanced";
 
-export const MIN_COLLABORATION_MAX_CONCURRENT_WORKERS = 1;
-export const MAX_COLLABORATION_MAX_CONCURRENT_WORKERS = 8;
+const MIN_COLLABORATION_MAX_CONCURRENT_WORKERS = 1;
+const MAX_COLLABORATION_MAX_CONCURRENT_WORKERS = 8;
 export const DEFAULT_COLLABORATION_MAX_CONCURRENT_WORKERS = 4;
 export const CollaborationMaxConcurrentWorkers = Schema.Int.check(
   Schema.isBetween({

@@ -66,15 +66,14 @@ function useCollaborationWriter(target: SettingsTarget) {
     if (Object.keys(collaboration).length === 0) return true;
     savingRef.current = true;
     setSaving(true);
-    try {
-      return await writeSettings(
-        [{ environment: target }],
-        [{ environmentId, patch: { collaboration } }],
-      );
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+    return Promise.resolve()
+      .then(() =>
+        writeSettings([{ environment: target }], [{ environmentId, patch: { collaboration } }]),
+      )
+      .finally(() => {
+        savingRef.current = false;
+        setSaving(false);
+      });
   };
   return { canWrite, write };
 }
