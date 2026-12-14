@@ -31,6 +31,7 @@ import {
   type WorktreeReclamationOutcome,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -1748,6 +1749,151 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect.each([
+    { selection: "default worker", usedPercent: 87, routed: true },
+    { selection: "unpinned driver and model", usedPercent: 67, routed: true },
+    { selection: "pinned exhausted instance", usedPercent: 98, routed: true },
+    { selection: "pinned signed-out instance", usedPercent: 0, routed: true },
+    { selection: "pinned busy instance", usedPercent: 75, routed: false },
+    { selection: "routing off", usedPercent: 100, routed: false },
+    { selection: "sibling disabled for project", usedPercent: 100, routed: false },
+    { selection: "resume exhausted worker", usedPercent: 100, routed: false },
+  ] as const)("uses the correct instance for $selection", (testCase) =>
+    Effect.gen(function* () {
+      const backupId = ProviderInstanceId.make("codex-backup");
+      const driver = ProviderDriverKind.make("codex");
+      const model = "gpt-5.4";
+      const originalSelection = { instanceId: codexInstanceId, model };
+      const worker = {
+        ...liveThreadShell(childThreadId, { activeRunId: null }),
+        projectId,
+        modelSelection: originalSelection,
+        lineage: {
+          rootThreadId: parentThreadId,
+          parentThreadId,
+          relationshipToParent: "subagent",
+        },
+        forkedFrom: { type: "node", nodeId: taskId },
+      } as const;
+      const resume = testCase.selection === "resume exhausted worker";
+      const initialTask = {
+        id: taskId,
+        threadId: parentThreadId,
+        origin: "app_owned",
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model,
+        status: "completed",
+        result: null,
+      } as const;
+      let accepted:
+        | (Omit<typeof initialTask, "status"> & { readonly status: "running" })
+        | undefined;
+      const commands: OrchestrationV2ServerCommand[] = [];
+      const withUsage = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+        ...providerSnapshot({ instanceId, driver, model }),
+        usageLimits: {
+          checkedAt: "2026-12-13T00:00:00.000Z",
+          windows: [{ id: "session", label: "Session", kind: "session", usedPercent }],
+        },
+      });
+      const original = withUsage(codexInstanceId, testCase.usedPercent);
+      let snapshots: readonly ServerProvider[] = [
+        testCase.selection === "pinned signed-out instance"
+          ? { ...original, status: "warning", auth: { status: "unauthenticated" } }
+          : original,
+        withUsage(backupId, 10),
+      ];
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        ServerSettings.layerTest({
+          collaboration: {
+            defaultWorker: { modelSelection: originalSelection, isolation: "shared" },
+            quotaRouting: testCase.selection === "routing off" ? "off" : "balanced",
+          },
+          providerInstances: { [backupId]: { driver, enabled: true } },
+          ...(testCase.selection === "sibling disabled for project"
+            ? {
+                projectSettingsOverrides: {
+                  [projectId]: { providerInstances: { [backupId]: { enabled: false } } },
+                },
+              }
+            : {}),
+        }),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(worker),
+          getThreadRecords: (id) =>
+            Effect.sync(() => {
+              if (id !== parentThreadId) return childProjection;
+              const parent = parentProjection([
+                ...(resume ? [initialTask] : []),
+                ...(accepted === undefined ? [] : [accepted]),
+              ]);
+              return {
+                ...parent,
+                thread: { ...parent.thread, interactionMode: "collaborate", worktreePath: null },
+              };
+            }),
+          hasReceipt: () => Effect.sync(() => accepted !== undefined),
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+          delegatedTaskResultPending: () => Effect.succeed(false),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              commands.push(command);
+              if (command.type !== "delegated_task.request") throw new Error("Expected delegation");
+              accepted = {
+                ...initialTask,
+                id: IdAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
+                providerInstanceId: command.modelSelection.instanceId,
+                status: "running",
+              };
+              return {
+                sequence: 1,
+                storedEvents: [{ event: { type: "subagent.updated", payload: accepted } }],
+              } as never;
+            }),
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.sync(() => snapshots),
+        }),
+        adapterRegistryLayer([codexInstanceId, backupId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const target =
+          testCase.selection === "default worker" || resume
+            ? undefined
+            : testCase.selection === "unpinned driver and model"
+              ? { driverKind: driver, model }
+              : { providerInstanceId: codexInstanceId, model };
+        const input = {
+          task: "Review the decoder.",
+          clientRequestId: "quota-test",
+          ...(target === undefined ? {} : { target }),
+          ...(resume ? { workerThreadId: childThreadId } : {}),
+        };
+        const result = yield* service.delegateTask(scope, input);
+        assert.equal(result.providerInstanceId, testCase.routed ? backupId : codexInstanceId);
+        assert.equal(result.routedFromInstanceId, testCase.routed ? codexInstanceId : undefined);
+        assert.deepInclude(commands[0], {
+          modelSelection: { instanceId: result.providerInstanceId, model },
+        });
+
+        if (testCase.selection === "pinned exhausted instance") {
+          snapshots = [];
+          const retried = yield* service.delegateTask(scope, input);
+          assert.deepEqual(retried, result);
+          assert.lengthOf(commands, 1);
+        }
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+    }),
+  );
+
+  it.effect.each([
     "parent completion",
     "nested child completion",
     "child run completion",
@@ -2664,7 +2810,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
-  it.effect("re-probes a signed-out provider before reporting it unable to run a child task", () =>
+  it.effect("returns cached capabilities while a signed-out provider probe is blocked", () =>
     Effect.gen(function* () {
       const piInstanceId = ProviderInstanceId.make("pi");
       const pi = providerSnapshot({
@@ -2681,7 +2827,9 @@ describe("OrchestratorMcpService provider resolution", () => {
         codex,
         { ...pi, status: "warning", auth: { status: "unauthenticated" } },
       ];
-      const refreshedInstances: Array<ProviderInstanceId> = [];
+      const probeStarted = yield* Deferred.make<ProviderInstanceId>();
+      const releaseProbe = yield* Deferred.make<void>();
+      const published = yield* Deferred.make<void>();
       const dependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
@@ -2696,9 +2844,11 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.sync(() => providers),
           refreshInstance: (instanceId) =>
-            Effect.sync(() => {
-              refreshedInstances.push(instanceId);
+            Effect.gen(function* () {
+              yield* Deferred.succeed(probeStarted, instanceId);
+              yield* Deferred.await(releaseProbe);
               providers = [codex, pi];
+              yield* Deferred.succeed(published, undefined);
               return providers;
             }),
         }),
@@ -2714,102 +2864,139 @@ describe("OrchestratorMcpService provider resolution", () => {
         const entry = capabilities.providers.find(
           (provider) => provider.providerInstanceId === piInstanceId,
         );
-        assert.equal(entry?.canRunChildTask, true);
-        assert.deepEqual(refreshedInstances, [piInstanceId]);
+        assert.equal(entry?.canRunChildTask, false);
+        assert.equal(yield* Deferred.await(probeStarted), piInstanceId);
+        yield* Deferred.succeed(releaseProbe, undefined);
+        yield* Deferred.await(published);
+        const refreshed = yield* service.capabilities(scope);
+        assert.equal(
+          refreshed.providers.find((provider) => provider.providerInstanceId === piInstanceId)
+            ?.canRunChildTask,
+          true,
+        );
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
     }),
   );
 
-  it.effect(
-    "injects compact model profile with instanceId:model precedence and omits unconfigured models",
-    () =>
-      Effect.gen(function* () {
-        const provider = {
-          ...providerSnapshot({
-            instanceId: codexInstanceId,
-            driver: ProviderDriverKind.make("codex"),
-          }),
-          models: [
-            { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null },
-            { slug: "gpt-5.3", name: "GPT-5.3", isCustom: false, capabilities: null },
+  it.effect("injects compact profiles and quota overrides without probing for usage", () =>
+    Effect.gen(function* () {
+      const checkedAtMs = Date.parse("2026-12-13T00:00:00.000Z");
+      yield* TestClock.setTime(checkedAtMs + 60 * 60 * 1000);
+      const provider: ServerProvider = {
+        ...providerSnapshot({
+          instanceId: codexInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+        }),
+        models: [
+          { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null },
+          { slug: "gpt-5.3", name: "GPT-5.3", isCustom: false, capabilities: null },
+          {
+            slug: "unprofiled-model",
+            name: "Unprofiled Model",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        usageLimits: {
+          checkedAt: "2026-12-13T00:00:00.000Z",
+          windows: [
+            { id: "session", label: "Session", kind: "session", usedPercent: 35 },
             {
-              slug: "unprofiled-model",
-              name: "Unprofiled Model",
-              isCustom: false,
-              capabilities: null,
+              id: "model",
+              label: "Model budget",
+              kind: "weekly",
+              usedPercent: 98,
+              modelIds: ["gpt-5.4"],
+            },
+            {
+              id: "alternate",
+              label: "Alternate budget",
+              kind: "weekly",
+              usedPercent: 20,
+              modelIds: ["gpt-5.3"],
             },
           ],
-        };
-        const dependencies = Layer.mergeAll(
-          NodeServices.layer,
-          NodeCrypto.layer,
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadRecords: () => Effect.succeed(parentProjection([])),
-          }),
-          ServerSettings.layerTest({
-            collaboration: {
-              defaultPlanner: null,
-              defaultWorker: null,
-              confirmationPolicy: "adaptive",
-              modelProfiles: {
-                "gpt-5.4": {
-                  tier: "frontier",
-                  costTier: "high",
-                  strengths: ["architecture"],
-                  updatedAt: "2026-12-13T00:00:00.000Z",
-                },
-                "codex:gpt-5.4": {
-                  tier: "balanced",
-                  costTier: "medium",
-                  strengths: ["editing", "tests"],
-                  recommendedEffort: { standard: "medium" },
-                  note: "Instance override",
-                  updatedAt: "2026-12-13T00:00:00.000Z",
-                },
-                "gpt-5.3": {
-                  tier: "fast",
-                  costTier: "low",
-                  strengths: ["search"],
-                  updatedAt: "2026-12-13T00:00:00.000Z",
-                },
+        },
+      };
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: () => Effect.succeed(parentProjection([])),
+        }),
+        ServerSettings.layerTest({
+          collaboration: {
+            defaultPlanner: null,
+            defaultWorker: null,
+            confirmationPolicy: "adaptive",
+            modelProfiles: {
+              "gpt-5.4": {
+                tier: "frontier",
+                costTier: "high",
+                strengths: ["architecture"],
+                updatedAt: "2026-12-13T00:00:00.000Z",
+              },
+              "codex:gpt-5.4": {
+                tier: "balanced",
+                costTier: "medium",
+                strengths: ["editing", "tests"],
+                recommendedEffort: { standard: "medium" },
+                note: "Instance override",
+                updatedAt: "2026-12-13T00:00:00.000Z",
+              },
+              "gpt-5.3": {
+                tier: "fast",
+                costTier: "low",
+                strengths: ["search"],
+                updatedAt: "2026-12-13T00:00:00.000Z",
               },
             },
-          }),
-          Layer.mock(ProviderRegistry.ProviderRegistry)({
-            getProviders: Effect.succeed([provider]),
-            refreshInstance: () => Effect.succeed([provider]),
-          }),
-          adapterRegistryLayer([codexInstanceId]),
-          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
-          Layer.mock(SecretRequests.SecretRequests)({}),
-          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          },
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([provider]),
+          refreshUsageLimits: () => Effect.never,
+        }),
+        adapterRegistryLayer([codexInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const capabilities = yield* service.capabilities(scope);
+        const entry = capabilities.providers.find(
+          (entry) => entry.providerInstanceId === codexInstanceId,
         );
+        assert.deepEqual(entry?.quota, { status: "healthy", maxUsedPercent: 35, stale: true });
+        const models = entry?.models;
+        assert.isDefined(models);
+        const byModel = new Map(models.map((entry) => [entry.id, entry]));
+        assert.deepEqual(byModel.get("gpt-5.4")?.quota, {
+          status: "exhausted",
+          maxUsedPercent: 98,
+          stale: true,
+        });
+        assert.isFalse("quota" in (byModel.get("gpt-5.3") ?? {}));
+        assert.isFalse("quota" in (byModel.get("unprofiled-model") ?? {}));
 
-        yield* Effect.gen(function* () {
-          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const capabilities = yield* service.capabilities(scope);
-          const models = capabilities.providers.find(
-            (entry) => entry.providerInstanceId === codexInstanceId,
-          )?.models;
-          assert.isDefined(models);
-          const byModel = new Map(models.map((entry) => [entry.id, entry]));
-
-          assert.deepStrictEqual(byModel.get("gpt-5.4")?.profile, {
-            tier: "balanced",
-            costTier: "medium",
-            strengths: ["editing", "tests"],
-            recommendedEffort: { standard: "medium" },
-            note: "Instance override",
-          });
-          assert.deepStrictEqual(byModel.get("gpt-5.3")?.profile, {
-            tier: "fast",
-            costTier: "low",
-            strengths: ["search"],
-          });
-          assert.isFalse("profile" in (byModel.get("unprofiled-model") ?? {}));
-        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
-      }),
+        assert.deepStrictEqual(byModel.get("gpt-5.4")?.profile, {
+          tier: "balanced",
+          costTier: "medium",
+          strengths: ["editing", "tests"],
+          recommendedEffort: { standard: "medium" },
+          note: "Instance override",
+        });
+        assert.deepStrictEqual(byModel.get("gpt-5.3")?.profile, {
+          tier: "fast",
+          costTier: "low",
+          strengths: ["search"],
+        });
+        assert.isFalse("profile" in (byModel.get("unprofiled-model") ?? {}));
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+    }),
   );
 
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.

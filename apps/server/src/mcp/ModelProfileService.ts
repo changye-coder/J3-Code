@@ -233,8 +233,10 @@ const make = Effect.gen(function* () {
             patch[key] = null;
           } else {
             updatedKeys.push(key);
+            const { avoidFor, ...profile } = value;
             patch[key] = {
-              ...value,
+              ...profile,
+              ...(avoidFor && avoidFor.length > 0 ? { avoidFor } : {}),
               updatedAt: value.updatedAt ?? nowIso,
             };
           }

@@ -155,6 +155,7 @@ describe("ModelProfileService", () => {
             tier: "frontier",
             costTier: "high",
             strengths: ["architecture", "debugging"],
+            avoidFor: ["routine formatting"],
             recommendedEffort: { standard: "high" },
             note: "Primary complex planner",
           },
@@ -162,6 +163,7 @@ describe("ModelProfileService", () => {
             tier: "balanced",
             costTier: "medium",
             strengths: ["editing"],
+            avoidFor: [],
           },
         },
       });
@@ -171,6 +173,10 @@ describe("ModelProfileService", () => {
 
       const savedAfterAdd = yield* settings.getSettings;
       assert.equal(savedAfterAdd.collaboration.modelProfiles["gpt-5.4"]?.updatedAt, NOW_ISO);
+      assert.deepEqual(savedAfterAdd.collaboration.modelProfiles["gpt-5.4"]?.avoidFor, [
+        "routine formatting",
+      ]);
+      assert.isUndefined(savedAfterAdd.collaboration.modelProfiles["codex-a:gpt-5.4"]?.avoidFor);
 
       const removed = yield* service.updateModelProfiles({
         profiles: {

@@ -1,6 +1,8 @@
 import {
   CommandId,
+  type CollaborationSettings,
   ProviderDriverKind,
+  type ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -80,6 +82,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -98,6 +101,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FiberMap from "effect/FiberMap";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -174,6 +178,11 @@ import {
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import {
+  modelQuotaOverride,
+  resolveBalancedProviderInstance,
+  summarizeProviderQuota,
+} from "./quotaRouting.ts";
 import { makeIsExistingCheckoutIntact } from "../workspace/restoreMissingWorktree.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -218,6 +227,7 @@ function promptTitle(prompt: string): string {
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly routedFromInstanceId?: ProviderInstanceId;
 }
 
 type TerminalTaskStatus = Extract<
@@ -1555,6 +1565,10 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const capabilityRefreshes = yield* FiberMap.make<string>();
+  const delegationDispatches = yield* KeyedLock.make<CommandId>();
+  // Receipts persist the selected instance. The original instance is response metadata for this server session.
+  const routedDelegations = new Map<NodeId, ProviderInstanceId>();
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1934,6 +1948,13 @@ const make = Effect.gen(function* () {
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
     readonly skipParentOptions?: boolean;
+    readonly balance?: {
+      readonly delegation: OrchestratorMcpDelegateTaskInput;
+      readonly collaboration: CollaborationSettings;
+      readonly enabledForProject: (provider: ServerProvider) => boolean;
+      readonly defaultWorkerSelected: boolean;
+      readonly nowMs: number;
+    };
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
@@ -1985,22 +2006,89 @@ const make = Effect.gen(function* () {
     }
     instanceId ??= input.parent.thread.modelSelection.instanceId;
 
-    const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
-    if (provider === undefined) {
+    const original = input.providers.find((candidate) => candidate.instanceId === instanceId);
+    if (original === undefined) {
       return yield* failure(
         "provider_unavailable",
         `Provider instance ${instanceId} is not registered.`,
       );
     }
-    if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
+    if (requestedDriver !== undefined && original.driver !== requestedDriver) {
       return yield* failure(
         "invalid_request",
-        `Provider instance ${instanceId} uses driver ${provider.driver}, not ${requestedDriver}.`,
+        `Provider instance ${instanceId} uses driver ${original.driver}, not ${requestedDriver}.`,
       );
     }
+
+    const inheritedSelection = input.parent.thread.modelSelection;
+    const requestedModel = input.target?.model;
+    const antigravityTarget =
+      requestedModel === undefined ? undefined : antigravitySuffixedModel(original, requestedModel);
+    const originalModel =
+      antigravityTarget?.model ??
+      requestedModel ??
+      (instanceId === inheritedSelection.instanceId
+        ? inheritedSelection.model
+        : input.skipProjectEnablementFilter === true
+          ? // A retry only replays its accepted command, so it resolves as before preferences.
+            original.models[0]?.slug
+          : yield* instanceDefaultModel(original));
+    const modelSlug =
+      originalModel === undefined
+        ? undefined
+        : (advertisedModel(original, originalModel)?.slug ?? originalModel);
+    const { balance } = input;
+    const provider =
+      balance === undefined || modelSlug === undefined
+        ? original
+        : resolveBalancedProviderInstance({
+            original,
+            modelSlug,
+            providers: input.providers,
+            profiles: balance.collaboration.modelProfiles,
+            nowMs: balance.nowMs,
+            quotaRouting: balance.collaboration.quotaRouting,
+            delegation: balance.delegation,
+            defaultWorkerSelected: balance.defaultWorkerSelected,
+            isRetryOfAcceptedDelegation: input.skipProjectEnablementFilter === true,
+            canRunChildTask: (candidate) => {
+              if (
+                providerConstraints(
+                  candidate,
+                  orchestrationCapableInstanceIds.has(candidate.instanceId),
+                ).length > 0
+              )
+                return false;
+              // An explicit selection still goes through the dispatcher's own project check.
+              if (
+                candidate === original &&
+                balance.delegation.target?.providerInstanceId !== undefined
+              )
+                return true;
+              if (!balance.enabledForProject(candidate)) return false;
+              if (candidate === original) return true;
+              const runtimeMode = balance.delegation.runtimeMode;
+              const supportedModes = candidate.supportedRuntimeModes;
+              if (
+                runtimeMode !== undefined &&
+                runtimeMode !== "inherit" &&
+                supportedModes?.length &&
+                !supportedModes.includes(runtimeMode)
+              )
+                return false;
+              const descriptors = advertisedModel(candidate, modelSlug)?.capabilities
+                ?.optionDescriptors;
+              const options = withLegacyUltracodeEffort(descriptors, input.target?.options);
+              return (
+                options === undefined || invalidOptionSelections(options, descriptors).length === 0
+              );
+            },
+          });
+    const model = provider === original ? originalModel : modelSlug;
+    instanceId = provider.instanceId;
     const constraints = providerConstraints(
       provider,
-      orchestrationCapableInstanceIds.has(provider.instanceId),
+      orchestrationCapableInstanceIds.has(instanceId),
     );
     if (constraints.length > 0) {
       return yield* failure(
@@ -2008,20 +2096,6 @@ const make = Effect.gen(function* () {
         `Provider ${instanceId} cannot run a child task: ${constraints.join(" ")}`,
       );
     }
-
-    const inheritedSelection = input.parent.thread.modelSelection;
-    const requestedModel = input.target?.model;
-    const antigravityTarget =
-      requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
-    const model =
-      antigravityTarget?.model ??
-      requestedModel ??
-      (instanceId === inheritedSelection.instanceId
-        ? inheritedSelection.model
-        : input.skipProjectEnablementFilter === true
-          ? // A retry only replays its accepted command, so it resolves as before preferences.
-            provider.models[0]?.slug
-          : yield* instanceDefaultModel(provider));
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",
@@ -2088,6 +2162,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
+      ...(provider === original ? {} : { routedFromInstanceId: original.instanceId }),
     };
   });
 
@@ -2383,6 +2458,7 @@ const make = Effect.gen(function* () {
         instanceId: task.providerInstanceId,
         model: task.model,
       };
+    const routedFromInstanceId = routedDelegations.get(taskId);
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
@@ -2396,6 +2472,7 @@ const make = Effect.gen(function* () {
       workState,
       hasPendingChildRuns: hasPendingChildRuns(childControls, childRun),
       providerInstanceId: modelSelection.instanceId,
+      ...(routedFromInstanceId === undefined ? {} : { routedFromInstanceId }),
       model: modelSelection.model,
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
@@ -3287,95 +3364,87 @@ const make = Effect.gen(function* () {
           parent.thread.projectId,
           provider.instanceId,
         );
-      const providerInstances = yield* Effect.serviceOption(
-        ProviderInstanceRegistry.ProviderInstanceRegistry,
-      );
-      if (input.refresh === true) {
-        yield* providerRegistry.invalidateModelCaches({ cwd, fresh: true });
-        yield* providerRegistry.refresh();
-        if (Option.isSome(providerInstances)) {
-          const refreshedProviders = yield* loadProviders;
-          const instances = yield* providerInstances.value.listInstances;
-          yield* Effect.forEach(
-            instances.filter(
-              (instance) =>
-                instance.refreshModels !== undefined &&
-                refreshedProviders.some(
-                  (provider) =>
-                    provider.instanceId === instance.instanceId &&
-                    provider.enabled &&
-                    provider.installed,
-                ),
-            ),
-            (instance) =>
-              (instance.refreshModels?.() ?? Effect.void).pipe(
-                Effect.ignore({ log: true }),
-                Effect.andThen(providerRegistry.refreshInstance(instance.instanceId)),
-              ),
-            { concurrency: "unbounded", discard: true },
-          );
-        }
-      }
       const cachedProviders = yield* loadProviders;
-      // Periodic health checks need a client lease, so a headless or peer-driven host re-probes here.
-      const unhealthy =
-        input.refresh === true
-          ? []
-          : cachedProviders.filter(
-              (provider) =>
-                provider.enabled &&
-                provider.installed &&
-                (provider.status === "error" || provider.auth.status === "unauthenticated") &&
-                enabledForCaller(provider) &&
-                orchestrationCapableInstanceIds.has(provider.instanceId),
-            );
-      yield* Effect.forEach(
-        unhealthy,
-        (provider) => providerRegistry.refreshInstance(provider.instanceId),
-        { concurrency: "unbounded", discard: true },
+      const fresh = input.refresh === true;
+      const unhealthy = cachedProviders.filter(
+        (provider) =>
+          provider.enabled &&
+          provider.installed &&
+          (provider.status === "error" || provider.auth.status === "unauthenticated") &&
+          enabledForCaller(provider) &&
+          orchestrationCapableInstanceIds.has(provider.instanceId),
       );
-      const machineProviders = unhealthy.length > 0 ? yield* loadProviders : cachedProviders;
-      const toScan =
-        cwd === undefined
-          ? []
-          : machineProviders.filter(
+      if (
+        fresh ||
+        unhealthy.length > 0 ||
+        (cwd !== undefined &&
+          cachedProviders.some(
+            (provider) =>
+              provider.enabled &&
+              !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd),
+          ))
+      ) {
+        // Full health and workspace probes can also read quota. Serve the published snapshot while they run.
+        const refreshKey = `${fresh ? "fresh" : "cached"}:${cwd ?? ""}`;
+        yield* FiberMap.run(capabilityRefreshes, refreshKey, {
+          onlyIfMissing: true,
+        })(
+          Effect.gen(function* () {
+            if (fresh) {
+              yield* providerRegistry.invalidateModelCaches({ cwd, fresh: true });
+              yield* providerRegistry.refresh();
+              const providerInstances = yield* Effect.serviceOption(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+              );
+              if (Option.isSome(providerInstances)) {
+                const refreshedProviders = yield* loadProviders;
+                const instances = yield* providerInstances.value.listInstances;
+                yield* Effect.forEach(
+                  instances.filter(
+                    (instance) =>
+                      instance.refreshModels !== undefined &&
+                      refreshedProviders.some(
+                        (provider) =>
+                          provider.instanceId === instance.instanceId &&
+                          provider.enabled &&
+                          provider.installed,
+                      ),
+                  ),
+                  (instance) =>
+                    (instance.refreshModels?.() ?? Effect.void).pipe(
+                      Effect.ignore({ log: true }),
+                      Effect.andThen(providerRegistry.refreshInstance(instance.instanceId)),
+                    ),
+                  { concurrency: "unbounded", discard: true },
+                );
+              }
+            } else {
+              yield* Effect.forEach(
+                unhealthy,
+                (provider) => providerRegistry.refreshInstance(provider.instanceId),
+                { concurrency: "unbounded", discard: true },
+              );
+            }
+            if (cwd === undefined) return;
+            const toScan = (yield* loadProviders).filter(
               (provider) =>
                 provider.enabled &&
-                (input.refresh === true ||
-                  !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd)),
+                (fresh || !provider.workspaceSnapshots?.some((snapshot) => snapshot.cwd === cwd)),
             );
-      if (cwd !== undefined && toScan.length > 0) {
-        if (input.refresh === true) {
-          // `fresh: true` drops sibling snapshots for `cwd`; run it once first so concurrent scans don't drop each other.
-          const [first, ...rest] = toScan;
-          if (first !== undefined) {
-            yield* scanWorkspace(first.instanceId, cwd, true);
-          }
-          if (rest.length > 0) {
-            yield* Effect.forEach(
-              rest,
-              (provider) => scanWorkspace(provider.instanceId, cwd, false),
-              {
-                concurrency: "unbounded",
-                discard: true,
-              },
-            );
-          }
-        } else {
-          yield* Effect.forEach(
-            toScan,
-            (provider) => scanWorkspace(provider.instanceId, cwd, false),
-            {
+            if (fresh) {
+              // A fresh scan drops sibling snapshots for this cwd, so do it before the other scans.
+              const first = toScan.shift();
+              if (first !== undefined) yield* scanWorkspace(first.instanceId, cwd, true);
+            }
+            yield* Effect.forEach(toScan, (provider) => scanWorkspace(provider.instanceId, cwd), {
               concurrency: "unbounded",
               discard: true,
-            },
-          );
-        }
+            });
+          }),
+        );
       }
-      const providers = withWorkspaceModels(
-        toScan.length > 0 ? yield* loadProviders : machineProviders,
-        cwd,
-      );
+      const providers = withWorkspaceModels(cachedProviders, cwd);
+      const nowMs = yield* Clock.currentTimeMillis;
       const inherited = parent?.thread.modelSelection;
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
@@ -3415,10 +3484,12 @@ const make = Effect.gen(function* () {
               isFavorite(model),
           });
           const modelProfiles = settings.collaboration?.modelProfiles ?? {};
+          const quota = summarizeProviderQuota({ provider, nowMs });
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
             displayName: provider.displayName ?? null,
+            ...(quota === undefined ? {} : { quota }),
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               const profile = resolveCollaborationModelProfile(
@@ -3426,6 +3497,13 @@ const make = Effect.gen(function* () {
                 provider.instanceId,
                 model.slug,
               );
+              const override = modelQuotaOverride({
+                provider,
+                providerQuota: quota,
+                modelSlug: model.slug,
+                profileCostTier: profile?.costTier,
+                nowMs,
+              });
               return {
                 id: model.slug,
                 ...(model.name.toLowerCase() === model.slug.toLowerCase()
@@ -3436,6 +3514,7 @@ const make = Effect.gen(function* () {
                 ...(profile === undefined
                   ? {}
                   : { profile: toOrchestratorMcpModelProfile(profile) }),
+                ...(override === undefined ? {} : { quota: override }),
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
@@ -3521,35 +3600,49 @@ const make = Effect.gen(function* () {
           ? undefined
           : yield* resumeWorker(parent, input.workerThreadId, input, providers).pipe(Effect.result);
       if (
-        input.workerThreadId !== undefined &&
-        (isRetryOfAcceptedDelegation ||
-          (worker?._tag === "Failure" && (yield* threadManagement.hasReceipt(commandId))))
+        isRetryOfAcceptedDelegation ||
+        (worker?._tag === "Failure" && (yield* threadManagement.hasReceipt(commandId)))
       ) {
         const taskId = IdAllocator.derive.delegatedTaskNode({ commandId });
-        const previous = (yield* loadTasks(parent.thread.id, [taskId])).find(
-          (task) => task.id === taskId,
-        );
-        if (previous?.childThreadId !== input.workerThreadId)
+        const previous = (yield* delegationDispatches.withLock(
+          commandId,
+          loadTasks(parent.thread.id, [taskId]),
+        )).find((task) => task.id === taskId);
+        if (input.workerThreadId !== undefined && previous?.childThreadId !== input.workerThreadId)
           return yield* failure(
             "invalid_request",
             "This clientRequestId belongs to a different delegation. Use a new request id.",
           );
-        return yield* input.mode === "wait"
-          ? awaitTask(scope, taskId, key, input.timeoutMs)
-          : readTask(scope, taskId, false, true);
+        if (previous !== undefined) {
+          return yield* input.mode === "wait"
+            ? awaitTask(scope, taskId, key, input.timeoutMs)
+            : readTask(scope, taskId, false, true);
+        }
       }
       if (worker?._tag === "Failure") return yield* worker.failure;
       const resumed = worker?.success;
-      const defaultWorker =
+      const usesCollaborationDefaults =
         resumed === undefined &&
         parent.thread.interactionMode === "collaborate" &&
-        input.target?.environmentId === undefined
-          ? (yield* serverSettings.getSettings.pipe(
+        input.target?.environmentId === undefined;
+      const canBalance =
+        input.workerThreadId === undefined &&
+        input.target?.environmentId === undefined &&
+        !isRetryOfAcceptedDelegation &&
+        (usesCollaborationDefaults ||
+          input.target?.providerInstanceId !== undefined ||
+          input.target?.model !== undefined);
+      const settings =
+        usesCollaborationDefaults || canBalance
+          ? yield* serverSettings.getSettings.pipe(
               Effect.mapError(() =>
                 failure("orchestration_error", "Unable to read server settings."),
               ),
-            )).collaboration.defaultWorker
-          : null;
+            )
+          : undefined;
+      const defaultWorker = usesCollaborationDefaults
+        ? settings?.collaboration.defaultWorker
+        : undefined;
       const defaultSelection =
         input.target?.providerInstanceId === undefined &&
         input.target?.driverKind === undefined &&
@@ -3592,6 +3685,24 @@ const make = Effect.gen(function* () {
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
         skipParentOptions: defaultSelection !== undefined,
+        ...(canBalance &&
+        settings !== undefined &&
+        settings.collaboration.quotaRouting === "balanced"
+          ? {
+              balance: {
+                delegation: input,
+                collaboration: settings.collaboration,
+                enabledForProject: (provider: ServerProvider) =>
+                  resolveProjectProviderInstanceEnabled(
+                    settings,
+                    parent.thread.projectId,
+                    provider.instanceId,
+                  ),
+                defaultWorkerSelected: defaultSelection !== undefined,
+                nowMs: yield* Clock.currentTimeMillis,
+              },
+            }
+          : {}),
       });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
@@ -3747,6 +3858,13 @@ const make = Effect.gen(function* () {
           }
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
+          if (!result.replayed && target.routedFromInstanceId !== undefined) {
+            if (routedDelegations.size >= 1024) {
+              const oldest = routedDelegations.keys().next().value;
+              if (oldest !== undefined) routedDelegations.delete(oldest);
+            }
+            routedDelegations.set(taskId, target.routedFromInstanceId);
+          }
           if (resumed !== undefined && childThreadId !== resumed.id)
             return yield* failure(
               "invalid_request",
@@ -3768,10 +3886,15 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          return yield* input.mode === "wait"
-            ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
-            : restore(readTask(scope, taskId, false, true));
-        }),
+          return taskId;
+        }).pipe(
+          (dispatch) => delegationDispatches.withLock(commandId, dispatch),
+          Effect.flatMap((taskId) =>
+            input.mode === "wait"
+              ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
+              : restore(readTask(scope, taskId, false, true)),
+          ),
+        ),
       );
     }),
     cleanupTask: Effect.fn("OrchestratorMcpService.cleanupTask")(function* (callerScope, input) {
