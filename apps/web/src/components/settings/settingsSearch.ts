@@ -928,6 +928,13 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "side-chat-model",
+    title: msg("Default side chat model"),
+    to: "/settings/chat",
+    scope: "environment-defaults",
+    searchTerms: [msg("side chat btw default model fast lightweight subagent provider effort")],
+  },
+  {
     id: "provider-update-checks",
     title: msg("Provider update checks"),
     to: "/settings/maintenance",

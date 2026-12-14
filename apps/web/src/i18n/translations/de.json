@@ -24166,5 +24166,11 @@
   "7bffdef31b4c26a6": "Keine passenden Skills. Versuche einen anderen Namen, eine $id oder öffne „Skills verwalten“.",
   "2e53f5cbd8880299": "Für diesen Workspace wurden noch keine Skills gefunden. Erstelle oder importiere einen unter „Skills verwalten“.",
   "90ffdccef3b46637": "Kein passender Befehl. Nach englischem Befehlsnamen suchen oder einen benutzerdefinierten Befehl erstellen.",
-  "06fbb7359db6d908": "Benutzerdefinierter Befehl konnte nicht erweitert werden"
+  "06fbb7359db6d908": "Benutzerdefinierter Befehl konnte nicht erweitert werden",
+  "aabb078e4b16e65a": "Modell für neue Neben-Chats. Bei „Wie Haupt-Chat“ wird das Modell des übergeordneten Threads übernommen.",
+  "5b3f38bf2054020e": "Standardmodell für Neben-Chats zurücksetzen",
+  "29066cb6535fc4a6": "Standardmodell für Neben-Chats",
+  "6212ec313f29f720": "Wie Haupt-Chat",
+  "049f5852df11c4d4": "Standardmodell für Neben-Chats nicht gespeichert",
+  "b42d7d36a6db18c1": "neben-chat side chat btw standardmodell schnell leicht subagent anbieter"
 }

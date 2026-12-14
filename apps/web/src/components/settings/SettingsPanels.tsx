@@ -71,15 +71,18 @@ import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
+  getCustomModelOptionsByInstance,
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
   selectsPlanAgent,
 } from "../../modelSelection";
+import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
@@ -1508,6 +1511,7 @@ export function ChatSettingsPanel() {
             </Select>
           }
         />
+        <SideChatModelRow />
       </SettingsSection>
 
       <SettingsSection id="activity" title={gt`Activity`}>
@@ -1519,6 +1523,133 @@ export function ChatSettingsPanel() {
         <ScreenReaderWindowTitleRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function SideChatModelRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixedSideChatModel = useScopedSettingsMixed(["sideChatModelSelection"]);
+  const { environment, target } = useSettingsScope();
+  const providersByEnvironment = useEnvironmentProviders();
+  const providers =
+    (environment?.serverConfig
+      ? providersByEnvironment.get(environment.environmentId)
+      : undefined) ?? EMPTY_SERVER_PROVIDERS;
+  const entries = providerInstanceEntriesFor(providers, settings, target?.projectId ?? null);
+  const defaultPresentation = resolveDefaultModelSettingsPresentation(
+    {
+      entries,
+      providers,
+      settings,
+      projectId: target?.projectId ?? null,
+    },
+    m,
+  );
+  const activeSelection = settings.sideChatModelSelection ?? defaultPresentation.selection;
+  const activeEntry = entries.find((entry) => entry.instanceId === activeSelection?.instanceId);
+  const modelOptions = getCustomModelOptionsByInstance(
+    settings,
+    providers,
+    activeSelection?.instanceId,
+    activeSelection?.model,
+  );
+  const modelDisabledReason = useScopedModelDisabledReason(settings, entries);
+  const selectedDisabledReason =
+    !mixedSideChatModel && settings.sideChatModelSelection !== null
+      ? modelDisabledReason(
+          settings.sideChatModelSelection.instanceId,
+          settings.sideChatModelSelection.model,
+        )
+      : null;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["sideChatModelSelection"]}
+      mixed={mixedSideChatModel}
+      {...setting("side-chat-model")}
+      description={gt`Model used when starting a new side chat. Leave as same as main chat to inherit the parent thread's model.`}
+      status={selectedDisabledReason}
+      resetAction={
+        mixedSideChatModel || settings.sideChatModelSelection !== null ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset default side chat model to default`}
+            onClick={() => updateSettings({ sideChatModelSelection: null })}
+          />
+        ) : null
+      }
+      control={
+        activeSelection ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            <ProviderModelPicker
+              environmentId={environment?.environmentId ?? null}
+              activeInstanceId={activeSelection.instanceId}
+              model={activeSelection.model}
+              lockedProvider={null}
+              instanceEntries={entries}
+              modelOptionsByInstance={modelOptions}
+              triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+              triggerAriaLabel={gt`Default side chat model`}
+              {...(mixedSideChatModel
+                ? { triggerLabel: gt({ context: "values differ across targets" })`Mixed` }
+                : settings.sideChatModelSelection === null
+                  ? {
+                      triggerLabel: gt({
+                        context: "no side chat model override",
+                      })`Same as main chat`,
+                    }
+                  : {})}
+              getModelDisabledReason={modelDisabledReason}
+              onInstanceModelChange={(instanceId, model) => {
+                const reason = modelDisabledReason(instanceId, model);
+                if (reason) {
+                  toastManager.add({
+                    type: "error",
+                    title: gt`Default side chat model not saved`,
+                    description: reason,
+                  });
+                  return;
+                }
+                updateSettings({
+                  sideChatModelSelection: pickModelSelection(
+                    mixedSideChatModel ? null : settings.sideChatModelSelection,
+                    instanceId,
+                    model,
+                  ),
+                });
+              }}
+            />
+            {settings.sideChatModelSelection !== null && activeEntry && !mixedSideChatModel ? (
+              <TraitsPicker
+                provider={activeEntry.driverKind}
+                models={activeEntry.models}
+                model={activeSelection.model}
+                modelOptions={activeSelection.options ?? []}
+                allowPromptInjectedEffort={false}
+                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                onModelOptionsChange={(options) =>
+                  updateSettings({
+                    sideChatModelSelection: createModelSelection(
+                      activeSelection.instanceId,
+                      activeSelection.model,
+                      options,
+                    ),
+                  })
+                }
+              />
+            ) : null}
+          </div>
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            <T>No providers available</T>
+          </span>
+        )
+      }
+    />
   );
 }
 

@@ -23937,5 +23937,11 @@
   "7bffdef31b4c26a6": "Inga matchande färdigheter. Prova ett annat namn, $id eller öppna Hantera färdigheter.",
   "2e53f5cbd8880299": "Inga färdigheter hittades i arbetsytan ännu. Skapa eller importera en under Hantera färdigheter.",
   "90ffdccef3b46637": "Inget matchande kommando. Sök på engelskt kommandonamn eller skapa ett anpassat kommando.",
-  "06fbb7359db6d908": "Kunde inte expandera det anpassade kommandot"
+  "06fbb7359db6d908": "Kunde inte expandera det anpassade kommandot",
+  "aabb078e4b16e65a": "Modell som används när en ny sidochatt startas. Lämna som ”Samma som huvudchatten” för att ärva överordnad tråds modell.",
+  "5b3f38bf2054020e": "Återställ standardmodell för sidochatt",
+  "29066cb6535fc4a6": "Standardmodell för sidochatt",
+  "6212ec313f29f720": "Samma som huvudchatten",
+  "049f5852df11c4d4": "Standardmodell för sidochatt sparades inte",
+  "b42d7d36a6db18c1": "sidochatt side chat btw standardmodell snabb lätt subagent leverantör"
 }

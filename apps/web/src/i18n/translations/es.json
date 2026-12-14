@@ -24100,5 +24100,11 @@
   "7bffdef31b4c26a6": "No hay habilidades coincidentes. Prueba otro nombre, $id o abre Gestionar habilidades.",
   "2e53f5cbd8880299": "Aún no se encontraron habilidades en este espacio de trabajo. Crea o importa una en Gestionar habilidades.",
   "90ffdccef3b46637": "No hay comandos coincidentes. Busca por nombre en inglés o crea un comando personalizado.",
-  "06fbb7359db6d908": "No se pudo expandir el comando personalizado"
+  "06fbb7359db6d908": "No se pudo expandir el comando personalizado",
+  "aabb078e4b16e65a": "Modelo usado al iniciar un nuevo chat lateral. Déjalo en «Igual que el chat principal» para heredar el modelo del hilo padre.",
+  "5b3f38bf2054020e": "Restablecer el modelo predeterminado del chat lateral",
+  "29066cb6535fc4a6": "Modelo predeterminado del chat lateral",
+  "6212ec313f29f720": "Igual que el chat principal",
+  "049f5852df11c4d4": "No se guardó el modelo predeterminado del chat lateral",
+  "b42d7d36a6db18c1": "chat lateral btw modelo predeterminado rápido ligero subagente proveedor esfuerzo"
 }

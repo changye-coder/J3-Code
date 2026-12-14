@@ -1025,6 +1025,12 @@ export function Composer(props: {
       sideChat ? sideChatCustomCommands : sendCustomCommands,
     );
     if (sideChat) {
+      const configuredSideChatModel = picks.config?.settings?.sideChatModelSelection ?? null;
+      const sideChatModelSelection =
+        configuredSideChatModel !== null &&
+        !isModelSelectionUnavailable(picks.config, configuredSideChatModel, picks.projectId)
+          ? configuredSideChatModel
+          : picks.selection;
       const started = await startSideChat({
         source: props.threadRef,
         prompt: restoreAttachmentOnlyBootstrapPrompt(
@@ -1034,7 +1040,7 @@ export function Composer(props: {
         titleText: sideChat.prompt,
         attachments: references,
         context,
-        modelSelection: picks.selection,
+        modelSelection: sideChatModelSelection,
         runtimeMode: picks.runtimeMode,
       });
       if (started._tag === "Failed") {

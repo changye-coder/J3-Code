@@ -23792,5 +23792,11 @@
   "7bffdef31b4c26a6": "No matching skills. Try another name, $id, or open Manage skills.",
   "2e53f5cbd8880299": "No skills found for this workspace yet. Create or import one in Manage skills.",
   "90ffdccef3b46637": "No matching command. Search by English command name, or create a custom command.",
-  "06fbb7359db6d908": "Could not expand custom command"
+  "06fbb7359db6d908": "Could not expand custom command",
+  "aabb078e4b16e65a": "Model used when starting a new side chat. Leave as same as main chat to inherit the parent thread's model.",
+  "5b3f38bf2054020e": "Reset default side chat model to default",
+  "29066cb6535fc4a6": "Default side chat model",
+  "6212ec313f29f720": "Same as main chat",
+  "049f5852df11c4d4": "Default side chat model not saved",
+  "b42d7d36a6db18c1": "side chat btw default model fast lightweight subagent provider effort"
 }

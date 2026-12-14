@@ -366,6 +366,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { resolveSideChatModelSelection } from "@t3tools/shared/serverSettings";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -3352,10 +3353,25 @@ export default function ChatView(props: ChatViewProps) {
     serverConfig?.environment.capabilities.sideChats === true;
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
-    readSettings: () => ({
-      runtimeMode,
-      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
-    }),
+    readSettings: () => {
+      const parentSelection = composerRef.current?.getSendContext().selectedModelSelection;
+      const configured = resolveSideChatModelSelection({
+        settings: serverConfig?.settings ?? settings,
+        providers: providerStatuses,
+        projectId: activeProject?.id ?? null,
+        fallback: parentSelection,
+      });
+      const modelSelection =
+        configured &&
+        configured !== parentSelection &&
+        getModelDisabledReason(configured.instanceId, configured.model) !== null
+          ? parentSelection
+          : configured;
+      return {
+        runtimeMode,
+        modelSelection,
+      };
+    },
     onError: (message) => {
       if (activeThread) setThreadError(activeThread.id, message);
     },

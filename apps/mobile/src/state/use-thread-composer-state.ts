@@ -825,6 +825,12 @@ export function useThreadComposerState(input: {
       );
       const sideChatPrompt = trimmedSideChat.text;
       const sideChatCustomCommands = sideChatPrompt.length > 0 ? trimmedSideChat.invocations : [];
+      const configuredSideChatModel = serverConfig?.settings?.sideChatModelSelection ?? null;
+      const sideChatModelSelection =
+        configuredSideChatModel !== null &&
+        !isModelSelectionUnavailable(serverConfig, configuredSideChatModel, thread.projectId)
+          ? configuredSideChatModel
+          : modelSelection;
       if (sideChatUnavailableReason !== null) {
         Dialog.alert(m(msg("Side chat not started")), sideChatUnavailableReason);
       } else if (
@@ -836,7 +842,7 @@ export function useThreadComposerState(input: {
           m(msg("Ask a side question")),
           m(msg`Type the question after ${{ command: "/side" }}, then send it.`),
         );
-      } else if (modelUnavailable) {
+      } else if (sideChatModelSelection === modelSelection && modelUnavailable) {
         alertModelUnavailable();
       } else {
         startingSideChatRef.current = true;
@@ -875,7 +881,7 @@ export function useThreadComposerState(input: {
             },
             {
               runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
-              modelSelection,
+              modelSelection: sideChatModelSelection,
             },
           );
         });

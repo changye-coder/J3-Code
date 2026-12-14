@@ -134,6 +134,28 @@ function isTextGenerationTargetUsable(
   );
 }
 
+export function resolveSideChatModelSelection(input: {
+  readonly settings: ServerSettings | null | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly projectId: ProjectId | null;
+  readonly fallback: ModelSelection | undefined;
+}): ModelSelection | undefined {
+  const configured = input.settings?.sideChatModelSelection;
+  if (!configured || !input.settings) return input.fallback;
+  if (
+    !resolveProjectProviderInstanceEnabled(input.settings, input.projectId, configured.instanceId)
+  ) {
+    return input.fallback;
+  }
+  const provider = input.providers.find(
+    (candidate) => candidate.instanceId === configured.instanceId,
+  );
+  if (!provider || !provider.enabled || !isProviderAvailable(provider)) {
+    return input.fallback;
+  }
+  return configured;
+}
+
 export function resolveSourceControlWriterModelSelection(
   settings: ServerSettings,
   providers: ReadonlyArray<ServerProvider> | undefined,
@@ -611,6 +633,9 @@ export function applyServerSettingsPatch(
       : {}),
     ...(patch.fallbackModelSelection !== undefined
       ? { fallbackModelSelection: patch.fallbackModelSelection }
+      : {}),
+    ...(patch.sideChatModelSelection !== undefined
+      ? { sideChatModelSelection: patch.sideChatModelSelection }
       : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
