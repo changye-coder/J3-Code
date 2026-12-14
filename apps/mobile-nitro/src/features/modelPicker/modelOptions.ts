@@ -12,6 +12,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+import { resolveSideChatModelSelection } from "@t3tools/shared/serverSettings";
 
 export type ModelOption = {
   readonly key: string;
@@ -236,4 +237,21 @@ export function isModelSelectionUnavailable(
       provider.availability === "unavailable" ||
       !findSelectedModel(provider, selection.model))
   );
+}
+
+export function resolveAvailableSideChatModelSelection(
+  config: ServerConfig | null,
+  projectId: ProjectId | null,
+  fallback: ModelSelection | null,
+): { readonly selection: ModelSelection | null; readonly usedConfiguredDefault: boolean } {
+  const resolved = resolveSideChatModelSelection({
+    settings: config?.settings,
+    providers: config?.providers ?? [],
+    projectId,
+    fallback: undefined,
+  });
+  if (resolved !== undefined && !isModelSelectionUnavailable(config, resolved, projectId)) {
+    return { selection: resolved, usedConfiguredDefault: true };
+  }
+  return { selection: fallback, usedConfiguredDefault: false };
 }

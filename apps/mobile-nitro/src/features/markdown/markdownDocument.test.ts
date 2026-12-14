@@ -311,4 +311,31 @@ describe("markdownWithEscapedSingleTildes", () => {
       ].join("\n"),
     );
   });
+
+  it("leaves multiline inline code, indented code, blockquote fences, and odd backslashes untouched while escaping even backslashes", () => {
+    const markdown = [
+      "`a\n~b~`",
+      "",
+      "    a~b~",
+      "",
+      "> ```",
+      "> ~x~",
+      "> ```",
+      "",
+      "prose \\~kept~ and \\\\~escaped~",
+    ].join("\n");
+    expect(markdownWithEscapedSingleTildes(markdown)).toBe(
+      [
+        "`a\n~b~`",
+        "",
+        "    a~b~",
+        "",
+        "> ```",
+        "> ~x~",
+        "> ```",
+        "",
+        "prose \\~kept\\~ and \\\\\\~escaped\\~",
+      ].join("\n"),
+    );
+  });
 });

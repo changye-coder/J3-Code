@@ -26,6 +26,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
+import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -91,6 +92,7 @@ import { composerAttachmentUploadKey } from "../../lib/composerAttachmentUploadQ
 import {
   buildModelOptions,
   isModelSelectionUnavailable,
+  resolveAvailableSideChatModelSelection,
   serverConfigForCwd,
 } from "../../lib/modelOptions";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
@@ -359,6 +361,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       currentModelSelection,
       props.selectedThread.projectId,
     );
+  const sideChatDraftModel =
+    props.connectionState === "connected" &&
+    queuedEdit === null &&
+    !props.isDraft &&
+    !props.redirectsApproval &&
+    parseSideChatCommand(draftMessage) !== null
+      ? resolveAvailableSideChatModelSelection(
+          props.serverConfig,
+          props.selectedThread.projectId,
+          currentModelSelection,
+        )
+      : null;
+  const sendModelUnavailable =
+    sideChatDraftModel?.usedConfiguredDefault === true ? false : modelUnavailable;
   const selectedProviderStatus = (() => {
     if (!props.serverConfig) return null;
     return (
@@ -545,7 +561,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.interactionLocked !== true &&
     queuedEdit?.saving !== true &&
     sendBlockedReason === null &&
-    !modelUnavailable;
+    !sendModelUnavailable;
   const canSend = canSendAfterDictation && hasContent && !isSubmissionLocked;
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && !voiceInput.sendPending

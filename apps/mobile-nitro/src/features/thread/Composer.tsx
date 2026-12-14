@@ -78,7 +78,10 @@ import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
-import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
+import {
+  isModelSelectionUnavailable,
+  resolveAvailableSideChatModelSelection,
+} from "../modelPicker/modelOptions.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { armLiveActivityForLocalWork } from "../notifications/pushRegistration.ts";
 import type { DetailRoutes } from "../../routes.ts";
@@ -815,11 +818,26 @@ export function Composer(props: {
     keptAttachments.length > 0 ||
     (queuedEdit === null && reviewCommentCount > 0);
   const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
+  const redirectsApproval = (props.run?.approvals.length ?? 0) > 0;
+  const draftSideChat =
+    connected &&
+    props.run !== undefined &&
+    props.onSend === undefined &&
+    queuedEdit === null &&
+    !redirectsApproval
+      ? parseSideChatCommand(draft)
+      : null;
+  const sideChatDraftModel =
+    draftSideChat !== null
+      ? resolveAvailableSideChatModelSelection(picks.config, picks.projectId, picks.selection)
+      : null;
+  const sendModelUnavailable =
+    sideChatDraftModel?.usedConfiguredDefault === true ? false : modelUnavailable;
   const sendOpen =
     !workspaceBlocked &&
     attachmentBlock === null &&
     !operateDenied &&
-    !modelUnavailable &&
+    !sendModelUnavailable &&
     !savingEdit &&
     !uploading &&
     !handingOff;
@@ -828,7 +846,6 @@ export function Composer(props: {
   const canSendDictation =
     sendOpen && (phase === "recording" || transcribing) && !dictation.sendQueued;
   const controls = props.run?.controls;
-  const redirectsApproval = (props.run?.approvals.length ?? 0) > 0;
   // `/side`, `/clear`, `/usage` and Codex's `/feedback` run here, so they never queue or steer.
   const draftRunsLocally = composerRunsDraftLocally({
     text: draft,
@@ -1058,12 +1075,11 @@ export function Composer(props: {
     clearDraft();
     editor.current?.blur();
     if (sideChat) {
-      const configuredSideChatModel = picks.config?.settings?.sideChatModelSelection ?? null;
-      const sideChatModelSelection =
-        configuredSideChatModel !== null &&
-        !isModelSelectionUnavailable(picks.config, configuredSideChatModel, picks.projectId)
-          ? configuredSideChatModel
-          : picks.selection;
+      const { selection: sideChatModelSelection } = resolveAvailableSideChatModelSelection(
+        picks.config,
+        picks.projectId,
+        picks.selection,
+      );
       const started = await startSideChat({
         source: props.threadRef,
         prompt: restoreAttachmentOnlyBootstrapPrompt(

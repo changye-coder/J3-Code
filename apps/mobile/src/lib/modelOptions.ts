@@ -19,6 +19,7 @@ import {
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { resolveSideChatModelSelection } from "@t3tools/shared/serverSettings";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -211,6 +212,23 @@ export function isModelSelectionUnavailable(
       provider.availability === "unavailable" ||
       !findSelectedModel(provider, selection.model))
   );
+}
+
+export function resolveAvailableSideChatModelSelection(
+  config: T3ServerConfig | null | undefined,
+  projectId: ProjectId | null,
+  fallback: ModelSelection,
+): { readonly selection: ModelSelection; readonly usedConfiguredDefault: boolean } {
+  const resolved = resolveSideChatModelSelection({
+    settings: config?.settings,
+    providers: config?.providers ?? [],
+    projectId,
+    fallback: undefined,
+  });
+  if (resolved !== undefined && !isModelSelectionUnavailable(config, resolved, projectId)) {
+    return { selection: resolved, usedConfiguredDefault: true };
+  }
+  return { selection: fallback, usedConfiguredDefault: false };
 }
 
 export function describeUnavailableModelSelection(

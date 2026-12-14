@@ -811,9 +811,11 @@ function markdownWithEscapedSingleTildes(markdown: string): string {
       const end = node.position?.end.offset;
       if (start === undefined || end === undefined) return;
       for (let pos = start; pos < end; pos += 1) {
+        let backslashes = 0;
+        for (let i = pos - 1; i >= 0 && source[i] === "\\"; i -= 1) backslashes += 1;
         if (
           source[pos] === "~" &&
-          source[pos - 1] !== "\\" &&
+          backslashes % 2 === 0 &&
           source[pos - 1] !== "~" &&
           source[pos + 1] !== "~"
         ) {

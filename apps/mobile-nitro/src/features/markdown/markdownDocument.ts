@@ -906,32 +906,26 @@ export const markdownWithHtmlImages = cached((markdown: string): string =>
 );
 
 const BARE_URL_AT = /^(?:https?:\/\/|www\.)[^\s<>()]+/i;
+const REFERENCE_LINK_DEF_LINE = /^\s{0,3}(?:>\s*)*\[[^\]]+\]:\s/;
+
+function isPrecededByOddBackslashes(text: string, index: number): boolean {
+  let count = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) count += 1;
+  return count % 2 === 1;
+}
 
 /**
  * Native md4c treats single `~...~` as strikethrough, which strikes prose ranges like `MB~GB ... MB~GB`.
- * Escapes standalone single `~` outside code fences, inline code, angle-bracket tags/URLs, link
- * destinations, and bare URLs so only `~~...~~` renders as strikethrough.
+ * Escapes standalone single `~` outside fenced/indented/blockquote code, single- and multi-line
+ * inline code spans, reference link definitions, angle-bracket tags/URLs, link destinations, and
+ * bare URLs so only `~~...~~` renders as strikethrough.
  */
 export const markdownWithEscapedSingleTildes = cached((markdown: string): string => {
   if (!markdown.includes("~")) return markdown;
-  const lines = markdown.split("\n");
-  let fence: OpenFence | null = null;
-  let changed = false;
-  const rewritten = lines.map((line) => {
-    if (fence !== null && fenceSurvives(line, fence) === null) fence = null;
-    const marker = fenceMarker(line, fence);
-    if (fence !== null) {
-      if (marker !== undefined) fence = null;
-      return line;
-    }
-    if (marker !== undefined) {
-      fence = marker;
-      return line;
-    }
-    if (!line.includes("~")) return line;
-
-    let out = "";
-    let cursor = 0;
+  const masked = maskMultilineCodeSpans(markdown);
+  const escapeOffsets: number[] = [];
+  visitMarkdownLines(masked, (line, start, code) => {
+    if (code || !line.includes("~") || REFERENCE_LINK_DEF_LINE.test(line)) return;
     let pos = 0;
     while (pos < line.length) {
       const ch = line[pos]!;
@@ -976,15 +970,23 @@ export const markdownWithEscapedSingleTildes = cached((markdown: string): string
           continue;
         }
       }
-      if (ch === "~" && line[pos - 1] !== "\\" && line[pos - 1] !== "~" && line[pos + 1] !== "~") {
-        changed = true;
-        out += line.slice(cursor, pos);
-        out += "\\~";
-        cursor = pos + 1;
+      if (
+        ch === "~" &&
+        !isPrecededByOddBackslashes(line, pos) &&
+        line[pos - 1] !== "~" &&
+        line[pos + 1] !== "~"
+      ) {
+        escapeOffsets.push(start + pos);
       }
       pos += 1;
     }
-    return cursor === 0 ? line : out + line.slice(cursor);
   });
-  return changed ? rewritten.join("\n") : markdown;
+  if (escapeOffsets.length === 0) return markdown;
+  let out = "";
+  let cursor = 0;
+  for (const offset of escapeOffsets) {
+    out += markdown.slice(cursor, offset) + "\\~";
+    cursor = offset + 1;
+  }
+  return out + markdown.slice(cursor);
 });

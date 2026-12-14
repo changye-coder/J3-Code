@@ -68,6 +68,7 @@ import { makeQueuedMessageMetadata } from "../lib/commandMetadata";
 import {
   describeUnavailableModelSelection,
   isModelSelectionUnavailable,
+  resolveAvailableSideChatModelSelection,
   resolveThreadModelSelection,
 } from "../lib/modelOptions";
 
@@ -826,12 +827,12 @@ export function useThreadComposerState(input: {
       );
       const sideChatPrompt = trimmedSideChat.text;
       const sideChatCustomCommands = sideChatPrompt.length > 0 ? trimmedSideChat.invocations : [];
-      const configuredSideChatModel = serverConfig?.settings?.sideChatModelSelection ?? null;
-      const sideChatModelSelection =
-        configuredSideChatModel !== null &&
-        !isModelSelectionUnavailable(serverConfig, configuredSideChatModel, thread.projectId)
-          ? configuredSideChatModel
-          : modelSelection;
+      const sideChatModel = resolveAvailableSideChatModelSelection(
+        serverConfig,
+        thread.projectId,
+        modelSelection,
+      );
+      const sideChatModelSelection = sideChatModel.selection;
       if (sideChatUnavailableReason !== null) {
         Dialog.alert(m(msg("Side chat not started")), sideChatUnavailableReason);
       } else if (
@@ -843,7 +844,7 @@ export function useThreadComposerState(input: {
           m(msg("Ask a side question")),
           m(msg`Type the question after ${{ command: "/side" }}, then send it.`),
         );
-      } else if (sideChatModelSelection === modelSelection && modelUnavailable) {
+      } else if (!sideChatModel.usedConfiguredDefault && modelUnavailable) {
         alertModelUnavailable();
       } else {
         startingSideChatRef.current = true;

@@ -260,7 +260,7 @@ function ConnectLaunch() {
   const pending = empty === undefined;
   const decided = useRef(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Choose the first route once once the local environment catalog is loaded.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Choose the first route once the local environment catalog is loaded.
   useLayoutEffect(() => {
     if (decided.current || pending) return;
     decided.current = true;
@@ -354,7 +354,7 @@ function AppContent() {
 
   return (
     <>
-      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
+      <ConnectLaunch />
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
       <ConnectDeviceApprovalCoordinator />
