@@ -1,6 +1,11 @@
 import {
+  DEFAULT_COLLABORATION_DISPATCH_STRATEGY,
+  DEFAULT_COLLABORATION_MAX_CONCURRENT_WORKERS,
+  DEFAULT_COLLABORATION_QUOTA_ROUTING,
   providerNativeInteractionMode,
   type CollaborationConfirmationPolicy,
+  type CollaborationDispatchStrategy,
+  type CollaborationQuotaRouting,
   type CollaborationWorkerConfig,
   type ProviderInteractionMode,
 } from "@t3tools/contracts";
@@ -19,12 +24,29 @@ const collaborationConfirmationInstructions = {
 export function buildCollaborationModeInstructions(input: {
   readonly confirmationPolicy: CollaborationConfirmationPolicy;
   readonly defaultWorker: CollaborationWorkerConfig | null;
+  readonly dispatchStrategy?: CollaborationDispatchStrategy | undefined;
+  readonly quotaRouting?: CollaborationQuotaRouting | undefined;
+  readonly maxConcurrentWorkers?: number | undefined;
 }): string {
+  const dispatchStrategy = input.dispatchStrategy ?? DEFAULT_COLLABORATION_DISPATCH_STRATEGY;
+  const quotaRouting = input.quotaRouting ?? DEFAULT_COLLABORATION_QUOTA_ROUTING;
+  const maxConcurrentWorkers =
+    input.maxConcurrentWorkers ?? DEFAULT_COLLABORATION_MAX_CONCURRENT_WORKERS;
   const worker = input.defaultWorker;
-  const workerInstructions =
+  const workerConfigText =
     worker === null
       ? "No default worker is configured. Check `orchestrator_capabilities` for available providers, models, and options."
-      : `Configured local worker: providerInstanceId ${JSON.stringify(worker.modelSelection.instanceId).slice(0, 100)}, model ${JSON.stringify(worker.modelSelection.model).slice(0, 140)}, isolation ${worker.isolation}, options ${JSON.stringify(worker.modelSelection.options ?? []).slice(0, 400)}. Omit \`target\` and \`isolation\` to use these defaults. An options-only target overrides the configured values by option ID.`;
+      : `Configured ${dispatchStrategy === "auto" ? "fallback" : "local"} worker: providerInstanceId ${JSON.stringify(worker.modelSelection.instanceId).slice(0, 100)}, model ${JSON.stringify(worker.modelSelection.model).slice(0, 140)}, isolation ${worker.isolation}, options ${JSON.stringify(worker.modelSelection.options ?? []).slice(0, 400)}.`;
+
+  const dispatchGuidance =
+    dispatchStrategy === "auto"
+      ? `${workerConfigText} In \`auto\` dispatch, this worker is only a fallback; inspect \`orchestrator_capabilities\` (\`profile\`: \`tier\`, \`costTier\`, \`strengths\`, \`avoidFor\`, \`recommendedEffort\` + \`quota\`) and pick model and reasoning effort by task fit.`
+      : `${workerConfigText} Omit \`target\` and \`isolation\` to use these defaults unless task fit or quota gives a clear reason to override. An options-only target overrides configured values by option ID.`;
+
+  const quotaGuidance =
+    quotaRouting === "balanced"
+      ? 'Avoid instances/models with `quota.status` `"low"` or `"exhausted"` when suitable `"healthy"` or `"payg"` options exist; same-model multi-account instances are balanced automatically by the server.'
+      : 'Avoid instances/models with `quota.status` `"low"` or `"exhausted"` when suitable `"healthy"` or `"payg"` options exist.';
 
   return `## ${HOST_APP_NAME} interaction mode: Collaborate
 
@@ -32,7 +54,12 @@ You are the coordinator for this turn. Plan the work, use \`delegate_task\` for 
 
 Keep the main thread's context lean and delegate broad codebase exploration or multi-file searches to workers.
 
-${workerInstructions} You may override provider, model, reasoning options, and isolation. Set \`role\` or \`specialty\` when useful. Small and medium tasks can use a plain brief.
+Scheduling rules:
+1. Dispatch (${dispatchStrategy}): ${dispatchGuidance} Set \`role\` or \`specialty\` when useful; small and medium tasks can use a plain brief.
+2. Task sizing & effort: Light tasks (single lookup, script, docs, tests, small edits) -> prefer \`fast\`/\`low\` or \`payg\` models + \`recommendedEffort.light\`. Standard implementation (bounded contract/module changes) -> \`balanced\`/\`fast\` + \`standard\`. Heavy or high-complexity core work -> \`frontier\` + \`heavy\`.
+3. Reuse & concurrency: Prefer resuming an idle worker with \`workerThreadId\` for iterative follow-up (code -> test -> fix), adjusting \`target.options\` per turn. Parallelize only independent non-overlapping modules (isolated \`worktree\`), respecting a soft cap of ${maxConcurrentWorkers} concurrent workers.
+4. Independent review & \`avoidFor\`: Independent code reviews must use a fresh worker (never \`workerThreadId\`), preferring a different model family than the implementer and respecting \`avoidFor\` (e.g., avoid models tagged \`"review"\`).
+5. Quota awareness: ${quotaGuidance}
 
 Confirmation policy (${input.confirmationPolicy}): ${collaborationConfirmationInstructions[input.confirmationPolicy]}
 

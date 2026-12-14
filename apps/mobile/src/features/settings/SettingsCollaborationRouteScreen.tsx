@@ -3,6 +3,8 @@ import { buildTraitsTriggerDisplay } from "@t3tools/client-runtime/model-traits"
 import {
   AuthSettingsWriteScope,
   CollaborationConfirmationPolicy,
+  CollaborationDispatchStrategy,
+  CollaborationQuotaRouting,
   isManagedSettingPath,
   type CollaborationSettings,
   type EnvironmentId,
@@ -105,11 +107,19 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(target.environmentId);
   const { canWrite, write } = useCollaborationWriter(target);
-  const { defaultPlanner, defaultWorker, confirmationPolicy } =
+  const { defaultPlanner, defaultWorker, confirmationPolicy, dispatchStrategy, quotaRouting } =
     target.serverConfig.settings.collaboration;
   const plannerLabel = useDefaultModelLabel(config, defaultPlanner);
   const workerLabel = useDefaultModelLabel(config, defaultWorker?.modelSelection ?? null);
   const isolationLabels = { shared: gt`Shared`, worktree: gt`Worktree` };
+  const dispatchStrategyLabels = {
+    auto: gt`Adaptive by task (Recommended)`,
+    "prefer-default": gt`Prefer default worker`,
+  };
+  const quotaRoutingLabels = {
+    balanced: gt`Auto-balance same-model accounts`,
+    off: gt`Off`,
+  };
   const openModel = (role: ModelRole) =>
     navigation.navigate("SettingsCollaborationModel", {
       environmentId: target.environmentId,
@@ -139,7 +149,11 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
         ) : null}
       </SettingsSection>
       <SettingsSection
-        footer={gt`Delegated implementation tasks use this model and workspace by default.`}
+        footer={
+          dispatchStrategy === "auto"
+            ? gt`Fallback worker model and workspace when not explicitly specified or when auto-selection does not pick another model.`
+            : gt`Delegated implementation tasks use this model and workspace by default.`
+        }
       >
         <SettingsRow
           icon="hammer"
@@ -189,6 +203,44 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
             onPress={() =>
               void write("confirmationPolicy", (current) =>
                 current.confirmationPolicy === policy ? {} : { confirmationPolicy: policy },
+              )
+            }
+          />
+        ))}
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Dispatch strategy`}
+        footer={gt`Controls whether the coordinator picks worker models and effort by task fit or defaults to the configured worker.`}
+      >
+        {CollaborationDispatchStrategy.literals.map((strategy, index) => (
+          <ListChoiceRow
+            key={strategy}
+            label={dispatchStrategyLabels[strategy]}
+            selected={dispatchStrategy === strategy}
+            separated={index > 0}
+            disabled={!canWrite("dispatchStrategy")}
+            onPress={() =>
+              void write("dispatchStrategy", (current) =>
+                current.dispatchStrategy === strategy ? {} : { dispatchStrategy: strategy },
+              )
+            }
+          />
+        ))}
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Quota routing`}
+        footer={gt`Balances delegated tasks across multiple accounts for the same model based on remaining quota.`}
+      >
+        {CollaborationQuotaRouting.literals.map((routing, index) => (
+          <ListChoiceRow
+            key={routing}
+            label={quotaRoutingLabels[routing]}
+            selected={quotaRouting === routing}
+            separated={index > 0}
+            disabled={!canWrite("quotaRouting")}
+            onPress={() =>
+              void write("quotaRouting", (current) =>
+                current.quotaRouting === routing ? {} : { quotaRouting: routing },
               )
             }
           />

@@ -1,6 +1,8 @@
 import {
   AuthSettingsWriteScope,
   CollaborationConfirmationPolicy,
+  CollaborationDispatchStrategy,
+  CollaborationQuotaRouting,
   type EnvironmentId,
   type ModelSelection,
 } from "@t3tools/contracts";
@@ -57,8 +59,17 @@ function CollaborationSettings({ environmentId }: { readonly environmentId: Envi
     settings,
     null,
   );
-  const { defaultPlanner, defaultWorker, confirmationPolicy } = settings.collaboration;
+  const { defaultPlanner, defaultWorker, confirmationPolicy, dispatchStrategy, quotaRouting } =
+    settings.collaboration;
   const isolationLabels = { shared: gt`Shared`, worktree: gt`Worktree` };
+  const dispatchStrategyLabels = {
+    auto: gt`Adaptive by task (Recommended)`,
+    "prefer-default": gt`Prefer default worker`,
+  };
+  const quotaRoutingLabels = {
+    balanced: gt`Auto-balance same-model accounts`,
+    off: gt`Off`,
+  };
   const { description } = COLLABORATION_POLICY_COPY[confirmationPolicy];
   const renderModelPicker = (
     selection: ModelSelection | null,
@@ -146,7 +157,16 @@ function CollaborationSettings({ environmentId }: { readonly environmentId: Envi
         {...setting("collaboration-default-worker")}
         serverScoped
         managedPaths={["collaboration.defaultWorker"]}
-        description={<T>Delegated implementation tasks use this model and workspace by default.</T>}
+        description={
+          dispatchStrategy === "auto" ? (
+            <T>
+              Fallback worker model and workspace when not explicitly specified or when
+              auto-selection does not pick another model.
+            </T>
+          ) : (
+            <T>Delegated implementation tasks use this model and workspace by default.</T>
+          )
+        }
         control={
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {renderModelPicker(
@@ -218,6 +238,69 @@ function CollaborationSettings({ environmentId }: { readonly environmentId: Envi
               {CollaborationConfirmationPolicy.literals.map((policy) => (
                 <SelectItem key={policy} value={policy}>
                   {m(COLLABORATION_POLICY_COPY[policy].label)}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <SettingsRow
+        {...setting("collaboration-dispatch-strategy")}
+        serverScoped
+        managedPaths={["collaboration.dispatchStrategy"]}
+        description={
+          <T>
+            Controls whether the coordinator picks worker models and effort by task fit or defaults
+            to the configured worker.
+          </T>
+        }
+        control={
+          <Select
+            value={dispatchStrategy}
+            disabled={!canWrite}
+            onValueChange={(strategy) => {
+              if (strategy !== null)
+                updateSettings({ collaboration: { dispatchStrategy: strategy } });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Dispatch strategy`}>
+              <SelectValue>{dispatchStrategyLabels[dispatchStrategy]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {CollaborationDispatchStrategy.literals.map((strategy) => (
+                <SelectItem key={strategy} value={strategy}>
+                  {dispatchStrategyLabels[strategy]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+      <SettingsRow
+        {...setting("collaboration-quota-routing")}
+        serverScoped
+        managedPaths={["collaboration.quotaRouting"]}
+        description={
+          <T>
+            Balances delegated tasks across multiple accounts for the same model based on remaining
+            quota.
+          </T>
+        }
+        control={
+          <Select
+            value={quotaRouting}
+            disabled={!canWrite}
+            onValueChange={(routing) => {
+              if (routing !== null) updateSettings({ collaboration: { quotaRouting: routing } });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Quota routing`}>
+              <SelectValue>{quotaRoutingLabels[quotaRouting]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {CollaborationQuotaRouting.literals.map((routing) => (
+                <SelectItem key={routing} value={routing}>
+                  {quotaRoutingLabels[routing]}
                 </SelectItem>
               ))}
             </SelectPopup>

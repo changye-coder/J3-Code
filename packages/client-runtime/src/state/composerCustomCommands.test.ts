@@ -207,6 +207,7 @@ describe("workspace isolation, precedence, and conflict validation", () => {
     expect(expanded.text).toContain("orchestrator_capabilities");
     expect(expanded.text).toContain("t3_model_profile_stats");
     expect(expanded.text).toContain("t3_model_profiles_update");
+    expect(expanded.text).toContain("avoidFor");
     expect(expanded.text).toContain("Wait for explicit user confirmation");
 
     const fakeResolve = ((message: unknown) => `TRANSLATED:${String(message)}`) as M;

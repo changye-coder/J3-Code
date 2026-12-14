@@ -54,6 +54,18 @@ it("saves partial collaboration defaults and allows clearing either configured m
     collaboration: { confirmationPolicy: "confirm" },
   });
 
+  await userEvent.click(screen.getByRole("combobox", { name: "Dispatch strategy" }));
+  await userEvent.click(page.getByRole("option", { name: "Prefer default worker", exact: true }));
+  expect(state.update).toHaveBeenLastCalledWith({
+    collaboration: { dispatchStrategy: "prefer-default" },
+  });
+
+  await userEvent.click(screen.getByRole("combobox", { name: "Quota routing" }));
+  await userEvent.click(page.getByRole("option", { name: "Off", exact: true }));
+  expect(state.update).toHaveBeenLastCalledWith({
+    collaboration: { quotaRouting: "off" },
+  });
+
   await userEvent.click(screen.getByRole("combobox", { name: "Default worker isolation" }));
   await userEvent.click(page.getByRole("option", { name: "Worktree" }));
   expect(state.update).toHaveBeenLastCalledWith({
@@ -72,6 +84,8 @@ it("keeps saved defaults read-only without environment write permission", async 
   await expect
     .element(screen.getByRole("combobox", { name: "Default confirmation policy" }))
     .toBeDisabled();
+  await expect.element(screen.getByRole("combobox", { name: "Dispatch strategy" })).toBeDisabled();
+  await expect.element(screen.getByRole("combobox", { name: "Quota routing" })).toBeDisabled();
   await expect
     .element(screen.getByRole("combobox", { name: "Default worker isolation" }))
     .toBeDisabled();
