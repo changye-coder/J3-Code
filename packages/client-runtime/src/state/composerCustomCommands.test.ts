@@ -16,6 +16,7 @@ import {
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import * as Schema from "effect/Schema";
+import { type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -162,23 +163,60 @@ describe("workspace isolation, precedence, and conflict validation", () => {
     });
 
     // RepoA (with different Windows casing/slashes) resolves project override.
-    const inRepoA = selectEffectiveCustomCommands(state, WS_A_SAME);
+    const inRepoA = selectEffectiveCustomCommands(state, WS_A_SAME).filter(
+      (c) => !c.id.startsWith("builtin:"),
+    );
     expect(inRepoA).toHaveLength(1);
     expect(inRepoA[0]?.id).toBe("w-1");
     expect(inRepoA[0]?.scope).toBe("project");
 
     // RepoB and another environment with same path see personal command only.
-    const inRepoB = selectEffectiveCustomCommands(state, WS_B);
+    const inRepoB = selectEffectiveCustomCommands(state, WS_B).filter(
+      (c) => !c.id.startsWith("builtin:"),
+    );
     expect(inRepoB).toHaveLength(1);
     expect(inRepoB[0]?.id).toBe("p-1");
 
-    const inOtherEnv = selectEffectiveCustomCommands(state, WS_OTHER_ENV);
+    const inOtherEnv = selectEffectiveCustomCommands(state, WS_OTHER_ENV).filter(
+      (c) => !c.id.startsWith("builtin:"),
+    );
     expect(inOtherEnv).toHaveLength(1);
     expect(inOtherEnv[0]?.id).toBe("p-1");
 
     // Delete project override -> personal becomes active again in RepoA.
     state = deleteCustomCommandInState(state, WS_A_SAME, "w-1", "project");
-    expect(selectEffectiveCustomCommands(state, WS_A).map((c) => c.id)).toEqual(["p-1"]);
+    expect(
+      selectEffectiveCustomCommands(state, WS_A)
+        .filter((c) => !c.id.startsWith("builtin:"))
+        .map((c) => c.id),
+    ).toEqual(["p-1"]);
+  });
+
+  it("exposes built-in /sync-model-profiles command and expands it cleanly", () => {
+    const commands = selectEffectiveCustomCommands(EMPTY_COMPOSER_CUSTOM_COMMANDS_STATE, WS_A);
+    const syncCommand = commands.find((c) => c.name === "sync-model-profiles");
+    expect(syncCommand).toBeDefined();
+    expect(syncCommand?.id).toBe("builtin:sync-model-profiles");
+
+    const expanded = expandCustomCommandsInPrompt({
+      prompt: "/sync-model-profiles",
+      commands,
+    });
+    expect(expanded.ok).toBe(true);
+    if (!expanded.ok) return;
+    expect(expanded.text).toContain("orchestrator_capabilities");
+    expect(expanded.text).toContain("t3_model_profile_stats");
+    expect(expanded.text).toContain("t3_model_profiles_update");
+    expect(expanded.text).toContain("Wait for explicit user confirmation");
+
+    const fakeResolve = ((message: unknown) => `TRANSLATED:${String(message)}`) as M;
+    const localized = selectEffectiveCustomCommands(
+      EMPTY_COMPOSER_CUSTOM_COMMANDS_STATE,
+      WS_A,
+      undefined,
+      fakeResolve,
+    ).find((c) => c.id === "builtin:sync-model-profiles");
+    expect(localized?.description).toMatch(/^TRANSLATED:/);
   });
 
   it("blocks conflicts with built-in commands, aliases, active provider commands, and same-scope duplicates", () => {

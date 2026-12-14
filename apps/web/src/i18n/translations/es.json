@@ -24317,5 +24317,6 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "6cdc1a52411fa857": "Audita los modelos habilitados, combina benchmarks públicos con estadísticas locales de ejecución, actualiza un dosier local y confirma antes de actualizar los perfiles de modelo."
 }

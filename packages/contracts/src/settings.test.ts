@@ -11,8 +11,10 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  CollaborationModelProfile,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  resolveCollaborationModelProfile,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -36,13 +38,24 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+const decodeCollaborationModelProfile = Schema.decodeUnknownSync(CollaborationModelProfile);
 
 describe("collaboration settings", () => {
+  const modelProfile = {
+    tier: "balanced",
+    costTier: "medium",
+    strengths: ["implementation", "review"],
+    recommendedEffort: { heavy: "high" },
+    note: "Good for multi-file changes.",
+    updatedAt: "2026-12-13T12:00:00.000Z",
+  } as const;
+
   it("decodes settings created before collaboration was available", () => {
     expect(decodeServerSettings({}).collaboration).toEqual({
       defaultPlanner: null,
       defaultWorker: null,
       confirmationPolicy: "adaptive",
+      modelProfiles: {},
     });
   });
 
@@ -50,6 +63,7 @@ describe("collaboration settings", () => {
     const config = { modelSelection: { instanceId: "codex", model: "worker" } };
     const settings = decodeServerSettings({ collaboration: { defaultWorker: config } });
     expect(settings.collaboration.defaultWorker).toEqual({ ...config, isolation: "shared" });
+    expect(settings.collaboration.modelProfiles).toEqual({});
     expect(decodeServerSettings(encodeServerSettings(settings)).collaboration).toEqual(
       settings.collaboration,
     );
@@ -60,6 +74,36 @@ describe("collaboration settings", () => {
       collaboration: { confirmationPolicy: "confirm", defaultWorker: null },
     } as const;
     expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
+  });
+
+  it("round-trips profile upserts and per-key deletions in collaboration patches", () => {
+    const patch = {
+      collaboration: { modelProfiles: { "codex:worker": modelProfile, retired: null } },
+    };
+    expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
+  });
+
+  it("validates model profile labels, effort, and tier values", () => {
+    expect(decodeCollaborationModelProfile(modelProfile)).toEqual(modelProfile);
+    for (const invalid of [
+      { strengths: Array.from({ length: 7 }, () => "review") },
+      { strengths: ["x".repeat(49)] },
+      { recommendedEffort: { heavy: "x".repeat(33) } },
+      { note: "x".repeat(121) },
+      { tier: "unknown" },
+      { costTier: "unknown" },
+    ]) {
+      expect(() => decodeCollaborationModelProfile({ ...modelProfile, ...invalid })).toThrow();
+    }
+  });
+
+  it("prefers the instance profile and falls back to the model profile", () => {
+    const instanceProfile = { ...modelProfile, tier: "fast" } as const;
+    const profiles = { "codex:worker": instanceProfile, worker: modelProfile };
+    expect(resolveCollaborationModelProfile(profiles, "codex", "worker")).toBe(instanceProfile);
+    expect(resolveCollaborationModelProfile(profiles, "codex_backup", "worker")).toBe(modelProfile);
+    expect(resolveCollaborationModelProfile(profiles, "codex", "missing")).toBeUndefined();
+    expect(resolveCollaborationModelProfile(profiles, "codex", "toString")).toBeUndefined();
   });
 });
 

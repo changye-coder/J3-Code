@@ -482,6 +482,7 @@ export function useComposerCommandMenu({
     customCommandsState,
     workspaceScope,
     reservedSlashNames,
+    messages,
   );
   const activeCustomCommandCall =
     enabled && selection.start === selection.end

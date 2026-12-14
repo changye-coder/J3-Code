@@ -1,6 +1,10 @@
 import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
+  OrchestratorMcpModelProfileStatsInput,
+  OrchestratorMcpModelProfileStatsResult,
+  OrchestratorMcpUpdateModelProfilesInput,
+  OrchestratorMcpUpdateModelProfilesResult,
   OrchestrationV2StopWorkflowInput,
   OrchestratorMcpEnvironmentLinkInput,
   OrchestratorMcpEnvironmentLinkResult,
@@ -57,6 +61,7 @@ import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as ModelProfileService from "../../ModelProfileService.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
@@ -80,6 +85,11 @@ const threadMetadataDependencies = [
   ThreadManagementService.ThreadManagementService,
   ThreadMetadataMcpService.ThreadMetadataMcpService,
 ];
+const modelProfileDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  ModelProfileService.ModelProfileService,
+];
 
 const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   description:
@@ -95,9 +105,36 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const ModelProfileStatsTool = Tool.make("t3_model_profile_stats", {
+  description:
+    "Read local run statistics grouped by model and provider instance over the recent window (default 30 days) for calibrating collaboration model profiles.",
+  parameters: OrchestratorMcpModelProfileStatsInput,
+  success: OrchestratorMcpModelProfileStatsResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: modelProfileDependencies,
+})
+  .annotate(Tool.Title, "Get model profile stats")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const UpdateModelProfilesTool = Tool.make("t3_model_profiles_update", {
+  description:
+    "Upsert or delete (null) compact collaboration model profiles in server settings. Requires full access and explicit user confirmation.",
+  parameters: OrchestratorMcpUpdateModelProfilesInput,
+  success: OrchestratorMcpUpdateModelProfilesResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: modelProfileDependencies,
+})
+  .annotate(Tool.Title, "Update collaboration model profiles")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true);
+
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start a child with only `task`, or pass its `childThreadId` as `workerThreadId` to resume an idle local worker in the same checkout and model. Adjust `target.options` per turn. Use `isolation:'worktree'` for a separate checkout. Keep each `taskId` for status and cancellation. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -140,7 +177,7 @@ const TaskCleanupTool = Tool.make("task_cleanup", {
 
 const TaskCancelTool = Tool.make("task_cancel", {
   description:
-    "Stop one delegated task by `taskId`. Stops its running and queued turns, its delegates, and its PR watches, including later runs in its child thread. A finished task keeps its result.",
+    "Cancel a delegated `taskId`. Default `scope:'turn'` stops only that turn and its delegates. Finished turns keep their result. Use `scope:'worker'` to stop the whole worker, including newer turns, queued work and descendants.",
   parameters: OrchestratorMcpTaskCancelInput,
   success: OrchestratorMcpTaskCancelResult,
   failure: OrchestratorMcpFailure,
@@ -432,6 +469,8 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
 
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
+  ModelProfileStatsTool,
+  UpdateModelProfilesTool,
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,

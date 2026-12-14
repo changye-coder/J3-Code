@@ -52,6 +52,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  makeIsExistingCheckoutIntact,
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
@@ -90,6 +91,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
@@ -476,6 +478,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const isExistingCheckoutIntact = yield* makeIsExistingCheckoutIntact;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree(
       worktreeRestore.markSetupPending,
@@ -1300,7 +1303,30 @@ export const layer: Layer.Layer<
           return;
         }
       }
-      const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
+      // A resumed worker needs the checkout it accepted, even if the directory
+      // disappeared while the committed start was waiting in the outbox.
+      const resumedPath =
+        run.delegatedTaskId !== undefined && run.workspacePreparation?.type === "existing_worktree"
+          ? run.workspacePreparation.worktreePath
+          : undefined;
+      if (
+        resumedPath !== undefined &&
+        (projection.thread.worktreePath !== resumedPath ||
+          !(yield* isExistingCheckoutIntact(projection.thread)))
+      ) {
+        const error = new ProviderWorkspaceMissingError({ threadId, cwd: resumedPath });
+        yield* settleStartFailure({
+          signal: "worker-workspace-missing",
+          title: "Worker checkout unavailable",
+          error,
+          message: error.message,
+          code: WORKSPACE_MISSING_ERROR_CODE,
+        });
+        return;
+      }
+      const recreateResult = yield* Effect.result(
+        resumedPath === undefined ? restoreMissingWorktree(projection.thread) : Effect.undefined,
+      );
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
         const { worktreePath } = projection.thread;

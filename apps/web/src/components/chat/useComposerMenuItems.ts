@@ -503,6 +503,7 @@ export function useComposerMenuItems({
           customCommandsState,
           customWorkspaceScope,
           reservedSlashNames,
+          messages,
         ).map((command) => ({
           id: `custom-command:${command.scope}:${command.id}`,
           type: "custom-command",

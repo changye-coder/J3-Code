@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { WorktreeReclamationOutcome } from "./orchestrationV2.ts";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Struct from "effect/Struct";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
@@ -59,6 +60,7 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { CollaborationModelProfile, CollaborationModelProfileKey } from "./settings.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -198,6 +200,10 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
+  workerThreadId: Schema.optional(ThreadId).annotate({
+    description:
+      "Resume an idle app-owned worker directly under this parent thread in the same environment. An invalid or busy worker is rejected without creating a thread.",
+  }),
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
     Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
@@ -338,8 +344,15 @@ export const OrchestratorMcpTaskCleanupResult = Schema.Struct({
 });
 export type OrchestratorMcpTaskCleanupResult = typeof OrchestratorMcpTaskCleanupResult.Type;
 
+export const OrchestratorMcpTaskCancelScope = Schema.Literals(["turn", "worker"]);
+export type OrchestratorMcpTaskCancelScope = typeof OrchestratorMcpTaskCancelScope.Type;
+
 export const OrchestratorMcpTaskCancelInput = Schema.Struct({
   taskId: NodeId,
+  scope: Schema.optional(OrchestratorMcpTaskCancelScope).annotate({
+    description:
+      "'turn' (default) cancels this task's turn and leaves later worker turns alone. 'worker' stops the entire worker thread and its descendants.",
+  }),
   reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
@@ -764,6 +777,26 @@ export const OrchestratorMcpModelOption = Schema.Struct({
 });
 export type OrchestratorMcpModelOption = typeof OrchestratorMcpModelOption.Type;
 
+export const OrchestratorMcpModelProfile = CollaborationModelProfile.mapFields(
+  Struct.omit(["updatedAt"]),
+);
+export type OrchestratorMcpModelProfile = typeof OrchestratorMcpModelProfile.Type;
+
+export function toOrchestratorMcpModelProfile(
+  profile: CollaborationModelProfile,
+): OrchestratorMcpModelProfile {
+  const { tier, costTier, strengths, recommendedEffort, note } = profile;
+  return {
+    tier,
+    costTier,
+    strengths,
+    ...(recommendedEffort && Object.keys(recommendedEffort).length > 0
+      ? { recommendedEffort }
+      : {}),
+    ...(note?.trim() ? { note } : {}),
+  };
+}
+
 export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
@@ -776,6 +809,7 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       options: Schema.optional(Schema.Array(OrchestratorMcpModelOption)),
       /** Set only on the user's favorite models. */
       favorite: Schema.optional(Schema.Literal(true)),
+      profile: Schema.optional(OrchestratorMcpModelProfile),
     }),
   ),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
@@ -786,6 +820,61 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   constraints: Schema.Array(Schema.String),
 });
 export type OrchestratorMcpProviderCapability = typeof OrchestratorMcpProviderCapability.Type;
+
+const OrchestratorMcpModelProfileWindowDays = PositiveInt.check(Schema.isLessThanOrEqualTo(365));
+const OrchestratorMcpModelProfileAverage = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const OrchestratorMcpModelProfileStatsInput = Schema.Struct({
+  days: Schema.optional(OrchestratorMcpModelProfileWindowDays),
+  model: Schema.optional(TrimmedNonEmptyString),
+});
+export type OrchestratorMcpModelProfileStatsInput =
+  typeof OrchestratorMcpModelProfileStatsInput.Type;
+
+export const OrchestratorMcpModelProfileStatEntry = Schema.Struct({
+  model: TrimmedNonEmptyString,
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+  role: Schema.optional(OrchestratorMcpTaskRole),
+  runs: NonNegativeInt,
+  completed: NonNegativeInt,
+  failed: NonNegativeInt,
+  interrupted: NonNegativeInt,
+  avgDurationMs: OrchestratorMcpModelProfileAverage,
+  avgTokensPerSecond: Schema.optional(OrchestratorMcpModelProfileAverage),
+});
+export type OrchestratorMcpModelProfileStatEntry = typeof OrchestratorMcpModelProfileStatEntry.Type;
+
+export const OrchestratorMcpModelProfileStatsResult = Schema.Struct({
+  windowDays: OrchestratorMcpModelProfileWindowDays,
+  entries: Schema.Array(OrchestratorMcpModelProfileStatEntry),
+});
+export type OrchestratorMcpModelProfileStatsResult =
+  typeof OrchestratorMcpModelProfileStatsResult.Type;
+
+export const OrchestratorMcpCollaborationModelProfileInput = Schema.Struct({
+  ...OrchestratorMcpModelProfile.fields,
+  updatedAt: Schema.optional(IsoDateTime),
+});
+export type OrchestratorMcpCollaborationModelProfileInput =
+  typeof OrchestratorMcpCollaborationModelProfileInput.Type;
+
+export const OrchestratorMcpUpdateModelProfilesInput = Schema.Struct({
+  profiles: Schema.Record(
+    CollaborationModelProfileKey,
+    Schema.NullOr(OrchestratorMcpCollaborationModelProfileInput),
+  ),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpUpdateModelProfilesInput =
+  typeof OrchestratorMcpUpdateModelProfilesInput.Type;
+
+export const OrchestratorMcpUpdateModelProfilesResult = Schema.Struct({
+  updatedKeys: Schema.Array(CollaborationModelProfileKey),
+  removedKeys: Schema.Array(CollaborationModelProfileKey),
+  totalProfiles: NonNegativeInt,
+});
+export type OrchestratorMcpUpdateModelProfilesResult =
+  typeof OrchestratorMcpUpdateModelProfilesResult.Type;
 
 /** One message of a conversation moved here from another environment. */
 export const OrchestratorMcpImportedMessage = Schema.Struct({
@@ -1247,6 +1336,7 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "interaction_mode_escalation_denied",
       "task_not_found",
       "task_not_cancellable",
+      "worker_busy",
       "thread_not_found",
       "run_not_found",
       "thread_not_sendable",

@@ -55,10 +55,42 @@ describe("collaboration settings patches", () => {
       defaultPlanner,
       defaultWorker,
       confirmationPolicy: "autonomous",
+      modelProfiles: {},
     });
     expect(
       applyServerSettingsPatch(updated, { collaboration: { defaultWorker: null } }).collaboration,
-    ).toEqual({ defaultPlanner, defaultWorker: null, confirmationPolicy: "autonomous" });
+    ).toEqual({
+      defaultPlanner,
+      defaultWorker: null,
+      confirmationPolicy: "autonomous",
+      modelProfiles: {},
+    });
+    const profileA = {
+      tier: "frontier" as const,
+      costTier: "high" as const,
+      strengths: ["architecture"],
+      updatedAt: "2026-12-13T00:00:00.000Z",
+    };
+    const profileB = {
+      tier: "fast" as const,
+      costTier: "low" as const,
+      strengths: ["tests"],
+      updatedAt: "2026-12-13T00:00:00.000Z",
+    };
+    const withProfiles = applyServerSettingsPatch(updated, {
+      collaboration: {
+        modelProfiles: { "gpt-6.3-astra": profileA, "gemini-4-hydrogen": profileB },
+      },
+    });
+    expect(withProfiles.collaboration.modelProfiles).toEqual({
+      "gpt-6.3-astra": profileA,
+      "gemini-4-hydrogen": profileB,
+    });
+    expect(
+      applyServerSettingsPatch(withProfiles, {
+        collaboration: { modelProfiles: { "gemini-4-hydrogen": null } },
+      }).collaboration.modelProfiles,
+    ).toEqual({ "gpt-6.3-astra": profileA });
   });
 });
 

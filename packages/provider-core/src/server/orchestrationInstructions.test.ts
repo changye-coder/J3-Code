@@ -193,4 +193,12 @@ describe("T3 device instructions", () => {
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
+
+  it("includes model profile, workerThreadId reuse, and task_cancel scope guidance", () => {
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "`profile`");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "`workerThreadId`");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "without `workerThreadId`");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, '`scope: "turn"`');
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, '`scope: "worker"`');
+  });
 });

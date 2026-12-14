@@ -11,6 +11,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -380,6 +381,44 @@ export function delegatedTaskRuns(
     }
   }
   return projection.runs.filter((run) => owned.has(run.id));
+}
+
+// The original task predates per-run bindings. A queued message from outside its
+// parent/worker pair is independent, even if sent while the original task was running.
+function cancellableTaskRuns(
+  child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
+  taskId: NodeId,
+) {
+  if (child.thread.forkedFrom?.type !== "node" || child.thread.forkedFrom.nodeId !== taskId)
+    return delegatedTaskRuns(child, taskId);
+  const messages = new Map(child.messages.map((message) => [message.id, message]));
+  return child.runs.filter((run) => {
+    if (run.delegatedTaskId !== undefined) return run.delegatedTaskId === taskId;
+    const message = messages.get(run.userMessageId);
+    return (
+      run.ordinal === 1 ||
+      message?.senderThreadId === child.thread.lineage.parentThreadId ||
+      message?.senderThreadId === child.thread.id ||
+      message?.delegatedCompletion !== undefined ||
+      run.restartContinuationOfRunId !== undefined
+    );
+  });
+}
+
+export function cancellableTaskWork(
+  child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages" | "subagents">,
+  taskId: NodeId,
+) {
+  const runs = cancellableTaskRuns(child, taskId);
+  const runIds = new Set(runs.map((run) => run.id));
+  const descendants = child.subagents.filter(
+    (task) =>
+      task.origin === "app_owned" &&
+      task.result === null &&
+      task.runId !== null &&
+      runIds.has(task.runId),
+  );
+  return { runs, descendants };
 }
 
 /**

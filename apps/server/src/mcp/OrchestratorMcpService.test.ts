@@ -913,12 +913,12 @@ describe("OrchestratorMcpService", () => {
           });
           assert.deepEqual(result, { taskId, status: "cancelled" });
           const commands = yield* Ref.get(dispatched);
-          // A child whose run finished can still run another turn's work, so it is stopped too.
+          // Repair only the orphan. The child's finished run belongs to another task.
           assert.deepEqual(
             commands.flatMap((command) =>
               command.type === "thread.stop" ? [command.threadId] : [],
             ),
-            childState === "a finished run" ? [childThreadId] : [],
+            [],
           );
           const stop = commands.find((command) => command.type === "subagent.stop");
           if (stop?.type !== "subagent.stop") return;
@@ -1171,7 +1171,13 @@ describe("OrchestratorMcpService", () => {
           childThreadId,
           {
             thread: { id: childThreadId, title: "Child" },
-            runs: [{ id: RunId.make("run:mcp-cancel-grandchild-child"), status: "running" }],
+            runs: [
+              {
+                id: RunId.make("run:mcp-cancel-grandchild-child"),
+                delegatedTaskId: taskId,
+                status: "running",
+              },
+            ],
             contextTransfers: [],
             messages: [],
             subagents: [
@@ -1181,7 +1187,14 @@ describe("OrchestratorMcpService", () => {
                 settledThreadId,
                 "settled",
               ),
-              appOwnedTask("node:mcp-cancel-grandchild-below", childThreadId, grandchildThreadId),
+              {
+                ...appOwnedTask(
+                  "node:mcp-cancel-grandchild-below",
+                  childThreadId,
+                  grandchildThreadId,
+                ),
+                runId: RunId.make("run:mcp-cancel-grandchild-child"),
+              },
             ],
             providerThreads: [],
             providerTurns: [],
@@ -1458,6 +1471,139 @@ describe("OrchestratorMcpService provider resolution", () => {
     runtimeRequests: [],
     turnItems: [],
   } as unknown as OrchestrationV2ThreadProjection;
+
+  it.effect(
+    "refuses an incompatible, busy or inaccessible worker without dispatching a new thread",
+    () =>
+      Effect.gen(function* () {
+        const driver = ProviderDriverKind.make("codex");
+        const model = "gpt-5";
+        const parent = parentProjection([{ id: taskId, origin: "app_owned", childThreadId }]);
+        const shell: OrchestrationV2ThreadShell = {
+          ...liveThreadShell(childThreadId, {
+            activeRunId: null,
+            runtimeMode: "approval-required",
+            interactionMode: "plan",
+          }),
+          projectId,
+          status: "completed",
+          lineage: {
+            rootThreadId: parentThreadId,
+            parentThreadId,
+            relationshipToParent: "subagent",
+          },
+          forkedFrom: { type: "node", nodeId: taskId },
+        };
+        let worker: OrchestrationV2ThreadShell | null = shell;
+        let controls = childProjection;
+        let owner = {
+          ...parent,
+          thread: {
+            ...parent.thread,
+            runtimeMode: "approval-required" as const,
+            interactionMode: "plan" as const,
+          },
+        };
+        let recovering = false;
+        const layer = layerOrchestratorService.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              NodeCrypto.layer,
+              ServerSettings.layerTest(),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadShell: () => Effect.succeed(worker),
+                getThreadRecords: (id) => Effect.succeed(id === parentThreadId ? owner : controls),
+                hasReceipt: () => Effect.succeed(false),
+                delegatedTaskResultPending: () => Effect.succeed(recovering),
+              }),
+              providerRegistryLayer([
+                providerSnapshot({ instanceId: codexInstanceId, driver, model }),
+              ]),
+              adapterRegistryLayer([codexInstanceId]),
+              Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const reject = (
+            code: string,
+            input: Partial<Parameters<typeof service.delegateTask>[1]> = {},
+          ) =>
+            service
+              .delegateTask(scope, { task: "Continue", workerThreadId: childThreadId, ...input })
+              .pipe(
+                Effect.flip,
+                Effect.tap((error) =>
+                  Effect.sync(() => assert.equal(error.code, code, error.message)),
+                ),
+              );
+          yield* reject("invalid_request", { target: { environmentId: scope.environmentId } });
+          for (worker of [
+            null,
+            { ...shell, deletedAt: shell.createdAt },
+            { ...shell, archivedAt: shell.createdAt },
+            { ...shell, lineage: { ...shell.lineage, parentThreadId: childThreadId } },
+          ])
+            yield* reject("invalid_request");
+          worker = shell;
+          const original = owner;
+          owner = {
+            ...owner,
+            subagents: parentProjection([{ id: taskId, origin: "provider_native", childThreadId }])
+              .subagents,
+          };
+          yield* reject("invalid_request");
+          owner = original;
+          for (const status of ["starting", "running", "queued"]) {
+            controls = {
+              ...childProjection,
+              runs: [{ status }] as unknown as OrchestrationV2ThreadProjection["runs"],
+            };
+            yield* reject("worker_busy");
+          }
+          for (const kind of ["user_input", "approval"]) {
+            controls = {
+              ...childProjection,
+              runtimeRequests: [
+                { kind, status: "pending", responseCapability: { type: "live" } },
+              ] as unknown as OrchestrationV2ThreadProjection["runtimeRequests"],
+            };
+            yield* reject("worker_busy");
+          }
+          controls = childProjection;
+          recovering = true;
+          yield* reject("worker_busy");
+          recovering = false;
+          worker = { ...shell, runtimeMode: "full-access" };
+          yield* reject("runtime_mode_escalation_denied", { runtimeMode: "approval-required" });
+          worker = { ...shell, interactionMode: "default" };
+          yield* reject("interaction_mode_escalation_denied", { interactionMode: "plan" });
+          worker = shell;
+          yield* reject("runtime_mode_escalation_denied", { runtimeMode: "auto" });
+          yield* reject("interaction_mode_escalation_denied", { interactionMode: "default" });
+          for (const target of [
+            { providerInstanceId: antigravityInstanceId },
+            { driverKind: ProviderDriverKind.make("claudeAgent") },
+            { model: "other" },
+            { projectId: ProjectId.make("project:other") },
+          ])
+            yield* reject("invalid_request", { target });
+          yield* reject("invalid_request", { isolation: "worktree" });
+          const fs = yield* FileSystem.FileSystem;
+          const directory = yield* fs.makeTempDirectoryScoped();
+          worker = { ...shell, worktreePath: directory };
+          yield* reject("invalid_request", { isolation: "shared" });
+          yield* fs.remove(directory);
+          yield* reject("invalid_request");
+          assert.isFalse(yield* fs.exists(directory));
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it.effect.each([
     { name: "defaults", configured: true },
@@ -2572,6 +2718,98 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.deepEqual(refreshedInstances, [piInstanceId]);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
     }),
+  );
+
+  it.effect(
+    "injects compact model profile with instanceId:model precedence and omits unconfigured models",
+    () =>
+      Effect.gen(function* () {
+        const provider = {
+          ...providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+          }),
+          models: [
+            { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null },
+            { slug: "gpt-5.3", name: "GPT-5.3", isCustom: false, capabilities: null },
+            {
+              slug: "unprofiled-model",
+              name: "Unprofiled Model",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+        };
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(parentProjection([])),
+          }),
+          ServerSettings.layerTest({
+            collaboration: {
+              defaultPlanner: null,
+              defaultWorker: null,
+              confirmationPolicy: "adaptive",
+              modelProfiles: {
+                "gpt-5.4": {
+                  tier: "frontier",
+                  costTier: "high",
+                  strengths: ["architecture"],
+                  updatedAt: "2026-12-13T00:00:00.000Z",
+                },
+                "codex:gpt-5.4": {
+                  tier: "balanced",
+                  costTier: "medium",
+                  strengths: ["editing", "tests"],
+                  recommendedEffort: { standard: "medium" },
+                  note: "Instance override",
+                  updatedAt: "2026-12-13T00:00:00.000Z",
+                },
+                "gpt-5.3": {
+                  tier: "fast",
+                  costTier: "low",
+                  strengths: ["search"],
+                  updatedAt: "2026-12-13T00:00:00.000Z",
+                },
+              },
+            },
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([provider]),
+            refreshInstance: () => Effect.succeed([provider]),
+          }),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const capabilities = yield* service.capabilities(scope);
+          const models = capabilities.providers.find(
+            (entry) => entry.providerInstanceId === codexInstanceId,
+          )?.models;
+          assert.isDefined(models);
+          const byModel = new Map(models.map((entry) => [entry.id, entry]));
+
+          assert.deepStrictEqual(byModel.get("gpt-5.4")?.profile, {
+            tier: "balanced",
+            costTier: "medium",
+            strengths: ["editing", "tests"],
+            recommendedEffort: { standard: "medium" },
+            note: "Instance override",
+          });
+          assert.deepStrictEqual(byModel.get("gpt-5.3")?.profile, {
+            tier: "fast",
+            costTier: "low",
+            strengths: ["search"],
+          });
+          assert.isFalse("profile" in (byModel.get("unprofiled-model") ?? {}));
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
   );
 
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.

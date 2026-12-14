@@ -16,7 +16,7 @@ import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineToke
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 import { trimMessageText } from "@t3tools/shared/model";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg, type M, type Msg } from "gt-i18n";
 
 import { RESERVED_BUILTIN_SLASH_COMMAND_NAMES } from "../slashCommandPresentation.ts";
 
@@ -55,6 +55,42 @@ export interface ComposerCustomCommandsState {
 }
 
 const EMPTY_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([]);
+
+const SYNC_MODEL_PROFILES_DESCRIPTION = msg(
+  "Audit enabled models, combine public benchmarks with local run stats, update a local dossier, and confirm before updating model profiles.",
+);
+
+const BUILT_IN_CUSTOM_COMMAND_DESCRIPTIONS: Readonly<Record<string, string | Msg>> = {
+  "builtin:sync-model-profiles": SYNC_MODEL_PROFILES_DESCRIPTION,
+};
+
+const BUILT_IN_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([
+  {
+    id: "builtin:sync-model-profiles",
+    name: "sync-model-profiles",
+    description: mFallback(SYNC_MODEL_PROFILES_DESCRIPTION),
+    template: [
+      "Sync collaboration model profiles for this environment:",
+      "1. Call `orchestrator_capabilities` to enumerate enabled providers and models, and identify unprofiled or stale entries. If any provider reports `omittedModels > 0`, call `orchestrator_capabilities` with `search` to inspect remaining models before proposing stale-profile removal.",
+      "2. Search public benchmarks, coding strengths, and cost characteristics for unprofiled or newly added models.",
+      "3. Call `t3_model_profile_stats` (via `tool_search` / `tool_call` if deferred) to inspect local empirical run metrics (runs, completed, failed, interrupted, avgDurationMs).",
+      "4. Write or update a human-readable Markdown dossier in a non-Git-tracked local location (for example `.plans/model-profiles.md` or user data dir; do not commit it) and show the user a concise change summary table.",
+      "5. Wait for explicit user confirmation before calling `t3_model_profiles_update` to persist compact structured profiles back to server settings.",
+      "",
+      "Profile vocabulary:",
+      "- `tier`: `fast` | `balanced` | `frontier`",
+      "- `costTier`: `low` | `medium` | `high` | `payg`",
+      "- `strengths`: up to 6 short tags (max 48 chars each)",
+      "- `recommendedEffort`: optional `{ light?, standard?, heavy? }`",
+      "- `note`: optional concise summary (max 120 chars; no URLs or raw benchmark dumps)",
+      "- Set a key to `null` to remove a stale profile. Use `${providerInstanceId}:${model}` for instance-specific overrides or `${model}` as the shared default.",
+    ].join("\n"),
+    parameters: [],
+    scope: "personal",
+    createdAtMs: 0,
+    updatedAtMs: 0,
+  },
+]);
 
 export const EMPTY_COMPOSER_CUSTOM_COMMANDS_STATE: ComposerCustomCommandsState = Object.freeze({
   personal: EMPTY_CUSTOM_COMMANDS,
@@ -228,6 +264,7 @@ export function selectEffectiveCustomCommands(
   state: ComposerCustomCommandsState,
   scope: CustomCommandWorkspaceScope | null,
   reservedNames?: ReadonlySet<string>,
+  resolve?: M,
 ): CustomCommand[] {
   const projectCommands = sortCustomCommands(selectWorkspaceCustomCommands(state, scope));
   const personalCommands = sortCustomCommands(selectPersonalCustomCommands(state));
@@ -248,6 +285,17 @@ export function selectEffectiveCustomCommands(
     if (isReserved(normalized) || seenNames.has(normalized)) continue;
     seenNames.add(normalized);
     effective.push(command);
+  }
+  for (const command of BUILT_IN_CUSTOM_COMMANDS) {
+    const normalized = command.name.toLowerCase();
+    if (isReserved(normalized) || seenNames.has(normalized)) continue;
+    seenNames.add(normalized);
+    const message = BUILT_IN_CUSTOM_COMMAND_DESCRIPTIONS[command.id];
+    effective.push(
+      resolve !== undefined && message !== undefined
+        ? { ...command, description: resolve(message) }
+        : command,
+    );
   }
   return effective;
 }
