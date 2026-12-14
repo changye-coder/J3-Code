@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type ProjectTrackedFolder,
   type ProviderInteractionMode,
+  providerNativeInteractionMode,
   type RuntimeMode,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
@@ -328,7 +329,7 @@ export const projectCommandsForAgent = (
   if (link !== "permitted") return link;
   return modes.runtimeMode === "full-access" &&
     !isRuntimeModeAbove(modes.runtimeMode, maxRuntimeMode) &&
-    modes.interactionMode === "default"
+    providerNativeInteractionMode(modes.interactionMode) === "default"
     ? "permitted"
     : "agent-below-full-access";
 };
