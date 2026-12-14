@@ -42,10 +42,6 @@ interface PendingActionState {
 interface ComposerPrimaryActionsProps {
   /** Footer controls (dictation) that always sit right before the primary button. */
   children?: ReactNode;
-  /** Dictation's mic, or its recording controls, sharing one capsule with send and stop. */
-  speechAction?: ReactNode;
-  /** Dictation's floating status: an error, a model download, or transcript cleanup. */
-  speechNotice?: ReactNode;
   compact: boolean;
   canOperateThread: boolean;
   pendingAction: PendingActionState | null;
@@ -55,6 +51,7 @@ interface ComposerPrimaryActionsProps {
   followUpBehavior?: "queue" | "steer";
   canSteer?: boolean;
   alternateShortcutLabel?: string | null;
+  stopShortcutLabel?: string | null;
   /** Dictation is running; Send finishes it and submits once the transcript lands. */
   voiceInputActive?: boolean;
   isSendBusy: boolean;
@@ -111,38 +108,6 @@ const preventPointerFocus: PointerEventHandler<HTMLElement> = (event) => {
   event.preventDefault();
 };
 
-/** Floats dictation's status above its control, inside a `relative` parent, so nothing beside it moves. */
-export function ComposerFloatingNotice(props: { children: ReactNode }) {
-  return props.children ? (
-    <span className="absolute end-0 bottom-full z-20 mb-2 w-max max-w-[min(22rem,calc(100vw-2rem))]">
-      {props.children}
-    </span>
-  ) : null;
-}
-
-/**
- * Places dictation right before the primary action with a shared floating notice anchor so
- * dictation status never shifts footer controls, while keeping mic and send visually distinct.
- */
-function ComposerSpeechActionGroup(props: {
-  speechAction: ReactNode;
-  /** Dictation's error, download or cleanup status. It floats, so nothing beside the actions moves. */
-  notice: ReactNode;
-  children: ReactNode;
-}) {
-  if (!props.speechAction) return props.children;
-  return (
-    <span
-      data-composer-joined-actions="true"
-      className="relative flex shrink-0 items-center gap-2 sm:gap-1"
-    >
-      <ComposerFloatingNotice>{props.notice}</ComposerFloatingNotice>
-      {props.speechAction}
-      {props.children}
-    </span>
-  );
-}
-
 type StopPhase = "pending" | "timedOut" | "landed" | null;
 
 function useStopPhase(input: {
@@ -180,6 +145,7 @@ function StopGenerationButton({
   stopPhase,
   canOperateThread,
   insidePendingAction,
+  stopShortcutLabel,
   preserveComposerFocusOnPointerDown,
   onStopRequested,
   onInterrupt,
@@ -187,6 +153,7 @@ function StopGenerationButton({
   stopPhase: StopPhase;
   canOperateThread: boolean;
   insidePendingAction: boolean;
+  stopShortcutLabel: string | null;
   preserveComposerFocusOnPointerDown: boolean;
   onStopRequested: () => void;
   onInterrupt: () => void;
@@ -215,7 +182,9 @@ function StopGenerationButton({
       label={
         stopPhase === "pending"
           ? gt`Stopping…`
-          : gt({ context: "verb, stops the running agent" })`Interrupt`
+          : stopShortcutLabel
+            ? gt`Interrupt (${{ shortcut: stopShortcutLabel }})`
+            : gt({ context: "verb, stops the running agent" })`Interrupt`
       }
     >
       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -228,6 +197,7 @@ function StopGenerationButton({
 /** The collapsed mobile composer's Stop, shown in place of `children` while a turn can be stopped. */
 export function CollapsedComposerStopAction({
   children,
+  stopShortcutLabel = null,
   canOperateThread,
   canInterrupt,
   runId,
@@ -236,6 +206,7 @@ export function CollapsedComposerStopAction({
   onInterrupt,
 }: {
   children: ReactNode;
+  stopShortcutLabel?: string | null;
   canOperateThread: boolean;
   canInterrupt: boolean;
   runId: string | null;
@@ -268,6 +239,7 @@ export function CollapsedComposerStopAction({
         stopPhase={stopPhase}
         canOperateThread={canOperateThread}
         insidePendingAction={false}
+        stopShortcutLabel={stopShortcutLabel}
         preserveComposerFocusOnPointerDown
         onStopRequested={() => setStopPhase("pending")}
         onInterrupt={onInterrupt}
@@ -278,8 +250,6 @@ export function CollapsedComposerStopAction({
 
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   children,
-  speechAction = null,
-  speechNotice = null,
   compact,
   canOperateThread,
   pendingAction,
@@ -289,6 +259,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   followUpBehavior = "steer",
   canSteer = true,
   alternateShortcutLabel = null,
+  stopShortcutLabel = null,
   voiceInputActive = false,
   isSendBusy,
   isSendHeld = false,
@@ -337,6 +308,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       stopPhase={stopPhase}
       canOperateThread={canOperateThread}
       insidePendingAction={insidePendingAction}
+      stopShortcutLabel={stopShortcutLabel}
       preserveComposerFocusOnPointerDown={preserveComposerFocusOnPointerDown}
       onStopRequested={() => setStopPhase("pending")}
       onInterrupt={onInterrupt}
@@ -425,9 +397,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     return (
       <>
         {children}
-        <ComposerSpeechActionGroup speechAction={speechAction} notice={speechNotice}>
-          {renderStopGenerationButton(false)}
-        </ComposerSpeechActionGroup>
+        {renderStopGenerationButton(false)}
       </>
     );
   }
@@ -481,11 +451,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
-  const sendButtonArt = stageBackdropVariant ? (
-    <span className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-      <StageBackdropButtonArt variant={stageBackdropVariant} />
-    </span>
-  ) : null;
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
@@ -513,7 +478,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >
-      {sendButtonArt}
+      {stageBackdropVariant ? (
+        <span className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+          <StageBackdropButtonArt variant={stageBackdropVariant} />
+        </span>
+      ) : null}
       {isBusyOrHeld ? (
         <Spinner size="sm" aria-hidden="true" />
       ) : showResume ? (
@@ -539,12 +508,10 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   );
 
   const submit = (
-    <ComposerSpeechActionGroup key="submit" speechAction={speechAction} notice={speechNotice}>
-      <Tooltip>
-        <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
-        <TooltipPopup>{submitTooltip}</TooltipPopup>
-      </Tooltip>
-    </ComposerSpeechActionGroup>
+    <Tooltip key="submit">
+      <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
+      <TooltipPopup>{submitTooltip}</TooltipPopup>
+    </Tooltip>
   );
   if (compactTokens === null || hideCompactToggle) {
     return withStopButton(

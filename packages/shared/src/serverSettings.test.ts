@@ -24,6 +24,7 @@ import {
   resolveModelPreferences,
   isModelSelectionProviderEnabled,
   resolveReviewGuideModelSelection,
+  resolveSideChatModelSelection,
   resolveSourceControlWriterModelSelection,
   resolveSpeechPostProcessingModelSelection,
 } from "./serverSettings.ts";
@@ -791,6 +792,70 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     expect(
       applyServerSettingsPatch(pinned, { speechPostProcessingModelSelection: null })
         .speechPostProcessingModelSelection,
+    ).toBeNull();
+  });
+
+  it("uses sideChatModelSelection when available and falls back to the parent model otherwise", () => {
+    const antigravity = ProviderInstanceId.make("antigravity");
+    const parent = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4");
+    const fast = createModelSelection(antigravity, "gemini-4-hydrogen");
+    const providers = [
+      {
+        instanceId: antigravity,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+      },
+    ] as unknown as ReadonlyArray<ServerProvider>;
+
+    expect(
+      resolveSideChatModelSelection({
+        settings: DEFAULT_SERVER_SETTINGS,
+        providers,
+        projectId: null,
+        fallback: parent,
+      }),
+    ).toBe(parent);
+
+    const pinned = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      providerInstances: {
+        [antigravity]: {
+          driver: ProviderDriverKind.make("antigravity"),
+          enabled: true,
+        },
+      },
+      sideChatModelSelection: fast,
+    });
+    expect(
+      resolveSideChatModelSelection({
+        settings: pinned,
+        providers,
+        projectId: null,
+        fallback: parent,
+      }),
+    ).toEqual(fast);
+
+    const disabledProviders = [
+      {
+        instanceId: antigravity,
+        enabled: false,
+        installed: true,
+        status: "disabled",
+        auth: { status: "authenticated" },
+      },
+    ] as unknown as ReadonlyArray<ServerProvider>;
+    expect(
+      resolveSideChatModelSelection({
+        settings: pinned,
+        providers: disabledProviders,
+        projectId: null,
+        fallback: parent,
+      }),
+    ).toBe(parent);
+
+    expect(
+      applyServerSettingsPatch(pinned, { sideChatModelSelection: null }).sideChatModelSelection,
     ).toBeNull();
   });
 });

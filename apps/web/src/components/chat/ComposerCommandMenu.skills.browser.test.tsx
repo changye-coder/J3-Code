@@ -299,6 +299,7 @@ function SkillComposerHarness(props: {
     selectedProviderDisplayName: providerDisplayName,
     selectedProviderSkills: skills,
     selectedProviderSlashCommands: [],
+    slashCommandAtPromptStart: true,
     showSkillsInSlashMenu: true,
     workspaceSkillsScanning: false,
     questionAttachmentTarget: null,

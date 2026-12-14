@@ -15,6 +15,7 @@ import {
   describeUnavailableModelSelection,
   groupByProvider,
   isModelSelectionUnavailable,
+  resolveAvailableSideChatModelSelection,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
   resolveSelectableModelSelection,
@@ -511,6 +512,79 @@ describe("synchronized mobile model visibility", () => {
       expect(describeUnavailableModelSelection(config, disallowed, null)).toEqual({
         title: "Provider not allowed",
         detail: "Example Corp's policy does not allow the Claude provider. Choose another model.",
+      });
+    });
+  });
+
+  describe("resolveAvailableSideChatModelSelection", () => {
+    const projectId = ProjectId.make("project-side");
+    const fallback: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6-sol",
+    };
+    const configured: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claude_custom"),
+      model: "claude-haiku-4-5",
+    };
+
+    const makeConfig = (
+      providerOverrides: Partial<{
+        readonly missing: boolean;
+        readonly enabled: boolean;
+        readonly availability: "available" | "unavailable";
+        readonly projectDisabled: boolean;
+      }> = {},
+    ): ServerConfig =>
+      ({
+        providers: providerOverrides.missing
+          ? []
+          : [
+              {
+                instanceId: configured.instanceId,
+                driver: "claudeAgent",
+                enabled: providerOverrides.enabled ?? true,
+                installed: true,
+                availability: providerOverrides.availability ?? "available",
+                auth: { status: "authenticated" },
+                models: [{ slug: configured.model, name: "Haiku", capabilities: null }],
+              },
+            ],
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sideChatModelSelection: configured,
+          providerInstances: {
+            [configured.instanceId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: providerOverrides.enabled ?? true,
+            },
+          },
+          projectSettingsOverrides: providerOverrides.projectDisabled
+            ? {
+                [projectId]: {
+                  providerInstances: { [configured.instanceId]: { enabled: false } },
+                },
+              }
+            : {},
+        },
+      }) as unknown as ServerConfig;
+
+    it("uses the configured side-chat model when its provider is enabled and available", () => {
+      expect(resolveAvailableSideChatModelSelection(makeConfig(), projectId, fallback)).toEqual({
+        selection: configured,
+        usedConfiguredDefault: true,
+      });
+    });
+
+    it.each([
+      ["deleted", { missing: true }],
+      ["unavailable", { availability: "unavailable" as const }],
+      ["project-disabled", { projectDisabled: true }],
+    ])("falls back to the parent model when the side-chat provider is %s", (_label, overrides) => {
+      expect(
+        resolveAvailableSideChatModelSelection(makeConfig(overrides), projectId, fallback),
+      ).toEqual({
+        selection: fallback,
+        usedConfiguredDefault: false,
       });
     });
   });

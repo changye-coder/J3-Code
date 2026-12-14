@@ -20,6 +20,7 @@ import {
 import { runStopRequested } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   type ChatAttachment,
+  type ComposerContextRecord,
   type CustomCommandInvocation,
   type EnvironmentId,
   MessageId,
@@ -154,6 +155,13 @@ export function removeQueuedRun(ref: ThreadRef, runId: RunId) {
   });
 }
 
+export function reorderQueuedRun(ref: ThreadRef, runId: RunId, beforeRunId: RunId | null) {
+  return runAtomCommand(appAtomRegistry, threadEnvironment.reorderQueuedRun, {
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId, runId, beforeRunId },
+  });
+}
+
 export interface QueuedRunEdit {
   readonly runId: RunId;
   readonly messageId: MessageId;
@@ -215,13 +223,14 @@ export function removeQueuedRunEditAttachment(ref: ThreadRef, attachmentId: stri
 }
 
 /**
- * Saves the composer's text over the queued message, its kept attachments followed by `added`;
- * resolves an error to show, or null.
+ * Saves the composer's text over the queued message, its kept attachments followed by `added`,
+ * with the mentions the composer sent; resolves an error to show, or null.
  */
 export async function saveQueuedRunEdit(
   ref: ThreadRef,
   text: string,
   added: ReadonlyArray<ChatAttachment> = [],
+  addedRecords: ReadonlyArray<ComposerContextRecord> = [],
   customCommands: ReadonlyArray<CustomCommandInvocation> = [],
 ): Promise<string | null> {
   const key = threadKey(ref);
@@ -236,18 +245,39 @@ export async function saveQueuedRunEdit(
       msg`Remove attachments until there are at most ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }}.`,
     );
   }
+  // The composer draft holds only the chips added while editing; the message keeps its own.
+  const keptRecords = (edit.context?.records ?? []).filter(
+    (record) =>
+      !("attachmentId" in record) ||
+      attachments.some((attachment) => attachment.id === record.attachmentId),
+  );
   const finish = queuedRunEdits.startSave(key);
   if (finish === null) return null;
   const trimmed = trimExpandedCustomCommands(text, customCommands);
   const nextCustomCommands = trimmed.text.length > 0 ? trimmed.invocations : [];
   const baseContext = withoutCustomCommandInvocationsContext(edit.context);
-  const nextContext =
+  const mergedBaseContext: OrchestrationMessageContext | undefined =
+    addedRecords.length > 0
+      ? {
+          ...(baseContext ?? { version: 1 as const }),
+          version: 1 as const,
+          records: [
+            ...new Map(
+              [...keptRecords, ...addedRecords].map(
+                (record) => [record.contextId, record] as const,
+              ),
+            ).values(),
+          ],
+        }
+      : baseContext;
+  const nextContext: OrchestrationMessageContext | undefined =
     nextCustomCommands.length > 0
-      ? withCustomCommandInvocationsContext(baseContext, nextCustomCommands)
-      : (baseContext ??
-        (edit.context?.customCommands !== undefined
-          ? { version: 1 as const, records: [] }
-          : undefined));
+      ? withCustomCommandInvocationsContext(mergedBaseContext, nextCustomCommands)
+      : addedRecords.length > 0
+        ? mergedBaseContext
+        : edit.context?.customCommands !== undefined
+          ? (mergedBaseContext ?? { version: 1 as const, records: [] })
+          : undefined;
   const result = await runAtomCommand(appAtomRegistry, threadEnvironment.editQueuedRun, {
     environmentId: ref.environmentId,
     input: {

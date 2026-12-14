@@ -43,6 +43,7 @@ import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
+  dedupeSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -107,6 +108,7 @@ export function useComposerMenuItems({
   sideChatDisabledReason,
   freshSessionAvailable,
   compactSlashCommandAvailable,
+  slashCommandAtPromptStart,
   selectedProvider,
   selectedProviderDisplayName,
   selectedProviderSkills,
@@ -128,6 +130,7 @@ export function useComposerMenuItems({
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
+  readonly slashCommandAtPromptStart: boolean;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderDisplayName?: string | null | undefined;
   readonly selectedProviderSkills: ServerProvider["skills"];
@@ -452,6 +455,8 @@ export function useComposerMenuItems({
       const rawProviderSlashCommands = getProviderSlashCommandsForSlashMenu(
         selectedProviderSlashCommands,
         selectedProviderSkills,
+        selectedProvider,
+        showSkillsInSlashMenu,
       )
         // T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live.
         .filter(
@@ -511,7 +516,6 @@ export function useComposerMenuItems({
               : undefined,
           description: command.description || gt`Custom prompt command`,
         }));
-
       const query = composerTrigger.query.trim().toLowerCase();
       const skillItems = slashMenuSkills.map((skill) => {
         const presentation = presentSkill(skill);
@@ -534,9 +538,9 @@ export function useComposerMenuItems({
           ...providerSlashCommandItems,
           ...skillItems,
         ],
-        composerTrigger.rangeStart === 0,
+        slashCommandAtPromptStart,
       );
-      return searchSlashCommandItems(slashCommandItems, query);
+      return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
     }
     if (composerTrigger.kind === "skill") {
       const presentationsByName = new Map(

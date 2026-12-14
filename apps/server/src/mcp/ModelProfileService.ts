@@ -153,7 +153,11 @@ const make = Effect.gen(function* () {
     const windowDays = input.days ?? DEFAULT_STATS_WINDOW_DAYS;
     const nowMs = yield* Clock.currentTimeMillis;
     const cutoffIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs - windowDays * DAY_MS));
-    const normalizedFilter = input.model?.trim().toLowerCase();
+    const trimmedModel = input.model?.trim();
+    const normalizedFilter =
+      trimmedModel !== undefined && trimmedModel.length > 0
+        ? trimmedModel.toLowerCase()
+        : undefined;
 
     const rows = yield* (
       normalizedFilter !== undefined
@@ -217,7 +221,8 @@ const make = Effect.gen(function* () {
         const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
         const updatedKeys: Array<CollaborationModelProfileKey> = [];
         const removedKeys: Array<CollaborationModelProfileKey> = [];
-        const patch: Record<CollaborationModelProfileKey, CollaborationModelProfile | null> = {};
+        const patch: Record<CollaborationModelProfileKey, CollaborationModelProfile | null> =
+          Object.create(null);
 
         for (const [rawKey, value] of Object.entries(input.profiles)) {
           const key = rawKey as CollaborationModelProfileKey;

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the filesystem service cannot create Windows junctions.
+// oxlint-disable effecttsgo/node-builtin-import -- the filesystem service cannot create Windows junctions.
 import * as NodeFSP from "node:fs/promises";
 import { assert, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";

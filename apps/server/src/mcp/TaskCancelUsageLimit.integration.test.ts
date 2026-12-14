@@ -152,10 +152,7 @@ const makeLayer = (
   sweeps: Map<string, Effect.Effect<void>>,
   options: Pick<
     NonNullable<Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]>,
-    | "databaseLayer"
-    | "runContinuationWorker"
-    | "recoverOnStartup"
-    | "continueThreadsAfterServerUpdate"
+    "databaseLayer" | "recoverOnStartup" | "continueThreadsAfterServerUpdate"
   > = {},
 ) => {
   const databaseLayer = options.databaseLayer ?? SqlitePersistence.layerMemory;
@@ -874,7 +871,6 @@ it.effect.each(["async", "wait", "timeout"] as const)("delivers a resumed %s tur
               }),
           ),
           new Map(),
-          { runContinuationWorker: true },
         ),
       ),
     );
