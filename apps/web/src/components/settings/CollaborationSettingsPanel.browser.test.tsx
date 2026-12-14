@@ -36,10 +36,9 @@ function setup(canWrite: boolean) {
   state.settings = {
     ...DEFAULT_UNIFIED_SETTINGS,
     collaboration: {
+      ...DEFAULT_UNIFIED_SETTINGS.collaboration,
       defaultPlanner: modelSelection,
       defaultWorker: { modelSelection, isolation: "shared" },
-      confirmationPolicy: "adaptive",
-      modelProfiles: {},
     },
   };
   state.update.mockClear();

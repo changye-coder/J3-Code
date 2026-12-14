@@ -56,6 +56,9 @@ describe("collaboration settings", () => {
       defaultWorker: null,
       confirmationPolicy: "adaptive",
       modelProfiles: {},
+      dispatchStrategy: "auto",
+      quotaRouting: "balanced",
+      maxConcurrentWorkers: 4,
     });
   });
 
@@ -64,6 +67,11 @@ describe("collaboration settings", () => {
     const settings = decodeServerSettings({ collaboration: { defaultWorker: config } });
     expect(settings.collaboration.defaultWorker).toEqual({ ...config, isolation: "shared" });
     expect(settings.collaboration.modelProfiles).toEqual({});
+    expect(settings.collaboration).toMatchObject({
+      dispatchStrategy: "auto",
+      quotaRouting: "balanced",
+      maxConcurrentWorkers: 4,
+    });
     expect(decodeServerSettings(encodeServerSettings(settings)).collaboration).toEqual(
       settings.collaboration,
     );
@@ -71,23 +79,58 @@ describe("collaboration settings", () => {
 
   it("accepts partial patches and explicit worker removal", () => {
     const patch = {
-      collaboration: { confirmationPolicy: "confirm", defaultWorker: null },
+      collaboration: {
+        confirmationPolicy: "confirm",
+        defaultWorker: null,
+        dispatchStrategy: "prefer-default",
+        quotaRouting: "off",
+      },
     } as const;
     expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
   });
 
+  it("accepts only integer worker limits from 1 through 8 in settings and patches", () => {
+    for (const maxConcurrentWorkers of [1, 8]) {
+      const input = { collaboration: { maxConcurrentWorkers } };
+      expect(decodeServerSettings(input).collaboration.maxConcurrentWorkers).toBe(
+        maxConcurrentWorkers,
+      );
+      expect(decodeServerSettingsPatch(input)).toEqual(input);
+    }
+    for (const maxConcurrentWorkers of [0, 1.5, 9]) {
+      const input = { collaboration: { maxConcurrentWorkers } };
+      expect(() => decodeServerSettings(input)).toThrow();
+      expect(() => decodeServerSettingsPatch(input)).toThrow();
+    }
+  });
+
   it("round-trips profile upserts and per-key deletions in collaboration patches", () => {
     const patch = {
-      collaboration: { modelProfiles: { "codex:worker": modelProfile, retired: null } },
+      collaboration: {
+        modelProfiles: {
+          "codex:worker": {
+            ...modelProfile,
+            avoidFor: ["planning", "design", "research", "triage"],
+          },
+          retired: null,
+        },
+      },
     };
     expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
   });
 
   it("validates model profile labels, effort, and tier values", () => {
     expect(decodeCollaborationModelProfile(modelProfile)).toEqual(modelProfile);
+    expect(decodeCollaborationModelProfile({ ...modelProfile, avoidFor: [" review "] })).toEqual({
+      ...modelProfile,
+      avoidFor: ["review"],
+    });
     for (const invalid of [
       { strengths: Array.from({ length: 7 }, () => "review") },
       { strengths: ["x".repeat(49)] },
+      { avoidFor: Array.from({ length: 5 }, () => "review") },
+      { avoidFor: ["x".repeat(49)] },
+      { avoidFor: [" "] },
       { recommendedEffort: { heavy: "x".repeat(33) } },
       { note: "x".repeat(121) },
       { tier: "unknown" },

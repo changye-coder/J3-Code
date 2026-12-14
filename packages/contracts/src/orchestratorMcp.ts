@@ -305,6 +305,12 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   latestTerminalSummary: Schema.NullOr(Schema.String),
   latestTerminalResultContextTransferId: Schema.NullOr(ContextTransferId),
   providerInstanceId: ProviderInstanceId,
+  routedFromInstanceId: Schema.optional(
+    ProviderInstanceId.annotate({
+      description:
+        "Original requested or default instance, set only when the server routes to a healthier sibling instance.",
+    }),
+  ),
   model: Schema.NullOr(Schema.String),
   executedModel: Schema.optional(OrchestratorMcpExecutedModel),
   options: Schema.optional(Schema.Array(ProviderOptionSelection)),
@@ -785,11 +791,12 @@ export type OrchestratorMcpModelProfile = typeof OrchestratorMcpModelProfile.Typ
 export function toOrchestratorMcpModelProfile(
   profile: CollaborationModelProfile,
 ): OrchestratorMcpModelProfile {
-  const { tier, costTier, strengths, recommendedEffort, note } = profile;
+  const { tier, costTier, strengths, avoidFor, recommendedEffort, note } = profile;
   return {
     tier,
     costTier,
     strengths,
+    ...(avoidFor && avoidFor.length > 0 ? { avoidFor } : {}),
     ...(recommendedEffort && Object.keys(recommendedEffort).length > 0
       ? { recommendedEffort }
       : {}),
@@ -797,10 +804,29 @@ export function toOrchestratorMcpModelProfile(
   };
 }
 
+export const OrchestratorMcpQuotaStatus = Schema.Literals([
+  "healthy",
+  "busy",
+  "low",
+  "exhausted",
+  "payg",
+  "unknown",
+]);
+export type OrchestratorMcpQuotaStatus = typeof OrchestratorMcpQuotaStatus.Type;
+
+export const OrchestratorMcpQuotaSummary = Schema.Struct({
+  status: OrchestratorMcpQuotaStatus,
+  maxUsedPercent: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  resetsIn: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(32))),
+  stale: Schema.optional(Schema.Literal(true)),
+});
+export type OrchestratorMcpQuotaSummary = typeof OrchestratorMcpQuotaSummary.Type;
+
 export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
   displayName: Schema.NullOr(Schema.String),
+  quota: Schema.optional(OrchestratorMcpQuotaSummary),
   models: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -810,6 +836,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       /** Set only on the user's favorite models. */
       favorite: Schema.optional(Schema.Literal(true)),
       profile: Schema.optional(OrchestratorMcpModelProfile),
+      /** Overrides the provider quota for this model. */
+      quota: Schema.optional(OrchestratorMcpQuotaSummary),
     }),
   ),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */

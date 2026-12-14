@@ -15,9 +15,13 @@ import {
   TurnItemId,
 } from "./index.ts";
 import {
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskInput,
+  OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpModelProfile,
+  OrchestratorMcpQuotaSummary,
   OrchestratorMcpTaskCancelInput,
+  OrchestratorMcpUpdateModelProfilesInput,
   toOrchestratorMcpModelProfile,
 } from "./orchestratorMcp.ts";
 import {
@@ -53,7 +57,11 @@ const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
 describe("collaboration MCP contracts", () => {
   it("projects profiles without timestamps or empty optional fields", () => {
     const profile = { tier: "fast", costTier: "low", strengths: ["review"] } as const;
-    const detail = { recommendedEffort: { light: "low" }, note: "Good for quick reviews." };
+    const detail = {
+      avoidFor: ["architecture"],
+      recommendedEffort: { light: "low" },
+      note: "Good for quick reviews.",
+    };
     const updatedAt = "2026-12-13T12:00:00.000Z";
     const encode = Schema.encodeSync(OrchestratorMcpModelProfile);
 
@@ -63,8 +71,103 @@ describe("collaboration MCP contracts", () => {
     });
     expect(toOrchestratorMcpModelProfile({ ...profile, updatedAt })).toEqual(profile);
     expect(
-      toOrchestratorMcpModelProfile({ ...profile, updatedAt, recommendedEffort: {}, note: "" }),
+      toOrchestratorMcpModelProfile({
+        ...profile,
+        updatedAt,
+        avoidFor: [],
+        recommendedEffort: {},
+        note: "",
+      }),
     ).toEqual(profile);
+  });
+
+  it("accepts avoidFor in model profile updates", () => {
+    const decode = Schema.decodeUnknownSync(OrchestratorMcpUpdateModelProfilesInput);
+    const input = {
+      profiles: {
+        "codex:worker": {
+          tier: "fast",
+          costTier: "low",
+          strengths: ["tests"],
+          avoidFor: ["design"],
+        },
+      },
+    };
+    expect(decode(input)).toEqual(input);
+  });
+
+  it("accepts integer quota percentages from 0 through 100", () => {
+    const decode = Schema.decodeUnknownSync(OrchestratorMcpQuotaSummary);
+    for (const maxUsedPercent of [0, 100]) {
+      const quota = { status: "healthy", maxUsedPercent };
+      expect(decode(quota)).toEqual(quota);
+    }
+    for (const maxUsedPercent of [-1, 25.5, 101]) {
+      expect(() => decode({ status: "healthy", maxUsedPercent })).toThrow();
+    }
+  });
+
+  it("preserves provider quotas and model overrides in capabilities", () => {
+    const decode = Schema.decodeUnknownSync(OrchestratorMcpCapabilitiesResult);
+    const encode = Schema.encodeSync(OrchestratorMcpCapabilitiesResult);
+    const result = {
+      parentThreadId: null,
+      inheritedProviderInstanceId: null,
+      inheritedModel: null,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      providers: [
+        {
+          providerInstanceId: "codex",
+          driverKind: "codex",
+          displayName: null,
+          quota: { status: "low", maxUsedPercent: 90, resetsIn: "12m", stale: true },
+          models: [{ id: "worker", quota: { status: "healthy" } }, { id: "planner" }],
+          canRunChildTask: true,
+          canRunCrossProviderChildTask: true,
+          constraints: [],
+        },
+      ],
+      features: {
+        appOwnedSubagents: true,
+        asyncPolling: true,
+        cancellation: true,
+        batchThreadCreation: true,
+        threadManagement: true,
+        incrementalThreadRead: true,
+        scheduledTasks: true,
+        maxBatchThreads: 8,
+      },
+    };
+    expect(encode(decode(result))).toEqual(result);
+  });
+
+  it("preserves the original provider instance when a task is rerouted", () => {
+    const decode = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
+    const encode = Schema.encodeSync(OrchestratorMcpDelegateTaskResult);
+    const result = {
+      taskId: "task-1",
+      childThreadId: "thread-1",
+      childRunId: null,
+      childNodeId: "node-1",
+      status: "queued",
+      workState: "working",
+      hasPendingChildRuns: false,
+      latestTerminalRunId: null,
+      latestTerminalStatus: null,
+      latestTerminalSummary: null,
+      latestTerminalResultContextTransferId: null,
+      providerInstanceId: "codex-backup",
+      model: "worker",
+      summary: null,
+      resultContextTransferId: null,
+      hasPendingQuestion: false,
+      pendingApproval: null,
+      waitTimedOut: false,
+    };
+    expect(encode(decode(result))).toEqual(result);
+    const routed = { ...result, routedFromInstanceId: "codex" };
+    expect(encode(decode(routed))).toEqual(routed);
   });
 
   it("accepts a worker thread when delegating another turn", () => {

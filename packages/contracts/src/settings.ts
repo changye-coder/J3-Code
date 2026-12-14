@@ -1490,6 +1490,9 @@ export const CollaborationModelProfile = Schema.Struct({
   strengths: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(48))).check(
     Schema.isMaxLength(6),
   ),
+  avoidFor: Schema.optionalKey(
+    Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(48))).check(Schema.isMaxLength(4)),
+  ),
   recommendedEffort: Schema.optionalKey(CollaborationModelProfileRecommendedEffort),
   note: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   updatedAt: IsoDateTime,
@@ -1518,6 +1521,25 @@ export function resolveCollaborationModelProfile(
   return Object.hasOwn(profiles, modelSlug) ? profiles[modelSlug] : undefined;
 }
 
+export const CollaborationDispatchStrategy = Schema.Literals(["auto", "prefer-default"]);
+export type CollaborationDispatchStrategy = typeof CollaborationDispatchStrategy.Type;
+export const DEFAULT_COLLABORATION_DISPATCH_STRATEGY = "auto";
+
+export const CollaborationQuotaRouting = Schema.Literals(["balanced", "off"]);
+export type CollaborationQuotaRouting = typeof CollaborationQuotaRouting.Type;
+export const DEFAULT_COLLABORATION_QUOTA_ROUTING = "balanced";
+
+export const MIN_COLLABORATION_MAX_CONCURRENT_WORKERS = 1;
+export const MAX_COLLABORATION_MAX_CONCURRENT_WORKERS = 8;
+export const DEFAULT_COLLABORATION_MAX_CONCURRENT_WORKERS = 4;
+export const CollaborationMaxConcurrentWorkers = Schema.Int.check(
+  Schema.isBetween({
+    minimum: MIN_COLLABORATION_MAX_CONCURRENT_WORKERS,
+    maximum: MAX_COLLABORATION_MAX_CONCURRENT_WORKERS,
+  }),
+);
+export type CollaborationMaxConcurrentWorkers = typeof CollaborationMaxConcurrentWorkers.Type;
+
 export const CollaborationSettings = Schema.Struct({
   defaultPlanner: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -1529,6 +1551,15 @@ export const CollaborationSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_CONFIRMATION_POLICY)),
   ),
   modelProfiles: CollaborationModelProfiles.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  dispatchStrategy: CollaborationDispatchStrategy.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_DISPATCH_STRATEGY)),
+  ),
+  quotaRouting: CollaborationQuotaRouting.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_QUOTA_ROUTING)),
+  ),
+  maxConcurrentWorkers: CollaborationMaxConcurrentWorkers.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_MAX_CONCURRENT_WORKERS)),
+  ),
 });
 export type CollaborationSettings = typeof CollaborationSettings.Type;
 
@@ -2274,6 +2305,9 @@ export const ServerSettingsPatch = Schema.Struct({
         Schema.Record(CollaborationModelProfileKey, Schema.NullOr(CollaborationModelProfile)),
       ),
       confirmationPolicy: Schema.optionalKey(CollaborationConfirmationPolicy),
+      dispatchStrategy: Schema.optionalKey(CollaborationDispatchStrategy),
+      quotaRouting: Schema.optionalKey(CollaborationQuotaRouting),
+      maxConcurrentWorkers: Schema.optionalKey(CollaborationMaxConcurrentWorkers),
     }),
   ),
   setModelFavorites: Schema.optionalKey(
