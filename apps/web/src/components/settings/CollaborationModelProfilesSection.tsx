@@ -298,7 +298,7 @@ export function CollaborationModelProfilesSection({
     payg: gt`Pay as you go`,
   } satisfies Record<CollaborationModelProfileCostTier, string>;
   const slotLabels = {
-    light: gt`Light`,
+    light: gt({ context: "task size" })`Light`,
     standard: gt`Standard`,
     heavy: gt`Heavy`,
   } satisfies Record<EffortSlot, string>;
@@ -607,7 +607,7 @@ function ProfileEditor({
     payg: gt`Pay as you go`,
   } satisfies Record<CollaborationModelProfileCostTier, string>;
   const slotLabels = {
-    light: gt`Light`,
+    light: gt({ context: "task size" })`Light`,
     standard: gt`Standard`,
     heavy: gt`Heavy`,
   } satisfies Record<EffortSlot, string>;
