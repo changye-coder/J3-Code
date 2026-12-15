@@ -1,0 +1,325 @@
+import { deriveCollaborationFlow } from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import {
+  NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  deriveFlowGraphLayout,
+  deriveParticipatingQuotaInputs,
+  resolveCollaboratorModelDisplay,
+  toCollaborationProjectionInput,
+} from "./threadSubagentsPanel.logic";
+
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+describe("threadSubagentsPanel.logic (collaboration view helpers)", () => {
+  it("normalizes partial projections and missing messages/modelSelection safely", () => {
+    const threadId = ThreadId.make("thread-main");
+    const input = toCollaborationProjectionInput({
+      threadId,
+      projection: {
+        thread: {
+          id: threadId,
+          title: "Main goal",
+        },
+      },
+      currentShell: null,
+    });
+    expect(input.thread.id).toBe(threadId);
+    expect(input.thread.title).toBe("Main goal");
+    expect(input.runs).toEqual([]);
+    expect(input.subagents).toEqual([]);
+    expect(input.messages).toEqual([]);
+  });
+
+  it("collects participating provider instances and model slugs preferring active members", () => {
+    const codexId = ProviderInstanceId.make("codex");
+    const claudeId = ProviderInstanceId.make("claude");
+    const { participatingInstanceIds, participatingModelSlugs } = deriveParticipatingQuotaInputs({
+      goal: "Ship feature",
+      coordinator: {
+        id: "coordinator",
+        threadId: ThreadId.make("main"),
+        identity: {
+          kind: "coordinator",
+          label: "Coordinator",
+          role: "coordinator",
+          providerInstanceId: codexId,
+          driverKind: null,
+          model: "gpt-5.4",
+          effort: "high",
+        },
+        status: "idle",
+        isActive: false,
+      },
+      buckets: {
+        needsAttention: [],
+        working: [
+          {
+            key: "thread:w1",
+            identity: {
+              kind: "subagent",
+              label: "Worker 1",
+              role: "researcher",
+              providerInstanceId: codexId,
+              driverKind: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4-mini",
+              effort: null,
+            },
+            childThreadId: ThreadId.make("w1"),
+            remoteChild: null,
+            parentThreadId: ThreadId.make("main"),
+            subagentId: NodeId.make("s1"),
+            subagentIds: [NodeId.make("s1")],
+            turnCount: 1,
+            turns: [],
+            latest: {
+              subagentId: NodeId.make("s1"),
+              status: "running",
+              progress: null,
+              result: null,
+              error: null,
+              preview: null,
+              startedAt: null,
+              completedAt: null,
+              updatedAt: null,
+              elapsedMs: null,
+            },
+            status: "running",
+            isActive: true,
+            needsAttention: false,
+            attention: null,
+            archived: false,
+            isResumableIdle: false,
+            branch: null,
+            model: "gpt-5.4-mini",
+            effort: null,
+          },
+        ],
+        idle: [],
+        settled: [
+          {
+            key: "thread:w2",
+            identity: {
+              kind: "subagent",
+              label: "Worker 2",
+              role: "reviewer",
+              providerInstanceId: claudeId,
+              driverKind: ProviderDriverKind.make("claudeAgent"),
+              model: "claude-sonnet-4-5",
+              effort: "medium",
+            },
+            childThreadId: ThreadId.make("w2"),
+            remoteChild: null,
+            parentThreadId: ThreadId.make("main"),
+            subagentId: NodeId.make("s2"),
+            subagentIds: [NodeId.make("s2")],
+            turnCount: 1,
+            turns: [],
+            latest: {
+              subagentId: NodeId.make("s2"),
+              status: "completed",
+              progress: null,
+              result: null,
+              error: null,
+              preview: null,
+              startedAt: null,
+              completedAt: null,
+              updatedAt: null,
+              elapsedMs: null,
+            },
+            status: "completed",
+            isActive: false,
+            needsAttention: false,
+            attention: null,
+            archived: false,
+            isResumableIdle: false,
+            branch: null,
+            model: "claude-sonnet-4-5",
+            effort: "medium",
+          },
+        ],
+      },
+      archived: [],
+      counts: {
+        needsAttention: 0,
+        working: 1,
+        idle: 0,
+        completed: 1,
+        failed: 0,
+        total: 2,
+        archived: 0,
+      },
+    });
+
+    expect([...participatingInstanceIds]).toEqual([codexId, claudeId]);
+    expect(participatingModelSlugs.get(codexId)).toBe("gpt-5.4-mini");
+    expect(participatingModelSlugs.get(claudeId)).toBe("claude-sonnet-4-5");
+  });
+
+  it("formats model display from provider catalog shortName or slug fallback", () => {
+    const codexId = ProviderInstanceId.make("codex");
+    const providers = [
+      {
+        instanceId: codexId,
+        driver: ProviderDriverKind.make("codex"),
+        models: [
+          {
+            slug: "gpt-5.4",
+            name: "GPT-5.4",
+            shortName: "GPT-5.4",
+          },
+        ],
+      },
+    ] as unknown as ReadonlyArray<ServerProvider>;
+
+    expect(
+      resolveCollaboratorModelDisplay(
+        {
+          providerInstanceId: codexId,
+          driverKind: ProviderDriverKind.make("codex"),
+          model: "gpt-5.4",
+          effort: "high",
+        },
+        providers,
+      ),
+    ).toEqual({ modelLabel: "GPT-5.4", effort: "high" });
+
+    expect(
+      resolveCollaboratorModelDisplay(
+        {
+          providerInstanceId: null,
+          driverKind: null,
+          model: "claude-sonnet-4-5",
+          effort: null,
+        },
+        undefined,
+      ),
+    ).toEqual({ modelLabel: "Claude Sonnet 4.5", effort: null });
+  });
+
+  it("computes depth-indented SVG layout for nested collaboration flow nodes and edges", () => {
+    const parentThreadId = ThreadId.make("parent");
+    const workerThreadId = ThreadId.make("worker-1");
+    const grandchildThreadId = ThreadId.make("grandchild-1");
+    const codexId = ProviderInstanceId.make("codex");
+
+    const flow = deriveCollaborationFlow({
+      projection: {
+        thread: {
+          id: parentThreadId,
+          title: "Coordinate refactor",
+          providerInstanceId: codexId,
+          modelSelection: { instanceId: codexId, model: "gpt-5.4" },
+        },
+        runs: [
+          {
+            id: RunId.make("run-1"),
+            ordinal: 1,
+            status: "running",
+            requestedAt: at("2026-06-20T00:00:00.000Z"),
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: null,
+          } as unknown as OrchestrationV2Run,
+        ],
+        subagents: [
+          {
+            id: NodeId.make("w1-t1"),
+            threadId: parentThreadId,
+            runId: RunId.make("run-1"),
+            parentNodeId: NodeId.make("root"),
+            origin: "app_owned",
+            createdBy: "agent",
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: codexId,
+            providerThreadId: null,
+            childThreadId: workerThreadId,
+            nativeTaskRef: null,
+            prompt: "Pass 1",
+            title: "Worker 1",
+            model: "gpt-5.4",
+            status: "completed",
+            result: "Done 1",
+            startedAt: at("2026-06-20T00:00:01.000Z"),
+            completedAt: at("2026-06-20T00:00:10.000Z"),
+            updatedAt: at("2026-06-20T00:00:10.000Z"),
+          } as unknown as OrchestrationV2Subagent,
+          {
+            id: NodeId.make("w1-t2"),
+            threadId: parentThreadId,
+            runId: RunId.make("run-1"),
+            parentNodeId: NodeId.make("root"),
+            origin: "app_owned",
+            createdBy: "agent",
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: codexId,
+            providerThreadId: null,
+            childThreadId: workerThreadId,
+            nativeTaskRef: null,
+            prompt: "Pass 2",
+            title: "Worker 1",
+            model: "gpt-5.4",
+            status: "running",
+            result: null,
+            startedAt: at("2026-06-20T00:00:11.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:00:12.000Z"),
+          } as unknown as OrchestrationV2Subagent,
+          {
+            id: NodeId.make("gc-1"),
+            threadId: parentThreadId,
+            runId: RunId.make("run-1"),
+            parentNodeId: NodeId.make("w1-t2"),
+            origin: "app_owned",
+            createdBy: "agent",
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: codexId,
+            providerThreadId: null,
+            childThreadId: grandchildThreadId,
+            nativeTaskRef: null,
+            prompt: "Inspect tests",
+            title: "Grandchild",
+            model: "gpt-5.4-mini",
+            status: "completed",
+            result: "Green",
+            startedAt: at("2026-06-20T00:00:12.000Z"),
+            completedAt: at("2026-06-20T00:00:20.000Z"),
+            updatedAt: at("2026-06-20T00:00:20.000Z"),
+          } as unknown as OrchestrationV2Subagent,
+        ],
+        messages: [],
+      },
+      nowMs: Date.parse("2026-06-20T00:00:30.000Z"),
+    });
+
+    const layout = deriveFlowGraphLayout(flow);
+    expect(layout.nodes.map((entry) => entry.node.id)).toEqual([
+      "coordinator",
+      `thread:${workerThreadId}`,
+      `thread:${grandchildThreadId}`,
+    ]);
+    expect(layout.nodes[0]!.x).toBeLessThan(layout.nodes[1]!.x);
+    expect(layout.nodes[1]!.x).toBeLessThan(layout.nodes[2]!.x);
+    expect(layout.nodes[0]!.y).toBeLessThan(layout.nodes[1]!.y);
+    expect(layout.nodes[1]!.y).toBeLessThan(layout.nodes[2]!.y);
+
+    const workerEdge = layout.edges.find((entry) => entry.edge.toId === `thread:${workerThreadId}`);
+    const grandchildEdge = layout.edges.find(
+      (entry) => entry.edge.toId === `thread:${grandchildThreadId}`,
+    );
+    expect(workerEdge?.edge.turnCount).toBe(2);
+    expect(workerEdge?.edge.isActive).toBe(true);
+    expect(grandchildEdge?.edge.turnCount).toBe(1);
+    expect(grandchildEdge?.edge.isActive).toBe(false);
+    expect(layout.height).toBeGreaterThan(0);
+  });
+});

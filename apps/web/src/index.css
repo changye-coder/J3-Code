@@ -2863,3 +2863,23 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+@keyframes subagents-flow-edge {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.subagents-flow-edge-active {
+  stroke-dasharray: 6 6;
+  animation: subagents-flow-edge 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .subagents-flow-edge-active {
+    animation: none;
+  }
+}

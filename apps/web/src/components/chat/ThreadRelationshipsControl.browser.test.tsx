@@ -2,6 +2,8 @@ import "~/index.css";
 import {
   EnvironmentId,
   NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   type OrchestrationV2ThreadFamily,
@@ -928,4 +930,177 @@ it("lays a right-to-left title out right to left in the Lineage row tooltip", as
   await expect.element(tooltipTitle).toBeVisible();
   expect(tooltipTitle.element().closest("button")).toBeNull();
   expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
+});
+
+it("renders Overview, Feed, and Flow tabs in ThreadSubagentsPanel with filtering and node navigation", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const codexId = projection.thread.providerInstanceId;
+  const workerA = ThreadId.make("worker-a");
+  const workerB = ThreadId.make("worker-b");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const t2 = DateTime.makeUnsafe("2026-06-20T00:02:00.000Z");
+  using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-06-20T00:05:00.000Z"));
+
+  state.providers = new Map([
+    [
+      envId,
+      [
+        {
+          instanceId: codexId,
+          driver: ProviderDriverKind.make("codex"),
+          displayName: "Codex Main",
+          enabled: true,
+          models: [{ slug: "gpt-5.4", name: "GPT-5.4", shortName: "GPT-5.4" }],
+          usageLimits: {
+            checkedAt: "2026-06-20T00:04:00.000Z",
+            needsUsageAccess: false,
+            unavailable: false,
+            windows: [
+              {
+                id: "primary",
+                label: "5h",
+                usedPercent: 42,
+                resetsAt: "2026-06-20T03:00:00.000Z",
+              },
+            ],
+          },
+        } as unknown as ServerProvider,
+      ],
+    ],
+  ]);
+
+  const longPrompt =
+    "Line one of prompt\nLine two of prompt\nLine three of prompt\nLine four hidden until expanded";
+  state.projection = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      title: "Ship 3-tab collaboration panel",
+    },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "running",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: null,
+      },
+    ],
+    subagents: [
+      {
+        id: NodeId.make("a-turn-1"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: workerA,
+        nativeTaskRef: null,
+        prompt: longPrompt,
+        title: "Researcher",
+        model: "gpt-5.4",
+        status: "completed",
+        result: "Found existing store",
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+      {
+        id: NodeId.make("a-turn-2"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: workerA,
+        nativeTaskRef: null,
+        prompt: "Verify layout",
+        title: "Researcher",
+        model: "gpt-5.4",
+        status: "running",
+        progress: "Inspecting SVG edges",
+        result: null,
+        startedAt: t1,
+        completedAt: null,
+        updatedAt: t2,
+      },
+      {
+        id: NodeId.make("b-turn-1"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerThreadId: null,
+        childThreadId: workerB,
+        nativeTaskRef: null,
+        prompt: "Check docs",
+        title: "Docs check",
+        model: "gpt-5.4",
+        status: "completed",
+        result: "Docs clean",
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+    ],
+  };
+
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+
+  // Overview tab assertions: goal, status counts, quota bar, coordinator card, turn count badge.
+  await expect.element(screen.getByText("Ship 3-tab collaboration panel")).toBeVisible();
+  await expect.element(screen.getByText("1 working")).toBeVisible();
+  await expect.element(screen.getByText("1 completed")).toBeVisible();
+  await expect.element(screen.getByText("Codex Main")).toBeVisible();
+  await expect.element(screen.getByText("42%")).toBeVisible();
+  await expect.element(screen.getByText("Coordinator").first()).toBeVisible();
+  expect(screen.container.querySelector('[data-coordinator="true"]')).not.toBeNull();
+  await expect.element(screen.getByText("2 turns")).toBeVisible();
+
+  // Switch to Feed tab: check Turn 1, New/Resume #2 badges, expand prompt, and filter Active & errors.
+  await screen.getByRole("button", { name: "Feed" }).click();
+  await expect.element(screen.getByText("Turn 1")).toBeVisible();
+  await expect.element(screen.getByText("Resume #2")).toBeVisible();
+  await expect.element(screen.getByText("Docs check").first()).toBeVisible();
+
+  await screen.getByRole("button", { name: "Show full prompt" }).click();
+  await expect.element(screen.getByText(/Line four hidden until expanded/)).toBeVisible();
+
+  await screen.getByRole("button", { name: "Active & errors" }).click();
+  await expect.element(screen.getByText("Docs check")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Researcher").first()).toBeVisible();
+
+  // Switch to Flow tab: active vs static edges, turn badge, click node to open side chat.
+  await screen.getByRole("button", { name: "Flow" }).click();
+  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]');
+  expect(svg).not.toBeNull();
+  expect(
+    svg!.querySelector('[data-flow-edge-active="true"] .subagents-flow-edge-active'),
+  ).not.toBeNull();
+  expect(
+    svg!.querySelector('[data-flow-edge-active="false"] .subagents-flow-edge-active'),
+  ).toBeNull();
+  expect(svg!.textContent).toContain("×2");
+
+  await screen.getByRole("button", { name: "Open Researcher" }).click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: `thread:${workerA}`,
+  });
 });
