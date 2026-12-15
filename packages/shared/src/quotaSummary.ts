@@ -76,15 +76,19 @@ export interface ProviderQuotaEvaluation {
   readonly resetsAt: number;
 }
 
+function canonicalModelSlug(provider: ServerProvider, modelSlug: string): string {
+  const trimmed = modelSlug.trim();
+  if (trimmed.length === 0) return trimmed;
+  return (
+    provider.models.find((model) => model.slug === trimmed || model.aliases?.includes(trimmed))
+      ?.slug ?? trimmed
+  );
+}
+
 export function evaluateProviderQuota(input: ProviderQuotaInput): ProviderQuotaEvaluation {
   const { provider, modelSlug, profileCostTier, nowMs } = input;
   const limits = provider.usageLimits;
-  const slug =
-    modelSlug === undefined
-      ? undefined
-      : (provider.models.find(
-          (model) => model.slug === modelSlug || model.aliases?.includes(modelSlug),
-        )?.slug ?? modelSlug);
+  const slug = modelSlug === undefined ? undefined : canonicalModelSlug(provider, modelSlug);
   const reported =
     limits === undefined || limits.needsUsageAccess || limits.unavailable ? [] : limits.windows;
   // Codex spends these credits only beyond its subscription allowance.
@@ -187,7 +191,9 @@ export interface CompactQuotaItemInput {
     | ReadonlySet<ProviderInstanceId>
     | ReadonlyArray<ProviderInstanceId>
     | undefined;
-  readonly participatingModelSlugs?: ReadonlyMap<ProviderInstanceId, string> | undefined;
+  readonly participatingModelSlugs?:
+    | ReadonlyMap<ProviderInstanceId, string | ReadonlyArray<string> | ReadonlySet<string>>
+    | undefined;
   readonly modelProfiles?: CollaborationModelProfiles | undefined;
   readonly nowMs: number;
 }
@@ -205,6 +211,45 @@ function compactProviderDisplayName(provider: ServerProvider): string {
   const trimmed = provider.displayName?.trim();
   if (trimmed && trimmed.length > 0) return trimmed;
   return PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+}
+
+function normalizeParticipatingSlugs(
+  value: string | ReadonlyArray<string> | ReadonlySet<string> | undefined,
+): ReadonlyArray<string> {
+  if (value === undefined) return [];
+  const raw = typeof value === "string" ? [value] : [...value];
+  const seen = new Set<string>();
+  const slugs: string[] = [];
+  for (const slug of raw) {
+    const trimmed = slug.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    slugs.push(trimmed);
+  }
+  return slugs;
+}
+
+const QUOTA_TIGHTNESS_RANK: Readonly<Record<OrchestratorMcpQuotaStatus, number>> = {
+  healthy: 0,
+  payg: 1,
+  busy: 2,
+  low: 3,
+  unknown: 4,
+  exhausted: 5,
+};
+
+function compareQuotaTightness(
+  left: ProviderQuotaEvaluation,
+  right: ProviderQuotaEvaluation,
+): number {
+  const statusDelta =
+    QUOTA_TIGHTNESS_RANK[left.summary?.status ?? "unknown"] -
+    QUOTA_TIGHTNESS_RANK[right.summary?.status ?? "unknown"];
+  if (statusDelta !== 0) return statusDelta;
+  const usedDelta = (left.summary?.maxUsedPercent ?? -1) - (right.summary?.maxUsedPercent ?? -1);
+  if (usedDelta !== 0) return usedDelta;
+  if (left.resetsAt === right.resetsAt) return 0;
+  return left.resetsAt < right.resetsAt ? 1 : -1;
 }
 
 export function deriveCompactQuotaItems(
@@ -229,17 +274,36 @@ export function deriveCompactQuotaItems(
       !limits.unavailable &&
       limits.windows.length > 0;
     if (!isParticipating && !(provider.enabled && hasSubscriptionWindows)) continue;
-    const modelSlug = input.participatingModelSlugs?.get(provider.instanceId);
-    const profile =
-      modelSlug !== undefined && input.modelProfiles !== undefined
-        ? resolveCollaborationModelProfile(input.modelProfiles, provider.instanceId, modelSlug)
-        : undefined;
-    const summary = evaluateProviderQuota({
-      provider,
-      ...(modelSlug === undefined ? {} : { modelSlug }),
-      ...(profile === undefined ? {} : { profileCostTier: profile.costTier }),
-      nowMs: input.nowMs,
-    }).summary;
+    const rawSlugs = normalizeParticipatingSlugs(
+      input.participatingModelSlugs?.get(provider.instanceId),
+    );
+    const canonicalSlugs: string[] = [];
+    const seenSlugs = new Set<string>();
+    for (const rawSlug of rawSlugs) {
+      const canonical = canonicalModelSlug(provider, rawSlug);
+      if (canonical.length === 0 || seenSlugs.has(canonical)) continue;
+      seenSlugs.add(canonical);
+      canonicalSlugs.push(canonical);
+    }
+    let chosen: ProviderQuotaEvaluation | undefined;
+    for (const modelSlug of canonicalSlugs) {
+      const profile =
+        input.modelProfiles === undefined
+          ? undefined
+          : resolveCollaborationModelProfile(input.modelProfiles, provider.instanceId, modelSlug);
+      const candidate = evaluateProviderQuota({
+        provider,
+        modelSlug,
+        ...(profile === undefined ? {} : { profileCostTier: profile.costTier }),
+        nowMs: input.nowMs,
+      });
+      if (candidate.summary === undefined) continue;
+      if (chosen === undefined || compareQuotaTightness(candidate, chosen) > 0) {
+        chosen = candidate;
+      }
+    }
+    const evaluation = chosen ?? evaluateProviderQuota({ provider, nowMs: input.nowMs });
+    const summary = evaluation.summary;
     if (summary === undefined) continue;
     const usedPercent = summary.maxUsedPercent ?? null;
     items.push({

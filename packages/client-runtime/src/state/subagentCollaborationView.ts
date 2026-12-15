@@ -20,7 +20,7 @@ import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
 
 import { formatSubagentDisplayTitle, subagentCardPreview } from "./subagentDisplay.ts";
-import { promptTitle } from "./subagentRuntime.ts";
+import { promptTitle, type RuntimeSubagent } from "./subagentRuntime.ts";
 import {
   isSubagentShellBusyOrWaiting,
   partitionThreadSubagentsOverview,
@@ -73,6 +73,7 @@ export interface CollaborationViewInput {
   readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell> | undefined;
   readonly remoteShellsByKey?: ReadonlyMap<string, RemoteSubagentShellState> | undefined;
   readonly archivedByItemKey?: ArchivedSubagentsByItemKey | undefined;
+  readonly reopenedRemoteTaskIds?: ReadonlySet<NodeId> | undefined;
   readonly isThreadHidden?: ((threadId: ThreadId) => boolean) | undefined;
   readonly nowMs: number;
 }
@@ -174,6 +175,7 @@ export interface CollaborationFeedDirectiveItem {
   readonly to: CollaboratorIdentity;
   readonly model: string | null;
   readonly effort: string | null;
+  readonly remoteChild: OrchestrationV2RemoteTaskChild | null;
   readonly preview: string;
   readonly fullText: string;
   readonly isCompacted: boolean;
@@ -199,6 +201,7 @@ export interface CollaborationFeedReportItem {
   readonly to: CollaboratorIdentity;
   readonly status: CollaborationReportStatus;
   readonly progress: string | null;
+  readonly remoteChild: OrchestrationV2RemoteTaskChild | null;
   readonly preview: string | null;
   readonly fullText: string | null;
   readonly isCompacted: boolean;
@@ -227,6 +230,7 @@ export interface CollaborationFlowNode {
   readonly status: OrchestrationV2TurnItemStatus;
   readonly isActive: boolean;
   readonly childThreadId: ThreadId | null;
+  readonly remoteChild: OrchestrationV2RemoteTaskChild | null;
   readonly subagentId: NodeId | null;
   readonly turnCount: number;
   readonly needsAttention: boolean;
@@ -239,6 +243,7 @@ export interface CollaborationFlowEdge {
   readonly turnCount: number;
   readonly status: OrchestrationV2TurnItemStatus;
   readonly isActive: boolean;
+  readonly needsAttention: boolean;
 }
 
 export interface CollaborationFlow {
@@ -715,18 +720,18 @@ function resolveMemberTurns(input: {
 function canResumeIdle(input: {
   readonly currentThreadId: ThreadId;
   readonly childThreadId: ThreadId | null;
-  readonly latestRecord: OrchestrationV2Subagent | null;
+  readonly remoteChild: OrchestrationV2RemoteTaskChild | null;
+  readonly group: SubagentGroup | undefined;
   readonly shell: OrchestrationV2ThreadShell | null;
   readonly status: OrchestrationV2TurnItemStatus;
   readonly attention: CollaborationAttentionKind | null;
+  readonly hidden: boolean;
 }): boolean {
-  const { currentThreadId, childThreadId, latestRecord, shell, status, attention } = input;
-  if (childThreadId === null || latestRecord === null) return false;
-  if (latestRecord.origin !== "app_owned" || latestRecord.childThreadId !== childThreadId) {
-    return false;
-  }
-  if (status !== "idle" || attention !== null) return false;
-  if (shell === null) return true;
+  const { currentThreadId, childThreadId, remoteChild, group, shell, status, attention, hidden } =
+    input;
+  if (childThreadId === null || shell === null || hidden || remoteChild !== null) return false;
+  if (group === undefined) return false;
+  if (isOrchestrationV2WorkActive(status) || attention !== null) return false;
   if (shell.archivedAt !== null || shell.deletedAt !== null) return false;
   if (
     shell.lineage.parentThreadId !== currentThreadId ||
@@ -734,9 +739,23 @@ function canResumeIdle(input: {
   ) {
     return false;
   }
+  if (shell.lineage.workflowStep === true || shell.workflowRun != null) return false;
   if (isProviderNativeSubagentThread(shell)) return false;
   if (shell.handoff?.state === "departing" || shell.handoff?.state === "departed") return false;
+  const originalTaskId = shell.forkedFrom?.type === "node" ? shell.forkedFrom.nodeId : null;
+  if (originalTaskId === null) return false;
+  const hasAppOwnedProvenance = group.turns.some(
+    (turn) =>
+      turn.record.id === originalTaskId &&
+      turn.record.origin === "app_owned" &&
+      turn.record.childThreadId === childThreadId &&
+      turn.record.workflow === undefined,
+  );
+  if (!hasAppOwnedProvenance) return false;
+  if (shell.pendingRuntimeRequest !== null) return false;
   if (shell.activeRunId !== null) return false;
+  if (shell.limitRecovery?.autoResume === true) return false;
+  if (isSubagentShellActive(shell)) return false;
   return !isSubagentShellBusyOrWaiting(shell);
 }
 
@@ -748,10 +767,25 @@ interface CollaborationState {
   readonly groups: ReadonlyArray<SubagentGroup>;
   readonly localShellByKey: ReadonlyMap<string, OrchestrationV2ThreadShell | null>;
   readonly parentNodeIdByKey: ReadonlyMap<string, NodeId | null>;
+  readonly explicitParentKeyByKey: ReadonlyMap<string, string>;
+}
+
+function workflowGroupMembers(
+  group: NonNullable<ThreadSubagentOverviewRow["workflowGroup"]>,
+): ReadonlyArray<RuntimeSubagent> {
+  return [...group.phases.flatMap((phase) => phase.members), ...group.unphasedMembers];
 }
 
 function buildCollaborationState(input: CollaborationViewInput): CollaborationState {
-  const { projection, shells, remoteShellsByKey, archivedByItemKey, isThreadHidden, nowMs } = input;
+  const {
+    projection,
+    shells,
+    remoteShellsByKey,
+    archivedByItemKey,
+    isThreadHidden,
+    reopenedRemoteTaskIds,
+    nowMs,
+  } = input;
   const { thread } = projection;
   const coordinator = buildCoordinator(input);
   const goal = deriveGoal(thread, projection.messages);
@@ -759,6 +793,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     currentThreadId: thread.id,
     projection: { runs: projection.runs, subagents: projection.subagents },
     shells: shells ?? [],
+    reopenedRemoteTaskIds,
     isThreadHidden,
   });
   const shellsById = new Map<ThreadId, OrchestrationV2ThreadShell>();
@@ -780,10 +815,11 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
   const groups = groupSubagents(eligible).filter(
     (group) => group.childThreadId === null || isThreadHidden?.(group.childThreadId) !== true,
   );
-  const groupByKey = new Map(groups.map((group) => [group.key, group]));
   const members: CollaborationMember[] = [];
+  const existingKeys = new Set<string>();
   const localShellByKey = new Map<string, OrchestrationV2ThreadShell | null>();
   const parentNodeIdByKey = new Map<string, NodeId | null>();
+  const explicitParentKeyByKey = new Map<string, string>();
 
   const buildMember = (params: {
     readonly group?: SubagentGroup | undefined;
@@ -804,6 +840,12 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
         : recordFromRow !== null && group.turns.some((turn) => turn.record.id === recordFromRow.id)
           ? recordFromRow
           : group.latest;
+    const reconciledLatest =
+      latestRecord === null
+        ? null
+        : localShell !== null
+          ? reconcileProjectedSubagentWithShell(latestRecord, localShell)
+          : latestRecord;
     const remoteChild =
       latestRecord?.remoteChild ??
       group?.remoteChild ??
@@ -841,11 +883,11 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       nowMs,
     });
     let preview: string | null;
-    if (latestRecord !== null) {
+    if (reconciledLatest !== null) {
       preview = subagentCardPreview({
         status,
-        result: latestRecord.result,
-        progress: latestRecord.progress,
+        result: reconciledLatest.result,
+        progress: reconciledLatest.progress,
       });
     } else {
       const latestMessage = effectiveShell?.latestVisibleMessage ?? null;
@@ -863,6 +905,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       (group !== undefined ? thread.id : null);
     const branch = localShell?.branch ?? remoteShell?.branch ?? null;
     const archived = archivedKeys.has(key);
+    const hidden = childThreadId !== null && isThreadHidden?.(childThreadId) === true;
     return {
       key,
       identity,
@@ -876,9 +919,9 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       latest: {
         subagentId: latestRecord?.id ?? null,
         status,
-        progress: latestRecord?.progress ?? null,
-        result: latestRecord?.result ?? null,
-        error: status === "failed" ? (latestRecord?.result ?? null) : null,
+        progress: reconciledLatest?.progress ?? null,
+        result: reconciledLatest?.result ?? null,
+        error: status === "failed" ? (reconciledLatest?.result ?? null) : null,
         preview,
         startedAt: timing.startedAt,
         completedAt: timing.completedAt,
@@ -893,10 +936,12 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       isResumableIdle: canResumeIdle({
         currentThreadId: thread.id,
         childThreadId,
-        latestRecord,
+        remoteChild,
+        group,
         shell: localShell,
         status,
         attention,
+        hidden,
       }),
       branch,
       model: identity.model,
@@ -908,6 +953,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     const row = rowByKey.get(group.key);
     const member = buildMember({ group, row });
     members.push(member);
+    existingKeys.add(member.key);
     localShellByKey.set(
       member.key,
       member.childThreadId === null
@@ -923,12 +969,117 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     parentNodeIdByKey.set(member.key, latestRecord?.parentNodeId ?? null);
   }
   for (const row of overview.rows) {
-    if (groupByKey.has(row.key)) continue;
-    if (members.some((member) => member.key === row.key)) continue;
+    if (existingKeys.has(row.key)) continue;
     const member = buildMember({ row });
     members.push(member);
+    existingKeys.add(member.key);
     localShellByKey.set(member.key, row.childShell ?? null);
     parentNodeIdByKey.set(member.key, row.rawSubagent?.parentNodeId ?? null);
+  }
+  for (const row of overview.rows) {
+    if (row.workflowGroup === null || archivedKeys.has(row.key)) continue;
+    for (const member of workflowGroupMembers(row.workflowGroup)) {
+      const key =
+        member.childThreadId !== null ? `thread:${member.childThreadId}` : `subagent:${member.id}`;
+      const childThreadId =
+        member.childThreadId === null ? null : (member.childThreadId as ThreadId);
+      const localShell = childThreadId === null ? null : (shellsById.get(childThreadId) ?? null);
+      const attention = shellAttention(localShell);
+      const rawStatus = normalizeSubagentStatus(member.status);
+      const status =
+        localShell !== null &&
+        isSubagentShellActive(localShell) &&
+        !isOrchestrationV2WorkActive(rawStatus)
+          ? normalizeSubagentStatus(
+              localShell.activityRunStatus ??
+                (localShell.status === "queued" ? "pending" : localShell.status),
+            )
+          : rawStatus;
+      const startedAt = member.startedAt;
+      const completedAt = isOrchestrationV2WorkActive(status) ? null : member.completedAt;
+      const updatedAt = member.updatedAt;
+      const elapsedMs = elapsedMsFor({ status, startedAt, completedAt, updatedAt, nowMs });
+      const providerInstanceId =
+        localShell?.providerInstanceId ??
+        row.rawSubagent?.providerInstanceId ??
+        coordinator.identity.providerInstanceId;
+      const model = nonEmpty(member.model) ?? nonEmpty(localShell?.modelSelection.model) ?? null;
+      const effort =
+        nonEmpty(member.effort) ?? readSelectedEffortValue(localShell?.modelSelection) ?? null;
+      const identity: CollaboratorIdentity = {
+        kind: "subagent",
+        label: formatSubagentDisplayTitle(member.title),
+        role: nonEmpty(member.role) ?? "subagent",
+        providerInstanceId,
+        driverKind: row.rawSubagent?.driver ?? null,
+        model,
+        effort,
+        avatarUrl: null,
+        teammateId: null,
+      };
+      const subagentId = member.id as NodeId;
+      const workflowMember: CollaborationMember = {
+        key,
+        identity,
+        childThreadId,
+        remoteChild: null,
+        parentThreadId: row.childThreadId ?? thread.id,
+        subagentId,
+        subagentIds: [],
+        turnCount: 1,
+        turns: [],
+        latest: {
+          subagentId,
+          status,
+          progress: member.progress,
+          result: member.result,
+          error: status === "failed" ? (member.error ?? member.result) : null,
+          preview: subagentCardPreview({
+            status,
+            result: member.result,
+            progress: member.progress,
+          }),
+          startedAt,
+          completedAt,
+          updatedAt,
+          elapsedMs,
+        },
+        status,
+        isActive: isOrchestrationV2WorkActive(status),
+        needsAttention: attention !== null,
+        attention,
+        archived: false,
+        isResumableIdle: false,
+        branch: localShell?.branch ?? null,
+        model,
+        effort,
+      };
+      if (existingKeys.has(key)) {
+        const existingIndex = members.findIndex((candidate) => candidate.key === key);
+        const existing = existingIndex >= 0 ? members[existingIndex] : undefined;
+        if (existing !== undefined && existing.subagentId === null && existing.turns.length === 0) {
+          members[existingIndex] = workflowMember;
+          localShellByKey.set(key, localShell);
+          parentNodeIdByKey.set(key, null);
+        }
+      } else {
+        members.push(workflowMember);
+        existingKeys.add(key);
+        localShellByKey.set(key, localShell);
+        parentNodeIdByKey.set(key, null);
+      }
+      if (key !== row.key) explicitParentKeyByKey.set(key, row.key);
+    }
+  }
+  for (const rows of partitioned.visibleWorkflowMemberDescendants.values()) {
+    for (const descendantRow of rows) {
+      if (existingKeys.has(descendantRow.key)) continue;
+      const member = buildMember({ row: descendantRow });
+      members.push(member);
+      existingKeys.add(member.key);
+      localShellByKey.set(member.key, descendantRow.childShell ?? null);
+      parentNodeIdByKey.set(member.key, descendantRow.rawSubagent?.parentNodeId ?? null);
+    }
   }
   return {
     coordinator,
@@ -938,6 +1089,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     groups,
     localShellByKey,
     parentNodeIdByKey,
+    explicitParentKeyByKey,
   };
 }
 
@@ -1045,15 +1197,15 @@ export function deriveCollaborationFeed(
     string,
     {
       readonly run: OrchestrationV2Run | null;
-      readonly items: Array<{ readonly item: CollaborationFeedItem; readonly order: number }>;
+      readonly items: CollaborationFeedItem[];
     }
   >();
-  let order = 0;
 
   for (const group of state.groups) {
     const member = state.memberByKey.get(group.key);
-    if (member === undefined) continue;
+    if (member === undefined || member.archived) continue;
     const localShell = state.localShellByKey.get(group.key) ?? null;
+    const representativeId = member.subagentId;
     for (const turn of group.turns) {
       const { record } = turn;
       const run = resolveRunForRecord(record, runsById, sortedRuns);
@@ -1063,19 +1215,19 @@ export function deriveCollaborationFeed(
         (() => {
           const created = {
             run,
-            items: [] as Array<{ readonly item: CollaborationFeedItem; readonly order: number }>,
+            items: [] as CollaborationFeedItem[],
           };
           turnBuckets.set(groupKey, created);
           return created;
         })();
       const resolvedRunId = run?.id ?? record.runId;
-      const isLatestTurn = group.turns.at(-1)?.record.id === record.id;
+      const isRepresentative = representativeId !== null && record.id === representativeId;
       const recordStatus = normalizeSubagentStatus(record.status);
-      const effectiveStatus = isLatestTurn ? member.status : recordStatus;
-      const attention = isLatestTurn ? member.attention : null;
+      const effectiveStatus = isRepresentative ? member.status : recordStatus;
+      const attention = isRepresentative ? member.attention : null;
       const modelFields = turnModelAndEffort({
         record,
-        selectionShell: isLatestTurn ? localShell : null,
+        selectionShell: isRepresentative ? localShell : null,
         fallbackIdentity: member.identity,
       });
       const turnIdentity: CollaboratorIdentity = {
@@ -1089,6 +1241,7 @@ export function deriveCollaborationFeed(
       const cleanedPrompt = cleanCollaborationText(record.prompt);
       const directivePreview =
         buildTextPreview(cleanedPrompt, 3) || cleanCollaborationText(nonEmpty(record.title) ?? "");
+      const remoteChild = record.remoteChild ?? member.remoteChild ?? null;
       const directive: CollaborationFeedDirectiveItem = {
         id: `directive:${record.id}`,
         kind: "directive",
@@ -1102,14 +1255,15 @@ export function deriveCollaborationFeed(
         to: turnIdentity,
         model: modelFields.model,
         effort: modelFields.effort,
+        remoteChild,
         preview: directivePreview,
-        fullText: cleanedPrompt,
+        fullText: record.prompt,
         isCompacted: record.promptOmitted === true,
         timestamp: directiveTimestamp,
       };
-      bucket.items.push({ item: directive, order: order++ });
+      bucket.items.push(directive);
 
-      const latest = isLatestTurn ? member.latest : null;
+      const latest = isRepresentative ? member.latest : null;
       const timing =
         latest !== null
           ? {
@@ -1163,28 +1317,27 @@ export function deriveCollaborationFeed(
         to: coordinator.identity,
         status: reportStatus,
         progress: reportActive ? cleanedProgress || null : null,
+        remoteChild,
         preview: reportPreview || null,
-        fullText: reportActive ? null : cleanedDetail || null,
+        fullText: reportActive ? null : rawDetail.length > 0 ? rawDetail : null,
         isCompacted: record.resultOmitted === true,
         elapsedMs: timing.elapsedMs,
         timestamp: reportTimestamp,
       };
-      bucket.items.push({ item: report, order: order++ });
+      bucket.items.push(report);
     }
   }
 
   const turns: CollaborationFeedTurn[] = [];
   for (const [key, bucket] of turnBuckets) {
     if (bucket.items.length === 0) continue;
-    const items = [...bucket.items]
-      .sort(
-        (left, right) =>
-          Date.parse(left.item.timestamp) - Date.parse(right.item.timestamp) ||
-          (left.item.kind === right.item.kind ? 0 : left.item.kind === "directive" ? -1 : 1) ||
-          left.item.memberTurnIndex - right.item.memberTurnIndex ||
-          left.item.id.localeCompare(right.item.id),
-      )
-      .map((entry) => entry.item);
+    const items = [...bucket.items].sort(
+      (left, right) =>
+        Date.parse(left.timestamp) - Date.parse(right.timestamp) ||
+        (left.kind === right.kind ? 0 : left.kind === "directive" ? -1 : 1) ||
+        left.memberTurnIndex - right.memberTurnIndex ||
+        left.id.localeCompare(right.id),
+    );
     const startedAt =
       runStartIso(bucket.run) ??
       items.reduce<string | null>(
@@ -1246,6 +1399,10 @@ export function filterCollaborationFeed(
   return filtered;
 }
 
+function isFlowEdgeActive(status: OrchestrationV2TurnItemStatus): boolean {
+  return status === "running" || status === "waiting";
+}
+
 export function deriveCollaborationFlow(input: CollaborationViewInput): CollaborationFlow {
   const state = buildCollaborationState(input);
   const visibleMembers = state.members.filter((member) => !member.archived);
@@ -1260,7 +1417,19 @@ export function deriveCollaborationFlow(input: CollaborationViewInput): Collabor
   const parentOf = new Map<string, string>();
   for (const member of visibleMembers) {
     let parentKey: string | null = null;
-    if (member.parentThreadId !== null && member.parentThreadId !== input.projection.thread.id) {
+    const explicitParent = state.explicitParentKeyByKey.get(member.key);
+    if (
+      explicitParent !== undefined &&
+      explicitParent !== member.key &&
+      memberKeys.has(explicitParent)
+    ) {
+      parentKey = explicitParent;
+    }
+    if (
+      parentKey === null &&
+      member.parentThreadId !== null &&
+      member.parentThreadId !== input.projection.thread.id
+    ) {
       const viaThread = threadAlias.get(member.parentThreadId);
       if (viaThread !== undefined && viaThread !== member.key) parentKey = viaThread;
     }
@@ -1310,6 +1479,7 @@ export function deriveCollaborationFlow(input: CollaborationViewInput): Collabor
     status: member.status,
     isActive: member.isActive,
     childThreadId: member.childThreadId,
+    remoteChild: member.remoteChild,
     subagentId: member.subagentId,
     turnCount: member.turnCount,
     needsAttention: member.needsAttention,
@@ -1326,6 +1496,7 @@ export function deriveCollaborationFlow(input: CollaborationViewInput): Collabor
     status: state.coordinator.status,
     isActive: state.coordinator.isActive,
     childThreadId: null,
+    remoteChild: null,
     subagentId: null,
     turnCount: 0,
     needsAttention: false,
@@ -1339,7 +1510,8 @@ export function deriveCollaborationFlow(input: CollaborationViewInput): Collabor
       toId: node.id,
       turnCount: member.turnCount,
       status: member.status,
-      isActive: member.isActive,
+      isActive: isFlowEdgeActive(member.status),
+      needsAttention: member.needsAttention,
     };
   });
   return { nodes: [coordinatorNode, ...memberNodes], edges };

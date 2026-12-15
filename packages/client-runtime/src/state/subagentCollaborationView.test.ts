@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -230,6 +231,7 @@ describe("deriveCollaborationOverview", () => {
     });
     const idleShell = makeShell("thread-idle", {
       status: "idle",
+      forkedFrom: { type: "node", nodeId: NodeId.make("agent-idle") },
       latestRunId: RunId.make("child-run-1"),
       latestRunCompletedAt: at("2026-06-20T00:05:00.000Z"),
     });
@@ -350,6 +352,122 @@ describe("deriveCollaborationOverview", () => {
       "subagent:native-2",
     ]);
   });
+
+  it("classifies resumable idle workers by shell eligibility while keeping turn outcomes", () => {
+    const usableShell = (
+      id: string,
+      taskId: string,
+      extra: Partial<OrchestrationV2ThreadShell> = {},
+    ) =>
+      makeShell(id, {
+        forkedFrom: { type: "node", nodeId: NodeId.make(taskId) },
+        latestRunId: RunId.make("child-run-1"),
+        latestRunStartedAt: at("2026-06-20T00:01:00.000Z"),
+        latestRunCompletedAt: at("2026-06-20T00:02:00.000Z"),
+        updatedAt: at("2026-06-20T00:02:00.000Z"),
+        ...extra,
+      });
+    const completedChild = ThreadId.make("thread-res-completed");
+    const failedChild = ThreadId.make("thread-res-failed");
+    const overview = deriveCollaborationOverview({
+      projection: makeProjection({
+        subagents: [
+          makeSubagent({
+            id: "agent-res-completed",
+            childThreadId: completedChild,
+            status: "completed",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: at("2026-06-20T00:02:00.000Z"),
+            updatedAt: at("2026-06-20T00:02:00.000Z"),
+          }),
+          makeSubagent({
+            id: "agent-res-failed",
+            childThreadId: failedChild,
+            status: "failed",
+            result: "boom",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: at("2026-06-20T00:02:00.000Z"),
+            updatedAt: at("2026-06-20T00:02:00.000Z"),
+          }),
+          makeSubagent({
+            id: "agent-no-shell",
+            childThreadId: ThreadId.make("thread-no-shell"),
+            status: "completed",
+          }),
+          makeSubagent({
+            id: "agent-no-prov",
+            childThreadId: ThreadId.make("thread-no-prov"),
+            status: "completed",
+          }),
+          makeSubagent({
+            id: "agent-auto",
+            childThreadId: ThreadId.make("thread-auto"),
+            status: "completed",
+          }),
+          makeSubagent({
+            id: "agent-active",
+            childThreadId: ThreadId.make("thread-active"),
+            status: "running",
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:03:00.000Z"),
+          }),
+        ],
+      }),
+      shells: [
+        usableShell("thread-res-completed", "agent-res-completed"),
+        usableShell("thread-res-failed", "agent-res-failed"),
+        makeShell("thread-no-prov"),
+        usableShell("thread-auto", "agent-auto", {
+          limitRecovery: {
+            runId: RunId.make("child-run-1"),
+            resetAt: "2026-06-20T01:00:00.000Z",
+            autoResume: true,
+          },
+        }),
+        usableShell("thread-active", "agent-active", {
+          status: "running",
+          activityRunStatus: "running",
+          activityRunStartedAt: at("2026-06-20T00:02:00.000Z"),
+          latestRunCompletedAt: null,
+          updatedAt: at("2026-06-20T00:03:00.000Z"),
+        }),
+      ],
+      nowMs,
+    });
+
+    const idleByKey = new Map(overview.buckets.idle.map((member) => [member.key, member]));
+    expect([...idleByKey.keys()].sort()).toEqual([
+      "thread:thread-res-completed",
+      "thread:thread-res-failed",
+    ]);
+    expect(idleByKey.get("thread:thread-res-completed")).toMatchObject({
+      isResumableIdle: true,
+      status: "completed",
+    });
+    expect(idleByKey.get("thread:thread-res-failed")).toMatchObject({
+      isResumableIdle: true,
+      status: "failed",
+    });
+    expect(overview.buckets.working.map((member) => member.key)).toEqual(["thread:thread-active"]);
+    expect(overview.buckets.settled.map((member) => member.key).sort()).toEqual([
+      "thread:thread-auto",
+      "thread:thread-no-prov",
+      "thread:thread-no-shell",
+    ]);
+    expect(overview.counts).toEqual({
+      needsAttention: 0,
+      working: 1,
+      idle: 2,
+      completed: 3,
+      failed: 0,
+      total: 6,
+      archived: 0,
+    });
+    const counts = overview.counts;
+    expect(
+      counts.needsAttention + counts.working + counts.idle + counts.completed + counts.failed,
+    ).toBe(counts.total);
+  });
 });
 
 describe("deriveCollaborationFeed", () => {
@@ -367,9 +485,9 @@ describe("deriveCollaborationFeed", () => {
             runId: RunId.make("run-1"),
             childThreadId,
             prompt:
-              "Requested model gpt-5.4; the provider reported running medium.\n# Inspect\n**Fix** [auth](https://example.com)\nLine 3\nLine 4",
+              "Requested model gpt-5.4; the provider reported running medium.\n# Inspect\n- **Fix** [auth](https://example.com) with `code`\nLine 3\nLine 4",
             status: "completed",
-            result: "All **done**\nSecond line",
+            result: "All **done**\n- Second line",
             startedAt: at("2026-06-20T00:00:00.000Z"),
             completedAt: at("2026-06-20T00:05:00.000Z"),
             updatedAt: at("2026-06-20T00:05:00.000Z"),
@@ -382,7 +500,7 @@ describe("deriveCollaborationFeed", () => {
             prompt: "",
             promptOmitted: true,
             status: "failed",
-            result: "Error: **boom**\nLine 2",
+            result: "Error: **boom**\n- Line 2",
             startedAt: at("2026-06-20T00:01:00.000Z"),
             completedAt: at("2026-06-20T00:02:00.000Z"),
             updatedAt: at("2026-06-20T00:02:00.000Z"),
@@ -418,8 +536,10 @@ describe("deriveCollaborationFeed", () => {
       model: "gpt-5.4",
       timestamp: "2026-06-20T00:00:00.000Z",
       isCompacted: false,
-      fullText: "Inspect\nFix auth\nLine 3\nLine 4",
-      preview: "Inspect\nFix auth\nLine 3",
+      fullText:
+        "Requested model gpt-5.4; the provider reported running medium.\n# Inspect\n- **Fix** [auth](https://example.com) with `code`\nLine 3\nLine 4",
+      preview: "Inspect\nFix auth with code\nLine 3",
+      remoteChild: null,
     });
     const directive2 = run1Items.find((item) => item.id === "directive:agent-2");
     expect(directive2).toMatchObject({
@@ -427,18 +547,21 @@ describe("deriveCollaborationFeed", () => {
       isCompacted: true,
       fullText: "",
       preview: "Worker Two",
+      remoteChild: null,
     });
     expect(run1Items.find((item) => item.id === "report:agent-1")).toMatchObject({
       kind: "report",
       status: "completed",
       preview: "All done\nSecond line",
-      fullText: "All done\nSecond line",
+      fullText: "All **done**\n- Second line",
+      remoteChild: null,
     });
     expect(run1Items.find((item) => item.id === "report:agent-2")).toMatchObject({
       kind: "report",
       status: "failed",
       preview: "Error: boom\nLine 2",
-      fullText: "Error: boom\nLine 2",
+      fullText: "Error: **boom**\n- Line 2",
+      remoteChild: null,
     });
 
     const run2Items = feed[1]!.items;
@@ -466,6 +589,143 @@ describe("deriveCollaborationFeed", () => {
       "agent-3",
     ]);
     expect(filterCollaborationFeed(feed, "all")).toBe(feed);
+  });
+
+  it("isolates a queued follow-up from the active representative turn progress", () => {
+    const childThreadId = ThreadId.make("thread-queued");
+    const feed = deriveCollaborationFeed({
+      projection: makeProjection({
+        runs: [
+          makeRun("run-1", 1, "running", "2026-06-20T00:00:00.000Z"),
+          makeRun("run-2", 2, "running", "2026-06-20T00:05:00.000Z"),
+        ],
+        subagents: [
+          makeSubagent({
+            id: "agent-first",
+            runId: RunId.make("run-1"),
+            childThreadId,
+            status: "running",
+            progress: "First is running",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:01:00.000Z"),
+          }),
+          makeSubagent({
+            id: "agent-queued",
+            runId: RunId.make("run-2"),
+            childThreadId,
+            status: "pending",
+            startedAt: at("2026-06-20T00:05:00.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:05:00.000Z"),
+          }),
+        ],
+      }),
+      nowMs,
+    });
+
+    expect(feed[0]?.items.find((item) => item.id === "report:agent-first")).toMatchObject({
+      status: "working",
+      progress: "First is running",
+      preview: "First is running",
+    });
+    expect(feed[1]?.items.find((item) => item.id === "report:agent-queued")).toMatchObject({
+      status: "working",
+      progress: null,
+      preview: null,
+      fullText: null,
+    });
+  });
+
+  it("does not inherit a previous delegation result for a newer manual child run", () => {
+    const childThreadId = ThreadId.make("thread-manual");
+    const feed = deriveCollaborationFeed({
+      projection: makeProjection({
+        runs: [makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z")],
+        subagents: [
+          makeSubagent({
+            id: "agent-delegated",
+            childThreadId,
+            prompt: "Do work",
+            status: "completed",
+            result: "Old delegation result",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: at("2026-06-20T00:05:00.000Z"),
+            updatedAt: at("2026-06-20T00:05:00.000Z"),
+          }),
+        ],
+      }),
+      shells: [
+        makeShell("thread-manual", {
+          forkedFrom: { type: "node", nodeId: NodeId.make("agent-delegated") },
+          status: "running",
+          activityRunStatus: "running",
+          activityRunStartedAt: at("2026-06-20T00:10:00.000Z"),
+          latestRunRequestedAt: at("2026-06-20T00:10:00.000Z"),
+          latestRunStartedAt: at("2026-06-20T00:10:00.000Z"),
+          latestRunCompletedAt: null,
+          updatedAt: at("2026-06-20T00:12:00.000Z"),
+        }),
+      ],
+      nowMs,
+    });
+
+    expect(feed[0]?.items.find((item) => item.id === "report:agent-delegated")).toMatchObject({
+      status: "working",
+      progress: null,
+      preview: null,
+      fullText: null,
+    });
+  });
+
+  it("carries remoteChild on feed items and aligns reopened remote status with overview", () => {
+    const remoteChild = {
+      environmentId: EnvironmentId.make("remote-env"),
+      threadId: ThreadId.make("remote-thread"),
+      label: "Remote host",
+    };
+    const input = {
+      projection: makeProjection({
+        runs: [makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z")],
+        subagents: [
+          makeSubagent({
+            id: "agent-remote",
+            childThreadId: null,
+            remoteChild,
+            prompt: "Remote work",
+            status: "completed",
+            result: "Remote result",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: at("2026-06-20T00:05:00.000Z"),
+            updatedAt: at("2026-06-20T00:05:00.000Z"),
+          }),
+        ],
+      }),
+      nowMs,
+    };
+    const settled = deriveCollaborationFeed(input);
+    expect(settled[0]?.items.find((item) => item.id === "directive:agent-remote")).toMatchObject({
+      remoteChild,
+    });
+    expect(settled[0]?.items.find((item) => item.id === "report:agent-remote")).toMatchObject({
+      status: "completed",
+      remoteChild,
+      fullText: "Remote result",
+    });
+
+    const reopenedRemoteTaskIds = new Set([NodeId.make("agent-remote")]);
+    const reopened = deriveCollaborationFeed({ ...input, reopenedRemoteTaskIds });
+    expect(reopened[0]?.items.find((item) => item.id === "report:agent-remote")).toMatchObject({
+      status: "working",
+      remoteChild,
+      fullText: null,
+    });
+    const overview = deriveCollaborationOverview({ ...input, reopenedRemoteTaskIds });
+    expect(overview.buckets.working[0]).toMatchObject({
+      key: "remote:remote-env:remote-thread",
+      status: "running",
+      remoteChild,
+    });
   });
 });
 
@@ -539,6 +799,7 @@ describe("deriveCollaborationFlow", () => {
       turnCount: 1,
       status: "running",
       isActive: true,
+      needsAttention: false,
     });
     const grandchildEdge = flow.edges.find((edge) => edge.toId === `thread:${grandchildId}`);
     expect(grandchildEdge?.fromId).toBe("thread:thread-child-a");
@@ -596,6 +857,176 @@ describe("deriveCollaborationFlow", () => {
     expect(byId.has("thread:cycle-b")).toBe(true);
     expect(flow.edges.every((edge) => edge.isActive === false)).toBe(true);
   });
+
+  it("keeps pending edges static and surfaces attention on the edge", () => {
+    const pendingChild = ThreadId.make("thread-pending");
+    const attentionChild = ThreadId.make("thread-attention");
+    const flow = deriveCollaborationFlow({
+      projection: makeProjection({
+        subagents: [
+          makeSubagent({
+            id: "agent-pending",
+            childThreadId: pendingChild,
+            status: "pending",
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:01:00.000Z"),
+          }),
+          makeSubagent({
+            id: "agent-attention",
+            childThreadId: attentionChild,
+            status: "waiting",
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:02:00.000Z"),
+          }),
+        ],
+      }),
+      shells: [
+        makeShell("thread-attention", {
+          status: "waiting",
+          activityRunStatus: "waiting",
+          pendingRuntimeRequest: {
+            id: "req-attention" as never,
+            kind: "permission",
+            createdAt: at("2026-06-20T00:02:00.000Z"),
+          },
+        }),
+      ],
+      nowMs,
+    });
+    const pendingEdge = flow.edges.find((edge) => edge.toId === `thread:${pendingChild}`);
+    expect(pendingEdge).toMatchObject({
+      status: "pending",
+      isActive: false,
+      needsAttention: false,
+    });
+    const attentionEdge = flow.edges.find((edge) => edge.toId === `thread:${attentionChild}`);
+    expect(attentionEdge).toMatchObject({
+      status: "waiting",
+      isActive: true,
+      needsAttention: true,
+    });
+  });
+
+  it("includes workflow member branches and descendants in the flow graph", () => {
+    const alphaId = ThreadId.make("thread-wf-alpha");
+    const betaId = ThreadId.make("thread-wf-beta");
+    const grandchildId = ThreadId.make("thread-wf-grandchild");
+    const flow = deriveCollaborationFlow({
+      projection: makeProjection({
+        subagents: [
+          makeSubagent({
+            id: "workflow-coordinator",
+            childThreadId: null,
+            origin: "provider_native",
+            title: "Workflow",
+            prompt: "Run workflow",
+            status: "running",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:01:00.000Z"),
+            workflow: {
+              name: "Plan",
+              phases: [{ index: 0, title: "Alpha" }],
+              agents: [
+                {
+                  index: 0,
+                  label: "alpha",
+                  childThreadId: alphaId,
+                  state: "running",
+                  phaseIndex: 0,
+                  phaseTitle: "Alpha",
+                  model: "gpt-5.4",
+                },
+                {
+                  index: 1,
+                  label: "beta",
+                  childThreadId: betaId,
+                  state: "completed",
+                  phaseIndex: 0,
+                  phaseTitle: "Alpha",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+      shells: [
+        makeShell("thread-wf-alpha", {
+          status: "running",
+          activityRunStatus: "running",
+          activityRunStartedAt: at("2026-06-20T00:00:00.000Z"),
+          latestRunCompletedAt: null,
+        }),
+        makeShell("thread-wf-beta", { status: "idle" }),
+        makeShell("thread-wf-grandchild", {
+          lineage: {
+            rootThreadId: parentThreadId,
+            parentThreadId: alphaId,
+            relationshipToParent: "subagent",
+          },
+          status: "running",
+          activityRunStatus: "running",
+          activityRunStartedAt: at("2026-06-20T00:01:00.000Z"),
+          latestRunCompletedAt: null,
+        }),
+      ],
+      nowMs,
+    });
+    const node = (id: string) => flow.nodes.find((entry) => entry.id === id);
+    expect(node("subagent:workflow-coordinator")).toMatchObject({
+      depth: 1,
+      parentId: "coordinator",
+    });
+    expect(node(`thread:${alphaId}`)).toMatchObject({
+      depth: 2,
+      parentId: "subagent:workflow-coordinator",
+      status: "running",
+      isActive: true,
+    });
+    expect(node(`thread:${betaId}`)).toMatchObject({
+      depth: 2,
+      parentId: "subagent:workflow-coordinator",
+      status: "completed",
+    });
+    expect(node(`thread:${grandchildId}`)).toMatchObject({
+      depth: 3,
+      parentId: `thread:${alphaId}`,
+    });
+    expect(flow.edges.find((edge) => edge.toId === `thread:${alphaId}`)).toMatchObject({
+      fromId: "subagent:workflow-coordinator",
+      status: "running",
+      isActive: true,
+    });
+  });
+
+  it("carries remoteChild on flow nodes", () => {
+    const remoteChild = {
+      environmentId: EnvironmentId.make("remote-env"),
+      threadId: ThreadId.make("remote-thread"),
+      label: "Remote host",
+    };
+    const flow = deriveCollaborationFlow({
+      projection: makeProjection({
+        subagents: [
+          makeSubagent({
+            id: "agent-remote",
+            childThreadId: null,
+            remoteChild,
+            status: "running",
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:02:00.000Z"),
+          }),
+        ],
+      }),
+      nowMs,
+    });
+    expect(flow.nodes.find((node) => node.id === "remote:remote-env:remote-thread")).toMatchObject({
+      remoteChild,
+      depth: 1,
+      parentId: "coordinator",
+    });
+    expect(flow.nodes.find((node) => node.id === "coordinator")?.remoteChild).toBeNull();
+  });
 });
 
 describe("collaboration archive watermarks", () => {
@@ -614,7 +1045,7 @@ describe("collaboration archive watermarks", () => {
       latestRunCompletedAt: at("2026-06-20T00:05:00.000Z"),
       updatedAt: at("2026-06-20T00:05:00.000Z"),
     });
-    const archivedOverview = deriveCollaborationOverview({
+    const archivedInput = {
       projection: makeProjection({
         subagents: [
           makeSubagent({
@@ -630,14 +1061,16 @@ describe("collaboration archive watermarks", () => {
       shells: [baseShell],
       archivedByItemKey,
       nowMs,
-    });
+    };
+    const archivedOverview = deriveCollaborationOverview(archivedInput);
     expect(archivedOverview.buckets.settled).toHaveLength(0);
     expect(archivedOverview.archived.map((member) => member.key)).toEqual([
       "thread:thread-archived",
     ]);
     expect(archivedOverview.counts).toMatchObject({ total: 0, archived: 1 });
+    expect(deriveCollaborationFeed(archivedInput)).toEqual([]);
 
-    const resurfaced = deriveCollaborationOverview({
+    const resurfacedInput = {
       projection: makeProjection({
         runs: [
           makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z"),
@@ -675,10 +1108,16 @@ describe("collaboration archive watermarks", () => {
       ],
       archivedByItemKey,
       nowMs,
-    });
+    };
+    const resurfaced = deriveCollaborationOverview(resurfacedInput);
     expect(resurfaced.archived).toHaveLength(0);
     expect(resurfaced.buckets.settled).toHaveLength(1);
     expect(resurfaced.buckets.settled[0]?.turnCount).toBe(2);
     expect(resurfaced.counts.archived).toBe(0);
+    const feed = deriveCollaborationFeed(resurfacedInput);
+    const feedSubagentIds = feed.flatMap((turn) =>
+      turn.items.filter((item) => item.kind === "directive").map((item) => item.subagentId),
+    );
+    expect(feedSubagentIds).toEqual(["agent-1", "agent-2"]);
   });
 });

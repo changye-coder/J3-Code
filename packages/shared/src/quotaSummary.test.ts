@@ -193,4 +193,97 @@ describe("quotaSummary", () => {
     expect(items[0]?.status).toBe("exhausted");
     expect(items[0]?.remainingPercent).toBe(0);
   });
+
+  it("canonicalizes model aliases before profile lookup", () => {
+    const aliased = provider("aliased", undefined, {
+      displayName: "Aliased",
+      models: [
+        {
+          slug: "gemini-2.5-pro",
+          name: "Gemini",
+          isCustom: false,
+          capabilities: null,
+          aliases: ["Gemini Pro"],
+        },
+      ],
+    });
+    const items = deriveCompactQuotaItems({
+      providers: [aliased],
+      participatingInstanceIds: [aliased.instanceId],
+      participatingModelSlugs: new Map([[aliased.instanceId, "Gemini Pro"]]),
+      modelProfiles: {
+        "gemini-2.5-pro": {
+          tier: "balanced",
+          costTier: "payg",
+          strengths: [],
+          updatedAt: at(0),
+        },
+      },
+      nowMs,
+    });
+    expect(items).toEqual([
+      {
+        providerInstanceId: aliased.instanceId,
+        displayName: "Aliased",
+        status: "payg",
+        usedPercent: null,
+        remainingPercent: null,
+        resetsIn: null,
+        stale: false,
+      },
+    ]);
+  });
+
+  it("selects the tightest participating model and falls back to provider-level quota", () => {
+    const multi = provider("multi", undefined, {
+      displayName: "Multi",
+      models: [
+        { slug: "model-a", name: "Model A", isCustom: false, capabilities: null },
+        {
+          slug: "model-b",
+          name: "Model B",
+          isCustom: false,
+          capabilities: null,
+          aliases: ["Model B"],
+        },
+      ],
+      usageLimits: {
+        checkedAt: at(0),
+        windows: [
+          window(30, { modelIds: ["model-a"], resetsAt: at(5 * hour) }),
+          window(90, { modelIds: ["model-b"], resetsAt: at(2 * hour) }),
+        ],
+      },
+    });
+    const tightest = deriveCompactQuotaItems({
+      providers: [multi],
+      participatingInstanceIds: [multi.instanceId],
+      participatingModelSlugs: new Map([[multi.instanceId, ["model-a", "Model B"]]]),
+      nowMs,
+    });
+    expect(tightest).toHaveLength(1);
+    expect(tightest[0]).toMatchObject({
+      status: "low",
+      usedPercent: 90,
+      remainingPercent: 10,
+      resetsIn: "2h",
+    });
+
+    const fallback = provider("fallback", undefined, {
+      displayName: "Fallback",
+      models: [{ slug: "model-c", name: "Model C", isCustom: false, capabilities: null }],
+      usageLimits: {
+        checkedAt: at(0),
+        windows: [window(60, { modelIds: ["other"] })],
+      },
+    });
+    const fallbackItems = deriveCompactQuotaItems({
+      providers: [fallback],
+      participatingInstanceIds: [fallback.instanceId],
+      participatingModelSlugs: new Map([[fallback.instanceId, new Set(["model-c"])]]),
+      nowMs,
+    });
+    expect(fallbackItems).toHaveLength(1);
+    expect(fallbackItems[0]).toMatchObject({ status: "busy", usedPercent: 60 });
+  });
 });
