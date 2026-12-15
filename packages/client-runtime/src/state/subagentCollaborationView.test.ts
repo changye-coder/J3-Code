@@ -591,6 +591,74 @@ describe("deriveCollaborationFeed", () => {
     expect(filterCollaborationFeed(feed, "all")).toBe(feed);
   });
 
+  it("renumbers visible turns contiguously while keeping run ids and original run order", () => {
+    const feed = deriveCollaborationFeed({
+      projection: makeProjection({
+        runs: [
+          makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z"),
+          makeRun("run-2", 2, "completed", "2026-06-20T00:01:00.000Z"),
+          makeRun("run-4", 4, "completed", "2026-06-20T00:04:00.000Z"),
+          makeRun("run-7", 7, "running", "2026-06-20T00:07:00.000Z"),
+        ],
+        subagents: [
+          makeSubagent({
+            id: "agent-a",
+            runId: RunId.make("run-2"),
+            childThreadId: ThreadId.make("thread-worker-a"),
+            prompt: "First",
+            status: "completed",
+            startedAt: at("2026-06-20T00:01:00.000Z"),
+            completedAt: at("2026-06-20T00:02:00.000Z"),
+            updatedAt: at("2026-06-20T00:02:00.000Z"),
+          }),
+          makeSubagent({
+            id: "agent-b",
+            runId: RunId.make("run-4"),
+            childThreadId: ThreadId.make("thread-worker-b"),
+            prompt: "Second",
+            status: "failed",
+            result: "boom",
+            startedAt: at("2026-06-20T00:04:00.000Z"),
+            completedAt: at("2026-06-20T00:05:00.000Z"),
+            updatedAt: at("2026-06-20T00:05:00.000Z"),
+          }),
+          makeSubagent({
+            id: "agent-c",
+            runId: RunId.make("run-7"),
+            childThreadId: ThreadId.make("thread-worker-c"),
+            prompt: "Third",
+            status: "running",
+            progress: "halfway",
+            startedAt: at("2026-06-20T00:07:00.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:08:00.000Z"),
+          }),
+        ],
+      }),
+      nowMs,
+    });
+
+    expect(feed.map((turn) => [turn.turnOrdinal, turn.runId, turn.dispatchCount])).toEqual([
+      [1, "run-2", 1],
+      [2, "run-4", 1],
+      [3, "run-7", 1],
+    ]);
+    for (const turn of feed) {
+      expect(turn.items.length).toBeGreaterThan(0);
+      expect(turn.items.every((item) => item.turnOrdinal === turn.turnOrdinal)).toBe(true);
+      expect(turn.items.every((item) => item.runId === turn.runId)).toBe(true);
+    }
+
+    const filtered = filterCollaborationFeed(feed, "active_and_errors");
+    expect(filtered.map((turn) => [turn.turnOrdinal, turn.runId])).toEqual([
+      [2, "run-4"],
+      [3, "run-7"],
+    ]);
+    expect(
+      filtered.every((turn) => turn.items.every((i) => i.turnOrdinal === turn.turnOrdinal)),
+    ).toBe(true);
+  });
+
   it("isolates a queued follow-up from the active representative turn progress", () => {
     const childThreadId = ThreadId.make("thread-queued");
     const feed = deriveCollaborationFeed({

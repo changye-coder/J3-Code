@@ -527,7 +527,7 @@ export function CollaborationModelProfilesSection({
                       )}
                     </TableCell>
                     <TableCell>
-                      <div className="max-w-56 whitespace-normal text-muted-foreground">
+                      <div className="min-w-40 max-w-72 whitespace-normal text-muted-foreground">
                         {row.kind === "configured" && row.profile.note ? row.profile.note : "-"}
                       </div>
                     </TableCell>
@@ -537,7 +537,7 @@ export function CollaborationModelProfilesSection({
                           <>
                             <Button
                               size="xs"
-                              variant="ghost"
+                              variant="outline"
                               disabled={!canWrite}
                               aria-label={gt`Edit profile for ${{ key: row.key }}`}
                               onClick={() => setSession({ kind: "edit", key: row.key })}
@@ -546,7 +546,7 @@ export function CollaborationModelProfilesSection({
                             </Button>
                             <Button
                               size="xs"
-                              variant="ghost"
+                              variant="outline"
                               disabled={!canWrite}
                               aria-label={gt`Reset profile for ${{ key: row.key }}`}
                               onClick={() => resetProfile(row.key)}

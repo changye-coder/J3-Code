@@ -1328,7 +1328,10 @@ export function deriveCollaborationFeed(
     }
   }
 
-  const turns: CollaborationFeedTurn[] = [];
+  const drafts: Array<{
+    readonly run: OrchestrationV2Run | null;
+    readonly turn: CollaborationFeedTurn;
+  }> = [];
   for (const [key, bucket] of turnBuckets) {
     if (bucket.items.length === 0) continue;
     const items = [...bucket.items].sort(
@@ -1347,26 +1350,42 @@ export function deriveCollaborationFeed(
             : earliest,
         null,
       );
-    turns.push({
-      id: `turn:${key}`,
-      turnOrdinal: bucket.run?.ordinal ?? null,
-      runId: bucket.run?.id ?? null,
-      startedAt,
-      dispatchCount: items.filter((item) => item.kind === "directive").length,
-      items,
+    drafts.push({
+      run: bucket.run,
+      turn: {
+        id: `turn:${key}`,
+        turnOrdinal: bucket.run?.ordinal ?? null,
+        runId: bucket.run?.id ?? null,
+        startedAt,
+        dispatchCount: items.filter((item) => item.kind === "directive").length,
+        items,
+      },
     });
   }
-  return turns.sort((left, right) => {
-    if (left.turnOrdinal !== right.turnOrdinal) {
-      if (left.turnOrdinal === null) return 1;
-      if (right.turnOrdinal === null) return -1;
-      return left.turnOrdinal - right.turnOrdinal;
+  drafts.sort((left, right) => {
+    const leftOrdinal = left.run?.ordinal ?? null;
+    const rightOrdinal = right.run?.ordinal ?? null;
+    if (leftOrdinal !== rightOrdinal) {
+      if (leftOrdinal === null) return 1;
+      if (rightOrdinal === null) return -1;
+      return leftOrdinal - rightOrdinal;
     }
     return (
-      (left.startedAt === null ? 0 : Date.parse(left.startedAt)) -
-        (right.startedAt === null ? 0 : Date.parse(right.startedAt)) ||
-      left.id.localeCompare(right.id)
+      (left.turn.startedAt === null ? 0 : Date.parse(left.turn.startedAt)) -
+        (right.turn.startedAt === null ? 0 : Date.parse(right.turn.startedAt)) ||
+      left.turn.id.localeCompare(right.turn.id)
     );
+  });
+  // Runs without dispatches are omitted from Feed, so raw run ordinals jump; number the visible
+  // turns 1..N instead while keeping runId.
+  let nextOrdinal = 1;
+  return drafts.map(({ run, turn }) => {
+    const turnOrdinal = run === null ? null : nextOrdinal++;
+    return {
+      ...turn,
+      turnOrdinal,
+      items: turn.items.map((item): CollaborationFeedItem => ({ ...item, turnOrdinal })),
+    };
   });
 }
 

@@ -287,13 +287,22 @@ function OverviewBriefCard(props: {
         <span className="text-3xs font-medium tracking-wide text-muted-foreground uppercase">
           <T>Goal</T>
         </span>
-        <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
-          {props.overview.goal ?? (
+        {props.overview.goal !== null ? (
+          <SharedTooltipTrigger
+            render={
+              <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
+                {props.overview.goal}
+              </p>
+            }
+            label={props.overview.goal}
+          />
+        ) : (
+          <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
             <span className="font-normal text-muted-foreground">
               <T>No goal recorded yet</T>
             </span>
-          )}
-        </p>
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-1">
