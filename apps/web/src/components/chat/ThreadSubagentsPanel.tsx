@@ -17,10 +17,12 @@ import { deriveThreadSubagentsOverview } from "@t3tools/client-runtime/state/thr
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  type NodeId,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArchiveIcon, BotIcon } from "lucide-react";
 import { useState } from "react";
@@ -232,45 +234,80 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     shells: descendantShells,
     remoteShellsByKey: remoteSubagentShells,
     archivedByItemKey,
+    reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden,
     nowMs,
   };
-  const collabOverview = deriveCollaborationOverview(collaborationInput);
-  const collabFeed = activeTab === "feed" ? deriveCollaborationFeed(collaborationInput) : [];
+  const collabOverview =
+    activeTab === "overview" ? deriveCollaborationOverview(collaborationInput) : null;
+  const collabFeed = activeTab === "feed" ? deriveCollaborationFeed(collaborationInput) : null;
   const collabFlow = activeTab === "flow" ? deriveCollaborationFlow(collaborationInput) : null;
-  const rowByKey = new Map(overview.rows.map((row) => [row.key, row]));
   const providers = providersByEnvironment.get(environmentId);
   const modelProfiles = serverConfig?.settings?.collaboration?.modelProfiles;
   const openSurfaceIds = new Set(openSurfaces.map((surface) => surface.id));
 
-  const overviewCtx: OverviewTabContextValue = {
-    threadRef,
-    currentThread,
-    currentProject: projects.find((project) => project.id === currentThread?.projectId),
-    projects,
-    providers,
-    providersByEnvironment,
-    openSurfaceIds,
-    workflowMemberDescendants: partitioned.visibleWorkflowMemberDescendants,
-    allWorkflowMemberDescendants: overview.workflowMemberDescendants,
-    archivableRowKeys: partitioned.archivableRowKeys,
-    archivedRootKeys: partitioned.archivedRootKeys,
-    stoppingId,
-    canOperate,
-    canOperateWorkflow,
-    openSideThread: handleOpenSideThread,
-    openInMain,
-    stopTarget: (stopKey, target) => void stopTarget(stopKey, target),
-    archiveRow: (rowKey) => {
-      const watermark = partitioned.rowWatermarks.get(rowKey);
-      if (watermark !== undefined) {
-        archiveSubagent(threadRef, rowKey, watermark);
+  const rowByKey =
+    activeTab === "overview" ? new Map(overview.rows.map((row) => [row.key, row])) : null;
+  const overviewCtx: OverviewTabContextValue | null =
+    activeTab === "overview"
+      ? {
+          threadRef,
+          currentThread,
+          currentProject: projects.find((project) => project.id === currentThread?.projectId),
+          projects,
+          providers,
+          providersByEnvironment,
+          openSurfaceIds,
+          workflowMemberDescendants: partitioned.visibleWorkflowMemberDescendants,
+          allWorkflowMemberDescendants: overview.workflowMemberDescendants,
+          archivableRowKeys: partitioned.archivableRowKeys,
+          archivedRootKeys: partitioned.archivedRootKeys,
+          stoppingId,
+          canOperate,
+          canOperateWorkflow,
+          openSideThread: handleOpenSideThread,
+          openInMain,
+          stopTarget: (stopKey, target) => void stopTarget(stopKey, target),
+          archiveRow: (rowKey) => {
+            const watermark = partitioned.rowWatermarks.get(rowKey);
+            if (watermark !== undefined) {
+              archiveSubagent(threadRef, rowKey, watermark);
+            }
+          },
+          restoreRow: (rowKey) => {
+            restoreSubagent(threadRef, rowKey);
+          },
+        }
+      : null;
+
+  const activeStartedAtBySubagentId = new Map<NodeId, string>();
+  if (activeTab === "feed") {
+    for (const row of overview.rows) {
+      const id = row.rawSubagent?.id ?? row.subagent?.id;
+      if (!id) continue;
+      if (row.active && row.startedAt !== null) {
+        activeStartedAtBySubagentId.set(id, DateTime.formatIso(row.startedAt));
       }
-    },
-    restoreRow: (rowKey) => {
-      restoreSubagent(threadRef, rowKey);
-    },
-  };
+      if (row.subagent?.remoteChild !== undefined) {
+        const remoteEntry = remoteSubagentShells.get(row.key);
+        const remoteShell = remoteEntry
+          ? "source" in remoteEntry
+            ? remoteEntry.source
+            : remoteEntry
+          : null;
+        const remoteStartedAt =
+          remoteShell?.activityRunStartedAt ?? remoteShell?.latestRunStartedAt ?? null;
+        if (remoteStartedAt) {
+          activeStartedAtBySubagentId.set(id, DateTime.formatIso(remoteStartedAt));
+        }
+      }
+    }
+    for (const subagent of projection?.subagents ?? []) {
+      if (subagent.startedAt !== null && !activeStartedAtBySubagentId.has(subagent.id)) {
+        activeStartedAtBySubagentId.set(subagent.id, DateTime.formatIso(subagent.startedAt));
+      }
+    }
+  }
 
   return (
     <TooltipProvider>
@@ -307,7 +344,10 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         </div>
 
         <ScrollArea scrollFade className="min-h-0 flex-1">
-          {activeTab === "overview" ? (
+          {activeTab === "overview" &&
+          collabOverview !== null &&
+          rowByKey !== null &&
+          overviewCtx !== null ? (
             <SubagentsOverviewTab
               overview={collabOverview}
               rowByKey={rowByKey}
@@ -320,16 +360,18 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               onRetryFamily={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
               ctx={overviewCtx}
             />
-          ) : activeTab === "feed" ? (
+          ) : activeTab === "feed" && collabFeed !== null ? (
             <SubagentsFeedTab
               turns={collabFeed}
-              environmentId={environmentId}
+              threadRef={threadRef}
+              activeStartedAtBySubagentId={activeStartedAtBySubagentId}
               providers={providers}
               onOpenSideThread={handleOpenSideThread}
             />
-          ) : collabFlow !== null ? (
+          ) : activeTab === "flow" && collabFlow !== null ? (
             <SubagentsFlowTab
               flow={collabFlow}
+              threadRef={threadRef}
               providers={providers}
               openSurfaceIds={openSurfaceIds}
               onOpenSideThread={handleOpenSideThread}
@@ -357,8 +399,15 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             <Button
               variant="ghost-muted"
               size="micro"
-              aria-expanded={showArchived}
-              onClick={() => setExpandedArchivedThreadKey(showArchived ? null : threadScopeKey)}
+              aria-expanded={activeTab === "overview" && showArchived}
+              onClick={() => {
+                if (activeTab !== "overview") {
+                  setActiveTab("overview");
+                  setExpandedArchivedThreadKey(threadScopeKey);
+                } else {
+                  setExpandedArchivedThreadKey(showArchived ? null : threadScopeKey);
+                }
+              }}
             >
               <ArchiveIcon aria-hidden />
               {gt`${plural(

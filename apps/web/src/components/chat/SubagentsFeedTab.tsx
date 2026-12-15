@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import {
   filterCollaborationFeed,
@@ -7,19 +8,35 @@ import {
   type CollaborationFeedTurn,
   type CollaborationReportStatus,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
-import type { EnvironmentId, ServerProvider, ThreadId } from "@t3tools/contracts";
-import { msg, part, plural, T, useGT, useMessages } from "gt-react";
+import type {
+  NodeId,
+  OrchestrationV2RemoteTaskChild,
+  ScopedThreadRef,
+  ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ArrowRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
+import { useQuietThreadShell } from "~/state/entities";
+import { useEnvironment } from "~/state/environments";
+import { useLinkedThreadOpener } from "~/state/linkedThreadView";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { useEnvironmentQuery } from "~/state/query";
 
+import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { AgentElapsed } from "./AgentElapsed";
 import { CollaboratorAvatar } from "./CollaboratorIdentity";
 import { resolveCollaboratorModelDisplay } from "./threadSubagentsPanel.logic";
 
@@ -56,9 +73,58 @@ const REPORT_BADGE_VARIANT: Record<
   cancelled: "secondary",
 };
 
+function useRemoteSubagentOpener(
+  panelRef: ScopedThreadRef,
+  remoteChild: OrchestrationV2RemoteTaskChild | null,
+  fallbackLabel: string,
+) {
+  const childRef = remoteChild
+    ? scopeThreadRef(remoteChild.environmentId, remoteChild.threadId)
+    : null;
+  const childShell = useQuietThreadShell(childRef);
+  const connected =
+    useEnvironment(remoteChild?.environmentId ?? null)?.connection.phase === "connected";
+  const titles = useEnvironmentQuery(
+    childRef !== null && connected && childShell === null
+      ? orchestrationEnvironment.threadTitles({
+          environmentId: childRef.environmentId,
+          input: { threadIds: [childRef.threadId] },
+        })
+      : null,
+  );
+  const remoteTitle =
+    childShell?.title?.trim() ||
+    (childRef !== null ? titles.data?.[childRef.threadId]?.trim() : undefined) ||
+    fallbackLabel;
+  const opener = useLinkedThreadOpener(panelRef, remoteChild ?? undefined, remoteTitle);
+  return { remoteTitle, opener };
+}
+
+function FeedTimestamp(props: {
+  readonly timestamp: string;
+  readonly live: boolean;
+  readonly timestampFormat: TimestampFormat;
+}) {
+  const m = useMessages();
+  if (props.live) {
+    return <RelativeTime timestamp={props.timestamp} />;
+  }
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span>
+          {formatDayAwareTimestamp(props.timestamp, props.timestampFormat, undefined, undefined, m)}
+        </span>
+      }
+      label={formatChatTimestampTooltip(props.timestamp, props.timestampFormat, m)}
+    />
+  );
+}
+
 function DirectiveCard(props: {
   readonly item: CollaborationFeedDirectiveItem;
-  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
+  readonly timestampFormat: TimestampFormat;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
@@ -70,43 +136,78 @@ function DirectiveCard(props: {
   const { modelLabel, effort } = resolveCollaboratorModelDisplay(item.to, props.providers);
   const modelText =
     modelLabel !== null && effort !== null ? `${modelLabel} · ${effort}` : (modelLabel ?? effort);
-  const hasFullPrompt =
+  const trimmedFull = item.fullText.trim();
+  const trimmedPreview = item.preview.trim();
+  const canExpandPrompt =
     !item.isCompacted &&
-    item.fullText.trim().length > 0 &&
-    item.fullText.trim() !== item.preview.trim();
-  const bodyText = props.expanded && hasFullPrompt ? item.fullText : item.preview;
+    trimmedFull.length > 0 &&
+    (trimmedFull !== trimmedPreview || trimmedPreview.length > 90 || trimmedPreview.includes("\n"));
+  const bodyText =
+    props.expanded && !item.isCompacted && trimmedFull.length > 0 ? item.fullText : item.preview;
+  const remoteChild = item.childThreadId === null ? item.remoteChild : null;
+  const { opener: remoteOpener } = useRemoteSubagentOpener(
+    props.threadRef,
+    remoteChild,
+    item.to.label,
+  );
   const openProps =
     item.childThreadId !== null
       ? trigger((intent) => props.onOpenSideThread(item.childThreadId!, intent))
-      : null;
+      : remoteOpener !== null
+        ? trigger(remoteOpener.open, { panel: remoteOpener.mode === "linked" })
+        : null;
 
   return (
     <article
       data-slot="subagents-feed-item"
       data-feed-kind="directive"
-      className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-card/60 p-2.5"
+      className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border/60 bg-card/60 p-2.5"
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
           <CollaboratorAvatar
             identity={item.to}
-            environmentId={props.environmentId}
+            environmentId={props.threadRef.environmentId}
+            remote={item.remoteChild}
             className="size-5"
           />
           <span className="shrink-0 text-muted-foreground">
             <T>Coordinator</T>
           </span>
           <ArrowRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate">{item.to.label}</span>
+          {openProps !== null ? (
+            <button
+              type="button"
+              {...openProps}
+              className="min-w-0 cursor-pointer truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {item.to.label}
+            </button>
+          ) : (
+            <span className="min-w-0 truncate">{item.to.label}</span>
+          )}
+          {remoteChild !== null ? (
+            <span className="shrink-0 text-2xs font-normal text-muted-foreground">
+              <T>
+                on <Var>{remoteChild.label}</Var>
+              </T>
+            </span>
+          ) : null}
         </div>
         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-          <RelativeTime timestamp={item.timestamp} />
+          <FeedTimestamp
+            timestamp={item.timestamp}
+            live={false}
+            timestampFormat={props.timestampFormat}
+          />
         </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-1">
         <Badge variant={item.dispatchKind === "new" ? "info" : "outline"} size="sm">
-          {item.dispatchKind === "new" ? gt`New` : gt`Resume #${{ index: item.memberTurnIndex }}`}
+          {item.dispatchKind === "new"
+            ? gt`New`
+            : gt({ context: "resumed worker turn" })`Resume turn ${{ turn: item.memberTurnIndex }}`}
         </Badge>
         {modelText !== null ? (
           <Badge variant="secondary" size="sm">
@@ -118,7 +219,7 @@ function DirectiveCard(props: {
       {bodyText.length > 0 ? (
         <p
           className={cn(
-            "text-xs leading-relaxed whitespace-pre-wrap text-foreground/90",
+            "min-w-0 text-xs leading-relaxed whitespace-pre-wrap break-words text-foreground/90",
             !props.expanded && "line-clamp-3",
           )}
         >
@@ -132,9 +233,9 @@ function DirectiveCard(props: {
         </p>
       ) : null}
 
-      {hasFullPrompt || openProps !== null ? (
+      {canExpandPrompt || openProps !== null ? (
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          {hasFullPrompt ? (
+          {canExpandPrompt ? (
             <Button
               variant="ghost-muted"
               size="micro"
@@ -164,7 +265,9 @@ function DirectiveCard(props: {
 
 function ReportCard(props: {
   readonly item: CollaborationFeedReportItem;
-  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
+  readonly activeStartedAt: string | null;
+  readonly timestampFormat: TimestampFormat;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
@@ -173,6 +276,7 @@ function ReportCard(props: {
   const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { item } = props;
+  const active = item.status === "working" || item.status === "needs_attention";
   const elapsedLabel = formatReportElapsedMs(item.elapsedMs, m);
   const statusLabel =
     item.status === "working"
@@ -184,26 +288,34 @@ function ReportCard(props: {
           : item.status === "failed"
             ? gt`Failed`
             : gt`Cancelled`;
-  const active = item.status === "working" || item.status === "needs_attention";
   const detailText = active ? (item.progress ?? item.preview) : (item.preview ?? item.fullText);
-  const hasExpandableDetail =
-    !active &&
-    !item.isCompacted &&
-    item.fullText !== null &&
-    item.preview !== null &&
-    item.fullText.trim().length > item.preview.trim().length;
-  const displayText = props.expanded && hasExpandableDetail ? item.fullText : detailText;
+  const trimmedFull = item.fullText?.trim() ?? "";
+  const trimmedDetail = detailText?.trim() ?? "";
+  const hasFullReport = !active && !item.isCompacted && trimmedFull.length > 0;
+  const canExpandReport =
+    (hasFullReport && trimmedFull !== trimmedDetail) ||
+    trimmedDetail.length > 90 ||
+    trimmedDetail.includes("\n");
+  const displayText = props.expanded && hasFullReport ? item.fullText : detailText;
+  const remoteChild = item.childThreadId === null ? item.remoteChild : null;
+  const { opener: remoteOpener } = useRemoteSubagentOpener(
+    props.threadRef,
+    remoteChild,
+    item.from.label,
+  );
   const openProps =
     item.childThreadId !== null
       ? trigger((intent) => props.onOpenSideThread(item.childThreadId!, intent))
-      : null;
+      : remoteOpener !== null
+        ? trigger(remoteOpener.open, { panel: remoteOpener.mode === "linked" })
+        : null;
 
   return (
     <article
       data-slot="subagents-feed-item"
       data-feed-kind="report"
       className={cn(
-        "flex flex-col gap-1.5 rounded-lg border p-2.5",
+        "flex min-w-0 flex-col gap-1.5 rounded-lg border p-2.5",
         item.status === "needs_attention"
           ? "border-warning/40 bg-warning-surface"
           : item.status === "failed"
@@ -215,7 +327,8 @@ function ReportCard(props: {
         <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
           <CollaboratorAvatar
             identity={item.from}
-            environmentId={props.environmentId}
+            environmentId={props.threadRef.environmentId}
+            remote={item.remoteChild}
             className="size-5"
           />
           {openProps !== null ? (
@@ -229,13 +342,24 @@ function ReportCard(props: {
           ) : (
             <span className="min-w-0 truncate">{item.from.label}</span>
           )}
+          {remoteChild !== null ? (
+            <span className="shrink-0 text-2xs font-normal text-muted-foreground">
+              <T>
+                on <Var>{remoteChild.label}</Var>
+              </T>
+            </span>
+          ) : null}
           <ArrowRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-muted-foreground">
             <T>Coordinator</T>
           </span>
         </div>
         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-          <RelativeTime timestamp={item.timestamp} />
+          <FeedTimestamp
+            timestamp={item.timestamp}
+            live={active}
+            timestampFormat={props.timestampFormat}
+          />
         </span>
       </div>
 
@@ -243,7 +367,17 @@ function ReportCard(props: {
         <Badge variant={REPORT_BADGE_VARIANT[item.status]} size="sm">
           {statusLabel}
         </Badge>
-        {elapsedLabel !== null ? (
+        {active && props.activeStartedAt !== null ? (
+          <span className="text-2xs text-muted-foreground tabular-nums">
+            <AgentElapsed
+              agent={{
+                status: item.status === "needs_attention" ? "waiting" : "running",
+                startedAt: props.activeStartedAt,
+                completedAt: null,
+              }}
+            />
+          </span>
+        ) : elapsedLabel !== null ? (
           <span className="text-2xs text-muted-foreground tabular-nums">{elapsedLabel}</span>
         ) : null}
       </div>
@@ -251,7 +385,7 @@ function ReportCard(props: {
       {displayText !== null && displayText.length > 0 ? (
         <p
           className={cn(
-            "text-xs leading-relaxed whitespace-pre-wrap",
+            "min-w-0 text-xs leading-relaxed whitespace-pre-wrap break-words",
             item.status === "failed" ? "text-destructive/90" : "text-muted-foreground",
             !props.expanded && "line-clamp-3",
           )}
@@ -264,9 +398,9 @@ function ReportCard(props: {
         </p>
       ) : null}
 
-      {hasExpandableDetail || openProps !== null ? (
+      {canExpandReport || openProps !== null ? (
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          {hasExpandableDetail ? (
+          {canExpandReport ? (
             <Button
               variant="ghost-muted"
               size="micro"
@@ -296,11 +430,13 @@ function ReportCard(props: {
 
 export function SubagentsFeedTab(props: {
   readonly turns: ReadonlyArray<CollaborationFeedTurn>;
-  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
+  readonly activeStartedAtBySubagentId: ReadonlyMap<NodeId, string>;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
 }) {
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [filter, setFilter] = useState<CollaborationFeedFilter>("all");
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -356,58 +492,74 @@ export function SubagentsFeedTab(props: {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {filteredTurns.map((turn) => (
-            <section key={turn.id} className="flex flex-col gap-1.5">
-              <header className="flex items-center justify-between gap-2 px-1 text-2xs text-muted-foreground">
-                <span className="font-medium text-foreground">
-                  {turn.turnOrdinal !== null
-                    ? gt`Turn ${{ ordinal: turn.turnOrdinal }}`
-                    : gt`Other activity`}
-                </span>
-                <span className="flex items-center gap-1.5 tabular-nums">
-                  <span>
-                    {gt`${plural(
-                      { count: turn.dispatchCount },
-                      {
-                        one: part`${{ count: turn.dispatchCount }} dispatch`,
-                        other: part`${{ count: turn.dispatchCount }} dispatches`,
-                      },
-                    )}`}
+          {filteredTurns.map((turn) => {
+            const turnHasActive = turn.items.some(
+              (item) =>
+                item.kind === "report" &&
+                (item.status === "working" || item.status === "needs_attention"),
+            );
+            return (
+              <section key={turn.id} className="flex flex-col gap-1.5">
+                <header className="flex items-center justify-between gap-2 px-1 text-2xs text-muted-foreground">
+                  <span className="font-medium text-foreground">
+                    {turn.turnOrdinal !== null
+                      ? gt`Turn ${{ ordinal: turn.turnOrdinal }}`
+                      : gt`Other activity`}
                   </span>
-                  {turn.startedAt !== null ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <RelativeTime timestamp={turn.startedAt} />
-                    </>
-                  ) : null}
-                </span>
-              </header>
-              <div className="flex flex-col gap-1.5">
-                {turn.items.map((item) =>
-                  item.kind === "directive" ? (
-                    <DirectiveCard
-                      key={item.id}
-                      item={item}
-                      environmentId={props.environmentId}
-                      providers={props.providers}
-                      expanded={expandedIds.has(item.id)}
-                      onToggleExpand={() => toggleExpanded(item.id)}
-                      onOpenSideThread={props.onOpenSideThread}
-                    />
-                  ) : (
-                    <ReportCard
-                      key={item.id}
-                      item={item}
-                      environmentId={props.environmentId}
-                      expanded={expandedIds.has(item.id)}
-                      onToggleExpand={() => toggleExpanded(item.id)}
-                      onOpenSideThread={props.onOpenSideThread}
-                    />
-                  ),
-                )}
-              </div>
-            </section>
-          ))}
+                  <span className="flex items-center gap-1.5 tabular-nums">
+                    <span>
+                      {gt`${plural(
+                        { count: turn.dispatchCount },
+                        {
+                          one: part`${{ count: turn.dispatchCount }} dispatch`,
+                          other: part`${{ count: turn.dispatchCount }} dispatches`,
+                        },
+                      )}`}
+                    </span>
+                    {turn.startedAt !== null ? (
+                      <>
+                        <span aria-hidden>·</span>
+                        <FeedTimestamp
+                          timestamp={turn.startedAt}
+                          live={turnHasActive}
+                          timestampFormat={timestampFormat}
+                        />
+                      </>
+                    ) : null}
+                  </span>
+                </header>
+                <div className="flex flex-col gap-1.5">
+                  {turn.items.map((item) =>
+                    item.kind === "directive" ? (
+                      <DirectiveCard
+                        key={item.id}
+                        item={item}
+                        threadRef={props.threadRef}
+                        timestampFormat={timestampFormat}
+                        providers={props.providers}
+                        expanded={expandedIds.has(item.id)}
+                        onToggleExpand={() => toggleExpanded(item.id)}
+                        onOpenSideThread={props.onOpenSideThread}
+                      />
+                    ) : (
+                      <ReportCard
+                        key={item.id}
+                        item={item}
+                        threadRef={props.threadRef}
+                        activeStartedAt={
+                          props.activeStartedAtBySubagentId.get(item.subagentId) ?? null
+                        }
+                        timestampFormat={timestampFormat}
+                        expanded={expandedIds.has(item.id)}
+                        onToggleExpand={() => toggleExpanded(item.id)}
+                        onOpenSideThread={props.onOpenSideThread}
+                      />
+                    ),
+                  )}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

@@ -15,6 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveFlowGraphLayout,
   deriveParticipatingQuotaInputs,
+  nextCompactQuotaRefreshMs,
   resolveCollaboratorModelDisplay,
   toCollaborationProjectionInput,
 } from "./threadSubagentsPanel.logic";
@@ -162,8 +163,103 @@ describe("threadSubagentsPanel.logic (collaboration view helpers)", () => {
     });
 
     expect([...participatingInstanceIds]).toEqual([codexId, claudeId]);
-    expect(participatingModelSlugs.get(codexId)).toBe("gpt-5.4-mini");
-    expect(participatingModelSlugs.get(claudeId)).toBe("claude-sonnet-4-5");
+    expect(participatingModelSlugs.get(codexId)).toEqual(["gpt-5.4-mini", "gpt-5.4"]);
+    expect(participatingModelSlugs.get(claudeId)).toEqual(["claude-sonnet-4-5"]);
+  });
+
+  it("computes the next compact quota refresh boundary at staleness or reset", () => {
+    const codexId = ProviderInstanceId.make("codex");
+    const claudeId = ProviderInstanceId.make("claude");
+    const disabledId = ProviderInstanceId.make("disabled");
+    const nowMs = Date.parse("2026-06-20T00:05:00.000Z");
+
+    const providers = [
+      {
+        instanceId: codexId,
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        models: [],
+        usageLimits: {
+          checkedAt: "2026-06-20T00:04:00.000Z",
+          needsUsageAccess: false,
+          unavailable: false,
+          windows: [
+            {
+              id: "primary",
+              label: "5h",
+              usedPercent: 20,
+              resetsAt: "2026-06-20T03:00:00.000Z",
+            },
+          ],
+        },
+      },
+      {
+        instanceId: claudeId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        models: [],
+        usageLimits: {
+          // Already stale (>30m before nowMs), so only its earlier reset should schedule.
+          checkedAt: "2026-06-19T23:00:00.000Z",
+          needsUsageAccess: false,
+          unavailable: false,
+          windows: [
+            {
+              id: "five_hour",
+              label: "5h",
+              usedPercent: 50,
+              resetsAt: "2026-06-20T00:20:00.000Z",
+            },
+          ],
+        },
+      },
+      {
+        instanceId: disabledId,
+        driver: ProviderDriverKind.make("codex"),
+        enabled: false,
+        models: [],
+        usageLimits: {
+          checkedAt: "2026-06-20T00:04:50.000Z",
+          needsUsageAccess: false,
+          unavailable: false,
+          windows: [
+            {
+              id: "primary",
+              label: "5h",
+              usedPercent: 10,
+              resetsAt: "2026-06-20T00:06:00.000Z",
+            },
+          ],
+        },
+      },
+    ] as unknown as ReadonlyArray<ServerProvider>;
+
+    // claude's 00:20:00 reset is earlier than codex's 00:34:00.001 staleness threshold.
+    expect(
+      nextCompactQuotaRefreshMs({
+        providers,
+        participatingInstanceIds: new Set([codexId]),
+        nowMs,
+      }),
+    ).toBe(Date.parse("2026-06-20T00:20:00.000Z"));
+
+    // After claude resets, codex's 30m staleness boundary (00:34:00.001) is next.
+    expect(
+      nextCompactQuotaRefreshMs({
+        providers,
+        participatingInstanceIds: new Set([codexId]),
+        nowMs: Date.parse("2026-06-20T00:20:00.000Z"),
+      }),
+    ).toBe(Date.parse("2026-06-20T00:04:00.000Z") + 30 * 60 * 1000 + 1);
+
+    // After codex resets at 03:00:00, no future boundary remains.
+    expect(
+      nextCompactQuotaRefreshMs({
+        providers,
+        participatingInstanceIds: new Set([codexId]),
+        nowMs: Date.parse("2026-06-20T03:00:00.000Z"),
+      }),
+    ).toBeNull();
   });
 
   it("formats model display from provider catalog shortName or slug fallback", () => {

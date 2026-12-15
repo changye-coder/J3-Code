@@ -239,7 +239,7 @@ export interface CollaborationProjectionSource {
     | undefined;
 }
 
-export interface CollaborationShellFallback {
+interface CollaborationShellFallback {
   readonly id: ThreadId;
   readonly title: string;
   readonly providerInstanceId?: ProviderInstanceIdType | null | undefined;
@@ -283,30 +283,70 @@ export function toCollaborationProjectionInput(input: {
   };
 }
 
-/** Collects participating provider instances and representative model slugs for compact quota display. */
+/** Collects participating provider instances and all distinct model slugs for compact quota display. */
 export function deriveParticipatingQuotaInputs(overview: CollaborationOverview): {
   readonly participatingInstanceIds: ReadonlySet<ProviderInstanceIdType>;
-  readonly participatingModelSlugs: ReadonlyMap<ProviderInstanceIdType, string>;
+  readonly participatingModelSlugs: ReadonlyMap<ProviderInstanceIdType, ReadonlyArray<string>>;
 } {
   const participatingInstanceIds = new Set<ProviderInstanceIdType>();
-  const participatingModelSlugs = new Map<ProviderInstanceIdType, string>();
-  const register = (identity: CollaboratorIdentity, prefer: boolean) => {
+  const participatingModelSlugs = new Map<ProviderInstanceIdType, string[]>();
+  const register = (identity: CollaboratorIdentity) => {
     if (identity.providerInstanceId === null) return;
     participatingInstanceIds.add(identity.providerInstanceId);
-    if (
-      identity.model !== null &&
-      identity.model.trim().length > 0 &&
-      (prefer || !participatingModelSlugs.has(identity.providerInstanceId))
-    ) {
-      participatingModelSlugs.set(identity.providerInstanceId, identity.model.trim());
+    const model = identity.model?.trim();
+    if (!model) return;
+    const list = participatingModelSlugs.get(identity.providerInstanceId);
+    if (list === undefined) {
+      participatingModelSlugs.set(identity.providerInstanceId, [model]);
+    } else if (!list.includes(model)) {
+      list.push(model);
     }
   };
-  for (const member of overview.buckets.needsAttention) register(member.identity, true);
-  for (const member of overview.buckets.working) register(member.identity, true);
-  register(overview.coordinator.identity, overview.coordinator.isActive);
-  for (const member of overview.buckets.idle) register(member.identity, false);
-  for (const member of overview.buckets.settled) register(member.identity, false);
+  for (const member of overview.buckets.needsAttention) register(member.identity);
+  for (const member of overview.buckets.working) register(member.identity);
+  register(overview.coordinator.identity);
+  for (const member of overview.buckets.idle) register(member.identity);
+  for (const member of overview.buckets.settled) register(member.identity);
   return { participatingInstanceIds, participatingModelSlugs };
+}
+
+const QUOTA_STALE_AFTER_MS = 30 * 60 * 1000;
+
+/**
+ * Returns the earliest future epoch timestamp (strictly after `nowMs`) when a visible
+ * compact quota item resets or crosses the 30-minute staleness boundary, or `null`.
+ */
+export function nextCompactQuotaRefreshMs(input: {
+  readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly participatingInstanceIds: ReadonlySet<ProviderInstanceIdType>;
+  readonly nowMs: number;
+}): number | null {
+  if (!input.providers || input.providers.length === 0) return null;
+  let earliest: number | null = null;
+  const consider = (candidate: number) => {
+    if (!Number.isFinite(candidate) || candidate <= input.nowMs) return;
+    if (earliest === null || candidate < earliest) earliest = candidate;
+  };
+  for (const provider of input.providers) {
+    const limits = provider.usageLimits;
+    const hasSubscriptionWindows =
+      limits !== undefined &&
+      !limits.needsUsageAccess &&
+      !limits.unavailable &&
+      limits.windows.length > 0;
+    const isParticipating = input.participatingInstanceIds.has(provider.instanceId);
+    if (!isParticipating && !(provider.enabled && hasSubscriptionWindows)) continue;
+    if (limits === undefined || limits.needsUsageAccess || limits.unavailable) continue;
+    const checkedAtMs = Date.parse(limits.checkedAt);
+    if (Number.isFinite(checkedAtMs)) {
+      consider(checkedAtMs + QUOTA_STALE_AFTER_MS + 1);
+    }
+    for (const window of limits.windows) {
+      if (window.resetsAt === undefined) continue;
+      consider(Date.parse(window.resetsAt));
+    }
+  }
+  return earliest;
 }
 
 /** Resolves a concise display label for a collaborator's model and optional effort level. */
@@ -353,7 +393,7 @@ export interface FlowGraphNodeLayout {
   readonly height: number;
 }
 
-export interface FlowGraphEdgeLayout {
+interface FlowGraphEdgeLayout {
   readonly edge: CollaborationFlowEdge;
   readonly path: string;
   readonly endX: number;

@@ -5,7 +5,10 @@ import type {
   CollaborationOverview,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type { partitionThreadSubagentsOverview } from "@t3tools/client-runtime/state/subagent-archive";
-import { subagentCardDetail } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  formatSubagentDisplayTitle,
+  subagentCardDetail,
+} from "@t3tools/client-runtime/state/subagent-display";
 import {
   isTerminalSubagentStatus,
   workflowMemberModelSelection,
@@ -17,6 +20,7 @@ import type {
   CollaborationModelProfiles,
   OrchestrationProjectShell,
   OrchestrationV2ThreadShell,
+  ProviderInstanceId,
   ScopedThreadRef,
   ServerProvider,
   ThreadId,
@@ -38,6 +42,7 @@ import {
 import { Fragment, useState, type ReactNode } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { useNowAfter } from "~/hooks/useDeadline";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
@@ -61,6 +66,7 @@ import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 import {
   deriveParticipatingQuotaInputs,
+  nextCompactQuotaRefreshMs,
   resolvePanelSubagentStopTarget,
   type PanelSubagentStopTarget,
 } from "./threadSubagentsPanel.logic";
@@ -126,6 +132,24 @@ function RowActionButton(props: {
   );
 }
 
+function useCompactQuotaNowMs(
+  providers: ReadonlyArray<ServerProvider> | undefined,
+  participatingInstanceIds: ReadonlySet<ProviderInstanceId>,
+  baselineNowMs: number,
+): number {
+  const [anchorNowMs, setAnchorNowMs] = useState(baselineNowMs);
+  const nextDeadlineMs = nextCompactQuotaRefreshMs({
+    providers,
+    participatingInstanceIds,
+    nowMs: anchorNowMs,
+  });
+  const nowMs = useNowAfter(nextDeadlineMs);
+  if (nextDeadlineMs !== null && nowMs >= nextDeadlineMs) {
+    setAnchorNowMs(nowMs);
+  }
+  return nowMs;
+}
+
 function CompactQuotaStrip(props: { readonly items: ReadonlyArray<CompactQuotaItem> }) {
   const gt = useGT();
   if (props.items.length === 0) return null;
@@ -136,49 +160,94 @@ function CompactQuotaStrip(props: { readonly items: ReadonlyArray<CompactQuotaIt
       </div>
       <div className="grid grid-cols-1 gap-1.5">
         {props.items.map((item) => {
-          const percent = item.usedPercent ?? 0;
+          const remaining = item.remainingPercent;
+          const barPercent = remaining ?? 0;
+          const ariaSummary =
+            item.status === "payg"
+              ? gt`${{ name: item.displayName }}: Pay-as-you-go`
+              : remaining !== null
+                ? item.resetsIn !== null
+                  ? gt`${{ name: item.displayName }}: ${{ remaining }}% remaining, resets in ${{ resetsIn: item.resetsIn }}`
+                  : gt`${{ name: item.displayName }}: ${{ remaining }}% remaining`
+                : item.displayName;
           return (
-            <div key={item.providerInstanceId} className="flex min-w-0 items-center gap-2 text-2xs">
-              <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                {item.displayName}
-              </span>
-              {item.status === "payg" ? (
-                <Badge variant="outline" size="sm">
-                  <T>PAYG</T>
-                </Badge>
-              ) : (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <div aria-hidden className="h-1.5 w-14 overflow-hidden rounded-full bg-muted">
-                    <div
+            <Tooltip key={item.providerInstanceId}>
+              <TooltipTrigger
+                delay={250}
+                render={
+                  <div
+                    tabIndex={0}
+                    aria-label={ariaSummary}
+                    className="flex min-w-0 items-center gap-2 rounded-sm text-2xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                  />
+                }
+              >
+                <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                  {item.displayName}
+                </span>
+                {item.status === "payg" ? (
+                  <Badge variant="outline" size="sm">
+                    <T>PAYG</T>
+                  </Badge>
+                ) : (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <div aria-hidden className="h-1.5 w-14 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-[width]",
+                          QUOTA_BAR_CLASS[item.status],
+                        )}
+                        style={{ width: `${Math.min(100, Math.max(0, barPercent))}%` }}
+                      />
+                    </div>
+                    <span
                       className={cn(
-                        "h-full rounded-full transition-[width]",
-                        QUOTA_BAR_CLASS[item.status],
+                        "shrink-0 font-medium tabular-nums",
+                        QUOTA_TEXT_CLASS[item.status],
                       )}
-                      style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-                    />
-                  </div>
-                  <span
-                    className={cn(
-                      "shrink-0 font-medium tabular-nums",
-                      QUOTA_TEXT_CLASS[item.status],
-                    )}
-                  >
-                    {item.usedPercent !== null ? gt`${{ percent: item.usedPercent }}%` : "-"}
-                  </span>
-                  {item.resetsIn !== null ? (
-                    <span className="shrink-0 text-muted-foreground tabular-nums">
-                      · {item.resetsIn}
+                    >
+                      {remaining !== null ? gt`${{ percent: remaining }}%` : "-"}
                     </span>
-                  ) : null}
-                  {item.stale ? (
-                    <SharedTooltipTrigger
-                      label={<T>Quota data may be stale</T>}
-                      render={<span className="shrink-0 text-muted-foreground">*</span>}
-                    />
-                  ) : null}
-                </div>
-              )}
-            </div>
+                    {item.resetsIn !== null ? (
+                      <span className="shrink-0 text-muted-foreground tabular-nums">
+                        · {item.resetsIn}
+                      </span>
+                    ) : null}
+                    {item.stale ? (
+                      <span aria-hidden className="shrink-0 text-muted-foreground">
+                        *
+                      </span>
+                    ) : null}
+                  </div>
+                )}
+              </TooltipTrigger>
+              <TooltipPopup side="left">
+                <span className="block font-medium">{item.displayName}</span>
+                {item.status === "payg" ? (
+                  <span className="block text-muted-foreground">
+                    <T>Pay-as-you-go</T>
+                  </span>
+                ) : (
+                  <>
+                    {remaining !== null && item.usedPercent !== null ? (
+                      <span className="block text-muted-foreground">
+                        {gt`${{ remaining }}% remaining · ${{ used: item.usedPercent }}% used`}
+                      </span>
+                    ) : null}
+                    {item.resetsIn !== null ? (
+                      <span className="block text-muted-foreground">
+                        {gt`Resets in ${{ resetsIn: item.resetsIn }}`}
+                      </span>
+                    ) : null}
+                    {item.stale ? (
+                      <span className="block text-muted-foreground">
+                        <T>Quota data may be stale</T>
+                      </span>
+                    ) : null}
+                  </>
+                )}
+              </TooltipPopup>
+            </Tooltip>
           );
         })}
       </div>
@@ -195,12 +264,17 @@ function OverviewBriefCard(props: {
   const gt = useGT();
   const { counts } = props.overview;
   const quotaInputs = deriveParticipatingQuotaInputs(props.overview);
+  const quotaNowMs = useCompactQuotaNowMs(
+    props.providers,
+    quotaInputs.participatingInstanceIds,
+    props.nowMs,
+  );
   const quotaItems = deriveCompactQuotaItems({
     providers: props.providers ?? [],
     participatingInstanceIds: quotaInputs.participatingInstanceIds,
     participatingModelSlugs: quotaInputs.participatingModelSlugs,
     modelProfiles: props.modelProfiles,
-    nowMs: props.nowMs,
+    nowMs: quotaNowMs,
   });
 
   return (
@@ -550,57 +624,167 @@ function WorkflowDescendantRow(props: {
   const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { row, ctx } = props;
-  const title = row.subagent?.title?.trim() || row.childShell?.title?.trim() || gt`Subagent`;
-  const providerInstanceId = row.subagent?.providerInstanceId ?? row.childShell?.providerInstanceId;
+  const childThreadId = row.childThreadId;
+  const subagent = row.rawSubagent ?? row.subagent ?? null;
+  const childShell = row.childShell ?? null;
+  const title = formatSubagentDisplayTitle(
+    childShell?.title?.trim() || subagent?.title?.trim() || gt`Subagent`,
+  );
+  const childSelection =
+    subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
+  const providerInstanceId =
+    childSelection?.instanceId ?? subagent?.providerInstanceId ?? childShell?.providerInstanceId;
   const provider = ctx.providers?.find((entry) => entry.instanceId === providerInstanceId);
-  const driver = provider?.driver ?? row.subagent?.driver;
+  const driver = provider?.driver ?? subagent?.driver;
   const timing = {
     status: row.status,
     startedAt: row.startedAt ? DateTime.formatIso(row.startedAt) : null,
     completedAt: row.completedAt ? DateTime.formatIso(row.completedAt) : null,
   };
+  const hasElapsed = deriveSubagentElapsedMs(timing, 0) !== null;
+  const stopTarget = resolvePanelSubagentStopTarget({
+    subagent,
+    childThreadId,
+    childThread: childShell,
+    active: row.active,
+    canOperate: ctx.canOperate,
+    canOperateWorkflow: ctx.canOperateWorkflow,
+  });
+  const stopKey =
+    stopTarget?.kind === "workflow"
+      ? stopTarget.input.subagentId
+      : (childThreadId ?? subagent?.id ?? row.key);
+  const canArchive = !props.archived && stopTarget === null && ctx.archivableRowKeys.has(row.key);
+  const canRestore = props.archived === true && ctx.archivedRootKeys.has(row.key);
+  const hasActions = stopTarget !== null || canArchive || canRestore || childThreadId !== null;
+  const isOpenInPanel = childThreadId !== null && ctx.openSurfaceIds.has(`thread:${childThreadId}`);
   const openTrigger =
-    row.childThreadId !== null
-      ? trigger((intent) => ctx.openSideThread(row.childThreadId!, intent))
-      : null;
+    childThreadId !== null ? trigger((intent) => ctx.openSideThread(childThreadId, intent)) : null;
 
   return (
     <li
       className="list-none"
       style={{ paddingLeft: `${Math.min(props.depthOverride, 3) * 0.75}rem` }}
     >
-      <div className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-accent/50">
-        {providerInstanceId ? (
-          <EnvironmentSubagentAvatar
-            environmentId={ctx.threadRef.environmentId}
-            providerInstanceId={providerInstanceId}
-            driver={driver}
-            status={row.status}
-          />
-        ) : null}
-        {openTrigger ? (
-          <button
-            type="button"
-            {...openTrigger}
-            className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-left text-xs"
+      <div
+        data-subagent-panel-row={childThreadId ?? row.key}
+        className={cn(
+          "group/subagent-row relative flex items-center gap-2 rounded-md px-2 py-1 hover:bg-accent/50",
+          props.archived && "opacity-75 hover:opacity-100",
+        )}
+      >
+        <Tooltip>
+          <TooltipTrigger
+            delay={300}
+            render={
+              openTrigger ? (
+                <button
+                  type="button"
+                  {...openTrigger}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                />
+              ) : (
+                <div className="flex min-w-0 flex-1 items-center gap-2 text-xs" />
+              )
+            }
           >
-            <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
-            <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-              {deriveSubagentElapsedMs(timing, 0) !== null ? (
+            {providerInstanceId ? (
+              <EnvironmentSubagentAvatar
+                environmentId={ctx.threadRef.environmentId}
+                providerInstanceId={providerInstanceId}
+                driver={driver}
+                status={row.status}
+              />
+            ) : null}
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+              {isOpenInPanel ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-primary/70" />
+              ) : null}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 text-2xs tabular-nums",
+                row.status === "failed" ? "text-destructive" : "text-muted-foreground",
+                hasActions && HOVER_HIDE_CLASS,
+              )}
+            >
+              {hasElapsed ? (
                 <AgentElapsed agent={timing} compact />
               ) : (
                 threadRelationshipStatusLabel(row.status, m)
               )}
             </span>
-          </button>
-        ) : (
-          <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-xs">
-            <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
-            <span className="shrink-0 text-2xs text-muted-foreground">
+          </TooltipTrigger>
+          <TooltipPopup side="left">
+            <span className="block font-medium">{title}</span>
+            <span className="block text-muted-foreground">
               {threadRelationshipStatusLabel(row.status, m)}
             </span>
-          </div>
-        )}
+          </TooltipPopup>
+        </Tooltip>
+
+        {hasActions ? (
+          <span
+            className={cn(
+              "absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-background/90 p-0.5 shadow-xs",
+              "pointer-events-none opacity-0 group-hover/subagent-row:pointer-events-auto group-hover/subagent-row:opacity-100",
+              "group-has-[:focus-visible]/subagent-row:pointer-events-auto group-has-[:focus-visible]/subagent-row:opacity-100",
+              "pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+            )}
+          >
+            {stopTarget !== null ? (
+              <RowActionButton
+                label={
+                  stopTarget.kind === "workflow"
+                    ? gt`Stop entire workflow`
+                    : gt`Stop subagent ${{ threadTitle: title }}`
+                }
+                tooltip={
+                  stopTarget.kind === "workflow" ? (
+                    <T>Stop entire workflow</T>
+                  ) : (
+                    <T>Stop subagent</T>
+                  )
+                }
+                disabled={ctx.stoppingId !== null}
+                onClick={() => ctx.stopTarget(stopKey, stopTarget)}
+              >
+                {ctx.stoppingId === stopKey ? (
+                  <Spinner size="xs" />
+                ) : (
+                  <SquareIcon aria-hidden className="size-3 fill-current text-destructive" />
+                )}
+              </RowActionButton>
+            ) : null}
+            {canArchive ? (
+              <RowActionButton
+                label={gt`Archive subagent ${{ threadTitle: title }}`}
+                tooltip={<T>Archive subagent</T>}
+                onClick={() => ctx.archiveRow(row.key)}
+              >
+                <ArchiveIcon aria-hidden className="size-3.5" />
+              </RowActionButton>
+            ) : null}
+            {canRestore ? (
+              <RowActionButton
+                label={gt`Restore subagent ${{ threadTitle: title }}`}
+                tooltip={<T>Restore subagent</T>}
+                onClick={() => ctx.restoreRow(row.key)}
+              >
+                <RotateCcwIcon aria-hidden className="size-3.5" />
+              </RowActionButton>
+            ) : null}
+            {childThreadId !== null ? (
+              <RowActionButton
+                label={gt`Open in main view`}
+                onClick={() => ctx.openInMain(childThreadId)}
+              >
+                <ArrowUpRightIcon aria-hidden className="size-3.5" />
+              </RowActionButton>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </li>
   );
@@ -1123,6 +1307,10 @@ export function SubagentsOverviewTab(props: {
   const gt = useGT();
   const { overview, partitioned, ctx } = props;
   const { buckets } = overview;
+  const archivedMemberKeys = new Set(overview.archived.map((member) => member.key));
+  const extraArchivedRows = partitioned.archivedRows.filter(
+    (row) => !archivedMemberKeys.has(row.key),
+  );
 
   return (
     <div className="flex flex-col gap-3 p-2">
@@ -1206,6 +1394,15 @@ export function SubagentsOverviewTab(props: {
                 key={member.key}
                 member={member}
                 row={props.rowByKey.get(member.key)}
+                archived
+                ctx={ctx}
+              />
+            ))}
+            {extraArchivedRows.map((row) => (
+              <WorkflowDescendantRow
+                key={row.key}
+                row={row}
+                depthOverride={row.depth}
                 archived
                 ctx={ctx}
               />
