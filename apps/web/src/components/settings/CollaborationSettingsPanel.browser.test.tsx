@@ -116,7 +116,15 @@ function setup(
   if (options.withProvider) {
     state.providersByEnvironment.set(EnvironmentId.make("test-host"), [TEST_PROVIDER]);
   }
-  state.update.mockClear();
+  state.update.mockReset();
+  state.update.mockImplementation(
+    (
+      _patch: unknown,
+      options?: { readonly onSaved?: () => void; readonly onFailed?: () => void },
+    ) => {
+      options?.onSaved?.();
+    },
+  );
   return modelSelection;
 }
 
@@ -190,21 +198,24 @@ it("lists configured and catalog profiles, edits one, and resets it", async () =
   await userEvent.fill(dialog.getByRole("textbox", { name: "Note" }), "Updated note");
 
   await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
-  expect(state.update).toHaveBeenLastCalledWith({
-    collaboration: {
-      modelProfiles: {
-        "gpt-6.3-astra": {
-          tier: "balanced",
-          costTier: "medium",
-          strengths: ["architecture", "tests"],
-          avoidFor: ["review", "trivial"],
-          recommendedEffort: { light: "medium" },
-          note: "Updated note",
-          updatedAt: expect.any(String),
+  expect(state.update).toHaveBeenLastCalledWith(
+    {
+      collaboration: {
+        modelProfiles: {
+          "gpt-6.3-astra": {
+            tier: "balanced",
+            costTier: "medium",
+            strengths: ["architecture", "tests"],
+            avoidFor: ["review", "trivial"],
+            recommendedEffort: { light: "medium" },
+            note: "Updated note",
+            updatedAt: expect.any(String),
+          },
         },
       },
     },
-  });
+    expect.anything(),
+  );
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Reset profile for gpt-6.3-astra" }));
@@ -225,25 +236,28 @@ it("configures an unconfigured catalog model as an instance override", async () 
   await expect.element(dialog.getByText("codex:gpt-6.2-sol")).toBeVisible();
   await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
 
-  expect(state.update).toHaveBeenLastCalledWith({
-    collaboration: {
-      modelProfiles: {
-        "codex:gpt-6.2-sol": {
-          tier: "balanced",
-          costTier: "medium",
-          strengths: [],
-          updatedAt: expect.any(String),
+  expect(state.update).toHaveBeenLastCalledWith(
+    {
+      collaboration: {
+        modelProfiles: {
+          "codex:gpt-6.2-sol": {
+            tier: "balanced",
+            costTier: "medium",
+            strengths: [],
+            updatedAt: expect.any(String),
+          },
         },
       },
     },
-  });
+    expect.anything(),
+  );
 });
 
 it("adds a custom profile key", async () => {
   setup(true, { withProvider: true });
   await using screen = await render(<CollaborationSettingsPanel />);
 
-  await userEvent.click(screen.getByRole("button", { name: "Add profile" }));
+  await userEvent.click(screen.getByRole("button", { name: "Add model profile" }));
   const dialog = page.getByRole("dialog");
   await userEvent.click(dialog.getByRole("combobox", { name: "Model" }));
   await userEvent.click(page.getByRole("option", { name: "Custom key", exact: true }));
@@ -257,19 +271,22 @@ it("adds a custom profile key", async () => {
   await userEvent.click(dialog.getByRole("button", { name: "auto-assignment" }));
   await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
 
-  expect(state.update).toHaveBeenLastCalledWith({
-    collaboration: {
-      modelProfiles: {
-        "my-custom-model": {
-          tier: "fast",
-          costTier: "low",
-          strengths: ["tests"],
-          avoidFor: ["auto-assignment"],
-          updatedAt: expect.any(String),
+  expect(state.update).toHaveBeenLastCalledWith(
+    {
+      collaboration: {
+        modelProfiles: {
+          "my-custom-model": {
+            tier: "fast",
+            costTier: "low",
+            strengths: ["tests"],
+            avoidFor: ["auto-assignment"],
+            updatedAt: expect.any(String),
+          },
         },
       },
     },
-  });
+    expect.anything(),
+  );
 });
 
 it("keeps saved defaults and model profiles read-only without environment write permission", async () => {
@@ -293,7 +310,7 @@ it("keeps saved defaults and model profiles read-only without environment write 
     .element(screen.getByRole("button", { name: "Default planner model" }))
     .toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Clear worker" })).toBeDisabled();
-  await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Add model profile" })).toBeDisabled();
   await expect
     .element(screen.getByRole("button", { name: "Edit profile for gpt-6.3-astra" }))
     .toBeDisabled();
@@ -304,4 +321,247 @@ it("keeps saved defaults and model profiles read-only without environment write 
     .element(screen.getByRole("button", { name: "Configure profile for gpt-6.2-sol" }))
     .toBeDisabled();
   expect(state.update).not.toHaveBeenCalled();
+});
+
+it("migrates a legacy double-colon instance override atomically on save", async () => {
+  setup(true, {
+    withProvider: true,
+    modelProfiles: { "codex::gpt-6.3-astra": ASTRA_PROFILE },
+  });
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Edit profile for codex::gpt-6.3-astra" }),
+  );
+  const dialog = page.getByRole("dialog");
+  await expect
+    .element(
+      dialog.getByText(
+        "This legacy double-colon key will be migrated to the canonical override key when you save:",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(dialog.getByText("codex:gpt-6.3-astra")).toBeVisible();
+
+  await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
+
+  expect(state.update).toHaveBeenCalledTimes(1);
+  expect(state.update).toHaveBeenLastCalledWith(
+    {
+      collaboration: {
+        modelProfiles: {
+          "codex:gpt-6.3-astra": { ...ASTRA_PROFILE, updatedAt: expect.any(String) },
+          "codex::gpt-6.3-astra": null,
+        },
+      },
+    },
+    expect.objectContaining({ onSaved: expect.any(Function), onFailed: expect.any(Function) }),
+  );
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("requires confirmation before migrating a legacy key over an existing canonical override", async () => {
+  setup(true, {
+    withProvider: true,
+    modelProfiles: {
+      "codex::gpt-6.3-astra": ASTRA_PROFILE,
+      "codex:gpt-6.3-astra": {
+        ...ASTRA_PROFILE,
+        note: "Canonical profile",
+        updatedAt: "2026-12-14T00:00:00.000Z",
+      },
+    },
+  });
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Edit profile for codex::gpt-6.3-astra" }),
+  );
+  const dialog = page.getByRole("dialog");
+  await expect
+    .element(
+      dialog.getByText(
+        "A profile already exists for codex:gpt-6.3-astra. Saving will overwrite it and remove the legacy key.",
+      ),
+    )
+    .toBeVisible();
+  const save = dialog.getByRole("button", { name: "Save profile" });
+  await expect.element(save).toBeDisabled();
+
+  await userEvent.click(
+    dialog.getByRole("checkbox", { name: "Overwrite the existing codex:gpt-6.3-astra profile" }),
+  );
+  await expect.element(save).toBeEnabled();
+  await userEvent.click(save);
+
+  expect(state.update).toHaveBeenCalledTimes(1);
+  expect(state.update).toHaveBeenLastCalledWith(
+    {
+      collaboration: {
+        modelProfiles: {
+          "codex:gpt-6.3-astra": { ...ASTRA_PROFILE, updatedAt: expect.any(String) },
+          "codex::gpt-6.3-astra": null,
+        },
+      },
+    },
+    expect.anything(),
+  );
+});
+
+it("keeps the editor open with the draft intact when saving fails", async () => {
+  setup(true, {
+    withProvider: true,
+    modelProfiles: { "gpt-6.3-astra": ASTRA_PROFILE },
+  });
+  await using screen = await render(<CollaborationSettingsPanel />);
+  state.update.mockImplementation(
+    (_patch: unknown, options?: { readonly onFailed?: () => void }) => {
+      options?.onFailed?.();
+    },
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile for gpt-6.3-astra" }));
+  const dialog = page.getByRole("dialog");
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Note" }), "Draft note");
+  await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
+
+  expect(state.update).toHaveBeenCalledTimes(1);
+  await expect.element(dialog.getByText("Edit model profile")).toBeVisible();
+  await expect.element(dialog.getByRole("textbox", { name: "Note" })).toHaveValue("Draft note");
+  await expect.element(dialog.getByRole("button", { name: "Save profile" })).toBeEnabled();
+
+  state.update.mockImplementation(
+    (_patch: unknown, options?: { readonly onSaved?: () => void }) => {
+      options?.onSaved?.();
+    },
+  );
+  await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
+
+  expect(state.update).toHaveBeenCalledTimes(2);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("warns when the backing profile changes while the editor is open", async () => {
+  const modelProfiles = { "gpt-6.3-astra": ASTRA_PROFILE };
+  setup(true, { withProvider: true, modelProfiles });
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile for gpt-6.3-astra" }));
+  const dialog = page.getByRole("dialog");
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Note" }), "Local draft");
+
+  const refreshed = {
+    ...ASTRA_PROFILE,
+    note: "Synced note",
+    updatedAt: "2026-12-16T00:00:00.000Z",
+  };
+  state.settings = {
+    ...state.settings,
+    collaboration: {
+      ...state.settings.collaboration,
+      modelProfiles: { "gpt-6.3-astra": refreshed },
+    },
+  };
+  await screen.rerender(<CollaborationSettingsPanel />);
+
+  await expect
+    .element(
+      dialog.getByText(
+        "This profile changed elsewhere while you were editing, for example after a model profile sync.",
+      ),
+    )
+    .toBeVisible();
+  const save = dialog.getByRole("button", { name: "Save profile" });
+  await expect.element(save).toBeDisabled();
+  await expect.element(dialog.getByRole("textbox", { name: "Note" })).toHaveValue("Local draft");
+
+  await userEvent.click(dialog.getByRole("button", { name: "Reload latest" }));
+  await expect.element(dialog.getByRole("textbox", { name: "Note" })).toHaveValue("Synced note");
+  await expect.element(save).toBeEnabled();
+
+  const refreshedAgain = {
+    ...ASTRA_PROFILE,
+    note: "Synced again",
+    updatedAt: "2026-12-17T00:00:00.000Z",
+  };
+  state.settings = {
+    ...state.settings,
+    collaboration: {
+      ...state.settings.collaboration,
+      modelProfiles: { "gpt-6.3-astra": refreshedAgain },
+    },
+  };
+  await screen.rerender(<CollaborationSettingsPanel />);
+  await expect.element(save).toBeDisabled();
+  await userEvent.click(dialog.getByRole("button", { name: "Overwrite anyway" }));
+  await expect.element(save).toBeEnabled();
+});
+
+it("disables every editor control when write permission is revoked while the edit dialog is open", async () => {
+  setup(true, {
+    withProvider: true,
+    modelProfiles: { "gpt-6.3-astra": ASTRA_PROFILE },
+  });
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(screen.getByRole("button", { name: "Edit profile for gpt-6.3-astra" }));
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Edit model profile")).toBeVisible();
+
+  state.canWrite = false;
+  await screen.rerender(<CollaborationSettingsPanel />);
+
+  await expect.element(dialog.getByRole("combobox", { name: "Capability tier" })).toBeDisabled();
+  await expect.element(dialog.getByRole("combobox", { name: "Cost tier" })).toBeDisabled();
+  await expect.element(dialog.getByRole("combobox", { name: "Light task effort" })).toBeDisabled();
+  await expect
+    .element(dialog.getByRole("button", { name: "Remove strength architecture" }))
+    .toBeDisabled();
+  await expect.element(dialog.getByRole("textbox", { name: "New strength" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Add strength" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "review" })).toBeDisabled();
+  await expect.element(dialog.getByRole("textbox", { name: "New avoid-for tag" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Add tag" })).toBeDisabled();
+  await expect.element(dialog.getByRole("textbox", { name: "Note" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Save profile" })).toBeDisabled();
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect.element(cancel).toBeEnabled();
+  await userEvent.click(cancel);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("disables add-dialog controls when write permission is revoked while the dialog is open", async () => {
+  setup(true, { withProvider: true });
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(screen.getByRole("button", { name: "Add model profile" }));
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Add model profile")).toBeVisible();
+  await expect.element(dialog.getByRole("combobox", { name: "Applies to" })).toBeEnabled();
+
+  state.canWrite = false;
+  await screen.rerender(<CollaborationSettingsPanel />);
+  await expect.element(dialog.getByRole("combobox", { name: "Model" })).toBeDisabled();
+  await expect.element(dialog.getByRole("combobox", { name: "Applies to" })).toBeDisabled();
+  await expect.element(dialog.getByRole("combobox", { name: "Capability tier" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Save profile" })).toBeDisabled();
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect.element(cancel).toBeEnabled();
+  await userEvent.click(cancel);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+  state.canWrite = true;
+  await screen.rerender(<CollaborationSettingsPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Add model profile" }));
+  const customDialog = page.getByRole("dialog");
+  await userEvent.click(customDialog.getByRole("combobox", { name: "Model" }));
+  await userEvent.click(page.getByRole("option", { name: "Custom key", exact: true }));
+  await expect.element(customDialog.getByRole("textbox", { name: "Profile key" })).toBeEnabled();
+
+  state.canWrite = false;
+  await screen.rerender(<CollaborationSettingsPanel />);
+  await expect.element(customDialog.getByRole("combobox", { name: "Model" })).toBeDisabled();
+  await expect.element(customDialog.getByRole("textbox", { name: "Profile key" })).toBeDisabled();
+  await expect.element(customDialog.getByRole("button", { name: "Save profile" })).toBeDisabled();
+  await expect.element(customDialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
 });

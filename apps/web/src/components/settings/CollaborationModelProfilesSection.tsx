@@ -14,6 +14,7 @@ import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -59,6 +60,20 @@ interface CatalogModel {
 interface ResolvedProfileKey {
   readonly instanceId: string;
   readonly modelSlug: string;
+}
+
+interface LegacyOverrideKey {
+  readonly legacyKey: string;
+  readonly canonicalKey: string;
+  readonly instanceId: string;
+  readonly modelSlug: string;
+}
+
+type ModelProfilePatch = Readonly<Record<string, CollaborationModelProfile | null>>;
+
+interface SaveProfileCallbacks {
+  readonly onSaved: () => void;
+  readonly onFailed: () => void;
 }
 
 interface ConfiguredProfileRow {
@@ -122,6 +137,35 @@ function parseOverrideKey(
 
 function overrideKeysFor(instanceId: string, modelSlug: string): ReadonlyArray<string> {
   return [`${instanceId}:${modelSlug}`, `${instanceId}::${modelSlug}`];
+}
+
+// The runtime resolves instance overrides with the single-colon key, so double-colon keys are
+// legacy and need an explicit atomic migration on save.
+function detectLegacyOverrideKey(
+  key: string,
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): LegacyOverrideKey | null {
+  const sorted = [...entries].toSorted(
+    (left, right) => right.instanceId.length - left.instanceId.length,
+  );
+  for (const entry of sorted) {
+    const prefix = `${entry.instanceId}::`;
+    if (!key.startsWith(prefix)) continue;
+    const modelSlug = key.slice(prefix.length);
+    if (modelSlug.length > 0) {
+      return {
+        legacyKey: key,
+        canonicalKey: `${entry.instanceId}:${modelSlug}`,
+        instanceId: entry.instanceId,
+        modelSlug,
+      };
+    }
+  }
+  return null;
+}
+
+function serializeProfile(profile: CollaborationModelProfile | undefined): string {
+  return JSON.stringify(profile ?? null);
 }
 
 function buildCatalogModels(
@@ -304,10 +348,18 @@ export function CollaborationModelProfilesSection({
   } satisfies Record<EffortSlot, string>;
   const searchSetting = setting("collaboration-model-profiles");
 
-  const saveProfile = (key: string, profile: CollaborationModelProfile) => {
-    if (!canWrite) return;
-    updateSettings({ collaboration: { modelProfiles: { [key]: profile } } });
-    setSession(null);
+  const closeSession = (target: EditorSession) => {
+    setSession((current) => (current === target ? null : current));
+  };
+  const saveProfile = (patch: ModelProfilePatch, callbacks: SaveProfileCallbacks) => {
+    if (!canWrite) {
+      callbacks.onFailed();
+      return;
+    }
+    updateSettings(
+      { collaboration: { modelProfiles: patch } },
+      { onSaved: callbacks.onSaved, onFailed: callbacks.onFailed },
+    );
   };
   const resetProfile = (key: string) => {
     if (!canWrite) return;
@@ -334,7 +386,7 @@ export function CollaborationModelProfilesSection({
             onClick={() => setSession({ kind: "add" })}
           >
             <PlusIcon />
-            <T>Add profile</T>
+            <T>Add model profile</T>
           </Button>
         }
       >
@@ -541,7 +593,7 @@ export function CollaborationModelProfilesSection({
               entries={entries}
               catalogModels={catalogModels}
               canWrite={canWrite}
-              onClose={() => setSession(null)}
+              onClose={() => closeSession(session)}
               onSave={saveProfile}
             />
           )}
@@ -566,7 +618,7 @@ function ProfileEditor({
   readonly catalogModels: ReadonlyArray<CatalogModel>;
   readonly canWrite: boolean;
   readonly onClose: () => void;
-  readonly onSave: (key: string, profile: CollaborationModelProfile) => void;
+  readonly onSave: (patch: ModelProfilePatch, callbacks: SaveProfileCallbacks) => void;
 }) {
   const gt = useGT();
   const formId = useId();
@@ -578,8 +630,12 @@ function ProfileEditor({
   const strengthInputId = useId();
   const avoidInputId = useId();
   const noteInputId = useId();
-  const existing = session.kind === "edit" ? profiles[session.key] : undefined;
-  const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(existing));
+  const currentProfile = session.kind === "edit" ? profiles[session.key] : undefined;
+  const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(currentProfile));
+  const [baseVersion, setBaseVersion] = useState(() => serializeProfile(currentProfile));
+  const [acknowledgedVersion, setAcknowledgedVersion] = useState<string | null>(null);
+  const [legacyOverwriteConfirmed, setLegacyOverwriteConfirmed] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [keyMode, setKeyMode] = useState(() => {
     if (session.kind === "edit") return "";
     if (session.initialSlug !== undefined) return session.initialSlug;
@@ -620,9 +676,21 @@ function ProfileEditor({
     session.kind === "add" && keyMode !== CUSTOM_KEY_MODE
       ? catalogModels.find((model) => model.slug === keyMode)
       : undefined;
+  const legacyMigration =
+    session.kind === "edit" ? detectLegacyOverrideKey(session.key, entries) : null;
+  const legacyCollision =
+    legacyMigration !== null && Object.hasOwn(profiles, legacyMigration.canonicalKey);
+  const legacyOverwritePending = legacyCollision && !legacyOverwriteConfirmed;
+  const currentVersion = serializeProfile(currentProfile);
+  const hasExternalChange =
+    session.kind === "edit" &&
+    !isSaving &&
+    currentVersion !== baseVersion &&
+    acknowledgedVersion !== currentVersion;
+  const controlsDisabled = !canWrite || isSaving;
   const resolvedKey =
     session.kind === "edit"
-      ? session.key
+      ? (legacyMigration?.canonicalKey ?? session.key)
       : selectedCatalogModel !== undefined
         ? scope !== GLOBAL_SCOPE &&
           selectedCatalogModel.providers.some((provider) => provider.entry.instanceId === scope)
@@ -672,9 +740,11 @@ function ProfileEditor({
     !draft.avoidFor.includes(trimmedAvoid);
 
   const updateDraft = (patch: Partial<ProfileDraft>) => {
+    if (controlsDisabled) return;
     setDraft((current) => ({ ...current, ...patch }));
   };
   const addStrength = (raw: string) => {
+    if (controlsDisabled) return;
     const value = raw.trim();
     if (
       value.length === 0 ||
@@ -691,6 +761,7 @@ function ProfileEditor({
     updateDraft({ strengths: draft.strengths.filter((candidate) => candidate !== tag) });
   };
   const addAvoid = (raw: string) => {
+    if (controlsDisabled) return;
     const value = raw.trim();
     if (
       value.length === 0 ||
@@ -714,9 +785,29 @@ function ProfileEditor({
     }
   };
   const customAvoidTags = draft.avoidFor.filter((tag) => !AVOID_FOR_PRESET_SET.has(tag));
+  const reloadLatest = () => {
+    if (controlsDisabled) return;
+    setDraft(draftFromProfile(currentProfile));
+    setStrengthInput("");
+    setAvoidInput("");
+    setBaseVersion(currentVersion);
+    setAcknowledgedVersion(null);
+  };
+  const overwriteLatest = () => {
+    if (controlsDisabled) return;
+    setAcknowledgedVersion(currentVersion);
+  };
 
   const save = () => {
-    if (!canWrite || keyProblem !== null) return;
+    if (
+      !canWrite ||
+      isSaving ||
+      keyProblem !== null ||
+      legacyOverwritePending ||
+      hasExternalChange
+    ) {
+      return;
+    }
     const strengths = draft.strengths.map((tag) => tag.trim()).filter((tag) => tag.length > 0);
     const avoidFor = draft.avoidFor.map((tag) => tag.trim()).filter((tag) => tag.length > 0);
     const recommendedEffort: {
@@ -729,7 +820,7 @@ function ProfileEditor({
       if (value.length > 0) recommendedEffort[slot] = value;
     }
     const note = draft.note.trim();
-    onSave(resolvedKey, {
+    const profile: CollaborationModelProfile = {
       tier: draft.tier,
       costTier: draft.costTier,
       strengths,
@@ -737,6 +828,18 @@ function ProfileEditor({
       ...(Object.keys(recommendedEffort).length > 0 ? { recommendedEffort } : {}),
       ...(note.length > 0 ? { note } : {}),
       updatedAt: new Date().toISOString(),
+    };
+    const patch: ModelProfilePatch =
+      legacyMigration !== null
+        ? { [legacyMigration.canonicalKey]: profile, [legacyMigration.legacyKey]: null }
+        : { [resolvedKey]: profile };
+    setIsSaving(true);
+    onSave(patch, {
+      onSaved: () => {
+        setIsSaving(false);
+        onClose();
+      },
+      onFailed: () => setIsSaving(false),
     });
   };
 
@@ -770,6 +873,37 @@ function ProfileEditor({
               <p className="rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 font-mono text-xs break-all">
                 {session.key}
               </p>
+              {legacyMigration !== null ? (
+                <div className="grid gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs">
+                  <p>
+                    <T>
+                      This legacy double-colon key will be migrated to the canonical override key
+                      when you save:
+                    </T>
+                  </p>
+                  <p className="font-mono break-all">{legacyMigration.canonicalKey}</p>
+                  {legacyCollision ? (
+                    <>
+                      <p role="alert" className="text-warning-foreground">
+                        {gt`A profile already exists for ${{ key: legacyMigration.canonicalKey }}. Saving will overwrite it and remove the legacy key.`}
+                      </p>
+                      <label className="flex items-start gap-2 text-foreground">
+                        <Checkbox
+                          checked={legacyOverwriteConfirmed}
+                          disabled={controlsDisabled}
+                          onCheckedChange={(checked) => {
+                            if (!canWrite) return;
+                            setLegacyOverwriteConfirmed(checked);
+                          }}
+                        />
+                        <span>
+                          {gt`Overwrite the existing ${{ key: legacyMigration.canonicalKey }} profile`}
+                        </span>
+                      </label>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="grid gap-3">
@@ -779,8 +913,9 @@ function ProfileEditor({
                 </Label>
                 <Select
                   value={keyMode}
+                  disabled={controlsDisabled}
                   onValueChange={(next) => {
-                    if (next === null) return;
+                    if (next === null || controlsDisabled) return;
                     setKeyMode(next);
                     setScope(GLOBAL_SCOPE);
                   }}
@@ -815,8 +950,9 @@ function ProfileEditor({
                   </Label>
                   <Select
                     value={scope}
+                    disabled={controlsDisabled}
                     onValueChange={(next) => {
-                      if (next !== null) setScope(next);
+                      if (next !== null && !controlsDisabled) setScope(next);
                     }}
                   >
                     <SelectTrigger id={scopeSelectId} size="sm" aria-label={gt`Applies to`}>
@@ -847,8 +983,11 @@ function ProfileEditor({
                     aria-label={gt`Profile key`}
                     value={customKey}
                     maxLength={MAX_PROFILE_KEY_LENGTH}
+                    disabled={controlsDisabled}
                     placeholder={gt`gpt-6.3-astra or codex:gpt-6.3-astra`}
-                    onChange={(event) => setCustomKey(event.target.value)}
+                    onChange={(event) => {
+                      if (!controlsDisabled) setCustomKey(event.target.value);
+                    }}
                   />
                   <p className="text-xs text-muted-foreground">
                     <T>
@@ -865,6 +1004,37 @@ function ProfileEditor({
               ) : null}
             </div>
           )}
+          {hasExternalChange ? (
+            <div
+              role="alert"
+              className="grid gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs"
+            >
+              <p>
+                <T>
+                  This profile changed elsewhere while you were editing, for example after a model
+                  profile sync.
+                </T>
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={controlsDisabled}
+                  onClick={reloadLatest}
+                >
+                  <T>Reload latest</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={controlsDisabled}
+                  onClick={overwriteLatest}
+                >
+                  <T>Overwrite anyway</T>
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor={tierSelectId}>
@@ -872,6 +1042,7 @@ function ProfileEditor({
               </Label>
               <Select
                 value={draft.tier}
+                disabled={controlsDisabled}
                 onValueChange={(next) => {
                   if (next !== null) updateDraft({ tier: next });
                 }}
@@ -894,6 +1065,7 @@ function ProfileEditor({
               </Label>
               <Select
                 value={draft.costTier}
+                disabled={controlsDisabled}
                 onValueChange={(next) => {
                   if (next !== null) updateDraft({ costTier: next });
                 }}
@@ -933,6 +1105,7 @@ function ProfileEditor({
                     {effortOptions.length > 0 ? (
                       <Select
                         value={value.length === 0 ? EFFORT_UNSET : value}
+                        disabled={controlsDisabled}
                         onValueChange={(next) => {
                           if (next === null) return;
                           updateDraft({
@@ -973,7 +1146,7 @@ function ProfileEditor({
                         aria-label={effortAccessibilityLabels[slot]}
                         value={value}
                         maxLength={MAX_EFFORT_LENGTH}
-                        disabled={!canWrite}
+                        disabled={controlsDisabled}
                         placeholder={gt`low`}
                         onChange={(event) =>
                           updateDraft({
@@ -1003,7 +1176,7 @@ function ProfileEditor({
                     key={tag}
                     size="micro"
                     variant="secondary"
-                    disabled={!canWrite}
+                    disabled={controlsDisabled}
                     aria-label={gt`Remove strength ${{ tag }}`}
                     onClick={() => removeStrength(tag)}
                   >
@@ -1019,9 +1192,11 @@ function ProfileEditor({
                 aria-label={gt`New strength`}
                 value={strengthInput}
                 maxLength={MAX_TAG_LENGTH}
-                disabled={!canWrite || draft.strengths.length >= MAX_STRENGTHS}
+                disabled={controlsDisabled || draft.strengths.length >= MAX_STRENGTHS}
                 placeholder={gt`e.g. architecture`}
-                onChange={(event) => setStrengthInput(event.target.value)}
+                onChange={(event) => {
+                  if (!controlsDisabled) setStrengthInput(event.target.value);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -1032,7 +1207,7 @@ function ProfileEditor({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!canWrite || !canAddStrength}
+                disabled={controlsDisabled || !canAddStrength}
                 onClick={() => addStrength(strengthInput)}
               >
                 <PlusIcon />
@@ -1059,7 +1234,7 @@ function ProfileEditor({
                     size="micro"
                     variant={active ? "secondary" : "outline"}
                     aria-pressed={active}
-                    disabled={!canWrite || (!active && atMax)}
+                    disabled={controlsDisabled || (!active && atMax)}
                     onClick={() => toggleAvoidPreset(preset)}
                   >
                     {preset}
@@ -1074,7 +1249,7 @@ function ProfileEditor({
                     key={tag}
                     size="micro"
                     variant="secondary"
-                    disabled={!canWrite}
+                    disabled={controlsDisabled}
                     aria-label={gt`Remove avoid-for tag ${{ tag }}`}
                     onClick={() => removeAvoid(tag)}
                   >
@@ -1090,9 +1265,11 @@ function ProfileEditor({
                 aria-label={gt`New avoid-for tag`}
                 value={avoidInput}
                 maxLength={MAX_TAG_LENGTH}
-                disabled={!canWrite || draft.avoidFor.length >= MAX_AVOID_FOR}
+                disabled={controlsDisabled || draft.avoidFor.length >= MAX_AVOID_FOR}
                 placeholder={gt`e.g. planning`}
-                onChange={(event) => setAvoidInput(event.target.value)}
+                onChange={(event) => {
+                  if (!controlsDisabled) setAvoidInput(event.target.value);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -1103,7 +1280,7 @@ function ProfileEditor({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!canWrite || !canAddAvoid}
+                disabled={controlsDisabled || !canAddAvoid}
                 onClick={() => addAvoid(avoidInput)}
               >
                 <PlusIcon />
@@ -1125,7 +1302,7 @@ function ProfileEditor({
               aria-label={gt`Note`}
               value={draft.note}
               maxLength={MAX_NOTE_LENGTH}
-              disabled={!canWrite}
+              disabled={controlsDisabled}
               onChange={(event) => updateDraft({ note: event.target.value })}
             />
           </div>
@@ -1135,7 +1312,17 @@ function ProfileEditor({
         <Button variant="outline" onClick={onClose}>
           <T>Cancel</T>
         </Button>
-        <Button type="submit" form={formId} disabled={!canWrite || keyProblem !== null}>
+        <Button
+          type="submit"
+          form={formId}
+          disabled={
+            !canWrite ||
+            isSaving ||
+            keyProblem !== null ||
+            legacyOverwritePending ||
+            hasExternalChange
+          }
+        >
           <T>Save profile</T>
         </Button>
       </DialogFooter>
