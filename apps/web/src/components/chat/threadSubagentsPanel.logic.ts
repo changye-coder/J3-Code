@@ -256,9 +256,14 @@ export function toCollaborationProjectionInput(input: {
   readonly currentShell: CollaborationShellFallback | null | undefined;
 }): CollaborationProjectionInput {
   const thread = input.projection?.thread ?? input.currentShell ?? null;
-  const providerInstanceId = (thread?.providerInstanceId ??
+  const title = input.currentShell?.title?.trim()
+    ? input.currentShell.title
+    : (thread?.title ?? "");
+  const providerInstanceId = (input.currentShell?.providerInstanceId ??
+    thread?.providerInstanceId ??
     null) as unknown as CollaborationProjectionInput["thread"]["providerInstanceId"];
   const modelSelection =
+    input.currentShell?.modelSelection ??
     thread?.modelSelection ??
     ({
       instanceId: (providerInstanceId ?? undefined) as unknown as ProviderInstanceIdType,
@@ -267,7 +272,7 @@ export function toCollaborationProjectionInput(input: {
   return {
     thread: {
       id: thread?.id ?? input.threadId,
-      title: thread?.title ?? "",
+      title,
       providerInstanceId,
       modelSelection,
     },
