@@ -52,18 +52,16 @@ describe("collaboration settings patches", () => {
       collaboration: { defaultWorker, confirmationPolicy: "autonomous" },
     });
     expect(updated.collaboration).toEqual({
+      ...DEFAULT_SERVER_SETTINGS.collaboration,
       defaultPlanner,
       defaultWorker,
       confirmationPolicy: "autonomous",
-      modelProfiles: {},
     });
     expect(
       applyServerSettingsPatch(updated, { collaboration: { defaultWorker: null } }).collaboration,
     ).toEqual({
-      defaultPlanner,
+      ...updated.collaboration,
       defaultWorker: null,
-      confirmationPolicy: "autonomous",
-      modelProfiles: {},
     });
     const profileA = {
       tier: "frontier" as const,
@@ -91,6 +89,40 @@ describe("collaboration settings patches", () => {
         collaboration: { modelProfiles: { "gemini-4-hydrogen": null } },
       }).collaboration.modelProfiles,
     ).toEqual({ "gpt-6.3-astra": profileA });
+  });
+
+  it("merges independent routing, worker limit, and model profile patches", () => {
+    const defaults = DEFAULT_SERVER_SETTINGS.collaboration;
+    const preferred = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      collaboration: { dispatchStrategy: "prefer-default" },
+    });
+    const unrouted = applyServerSettingsPatch(preferred, {
+      collaboration: { quotaRouting: "off" },
+    });
+    const limited = applyServerSettingsPatch(unrouted, {
+      collaboration: { maxConcurrentWorkers: 2 },
+    });
+    const modelProfiles = {
+      worker: {
+        tier: "fast",
+        costTier: "low",
+        strengths: ["tests"],
+        avoidFor: ["architecture"],
+        updatedAt: "2026-12-13T00:00:00.000Z",
+      },
+    } as const;
+    const settings = applyServerSettingsPatch(limited, { collaboration: { modelProfiles } });
+    expect(settings.collaboration).toEqual({
+      ...defaults,
+      dispatchStrategy: "prefer-default",
+      quotaRouting: "off",
+      maxConcurrentWorkers: 2,
+      modelProfiles,
+    });
+    expect(
+      applyServerSettingsPatch(settings, { collaboration: { quotaRouting: "balanced" } })
+        .collaboration,
+    ).toEqual({ ...settings.collaboration, quotaRouting: "balanced" });
   });
 });
 

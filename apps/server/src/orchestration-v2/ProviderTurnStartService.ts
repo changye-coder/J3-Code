@@ -1781,6 +1781,9 @@ export const layer: Layer.Layer<
           confirmationPolicy:
             projection.thread.collaborationPolicy ?? collaboration.confirmationPolicy,
           defaultWorker: collaboration.defaultWorker,
+          dispatchStrategy: collaboration.dispatchStrategy,
+          quotaRouting: collaboration.quotaRouting,
+          maxConcurrentWorkers: collaboration.maxConcurrentWorkers,
         });
       }
       const goalDriver =

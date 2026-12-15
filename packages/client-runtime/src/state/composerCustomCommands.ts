@@ -81,6 +81,7 @@ const BUILT_IN_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([
       "- `tier`: `fast` | `balanced` | `frontier`",
       "- `costTier`: `low` | `medium` | `high` | `payg`",
       "- `strengths`: up to 6 short tags (max 48 chars each)",
+      '- `avoidFor`: optional up to 4 short tags (max 48 chars each, e.g. `["review", "trivial"]`) capturing task types or roles this model should avoid',
       "- `recommendedEffort`: optional `{ light?, standard?, heavy? }`",
       "- `note`: optional concise summary (max 120 chars; no URLs or raw benchmark dumps)",
       "- Set a key to `null` to remove a stale profile. Use `${providerInstanceId}:${model}` for instance-specific overrides or `${model}` as the shared default.",

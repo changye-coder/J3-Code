@@ -54,7 +54,33 @@ describe("Collaborate mode instructions", () => {
     assert.include(instructions, 'model "worker-model"');
     assert.include(instructions, '"id":"effort","value":"high"');
     assert.include(instructions, "isolation worktree");
+    assert.include(instructions, "only a fallback");
+    assert.include(instructions, "balanced automatically by the server");
+    assert.include(instructions, "soft cap of 4 concurrent workers");
+    assert.include(instructions, "avoidFor");
     assert.isBelow(new TextEncoder().encode(instructions).length, 4_000);
+  });
+
+  it("adapts dispatchStrategy, quotaRouting, and maxConcurrentWorkers", () => {
+    const preferDefault = buildCollaborationModeInstructions({
+      confirmationPolicy: "adaptive",
+      defaultWorker: {
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("worker"),
+          model: "worker-model",
+        },
+        isolation: "shared",
+      },
+      dispatchStrategy: "prefer-default",
+      quotaRouting: "off",
+      maxConcurrentWorkers: 2,
+    });
+    assert.include(preferDefault, "Dispatch (prefer-default)");
+    assert.include(preferDefault, "Omit `target` and `isolation` to use these defaults");
+    assert.notInclude(preferDefault, "only a fallback");
+    assert.notInclude(preferDefault, "balanced automatically by the server");
+    assert.include(preferDefault, "soft cap of 2 concurrent workers");
+    assert.isBelow(new TextEncoder().encode(preferDefault).length, 4_000);
   });
 
   it("uses default ACP instructions for Collaborate mode", () => {

@@ -1296,6 +1296,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["confirm", "adaptive", "autonomous", "delegate"],
   },
   {
+    id: "collaboration-dispatch-strategy",
+    title: msg("Dispatch strategy"),
+    to: "/settings/collaboration",
+    searchTerms: ["auto", "adaptive", "prefer-default", "routing", "model", "worker"],
+  },
+  {
+    id: "collaboration-quota-routing",
+    title: msg("Quota routing"),
+    to: "/settings/collaboration",
+    searchTerms: ["balanced", "quota", "accounts", "rate limit"],
+  },
+  {
     id: "scheduled-tasks",
     title: msg("Scheduled tasks"),
     to: "/settings/scheduled-tasks",

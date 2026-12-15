@@ -26,6 +26,8 @@ import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
 const fullAccessThreadId = ThreadId.make("thread:full-access");
+const collaborateFullAccessThreadId = ThreadId.make("thread:collaborate-full-access");
+const planFullAccessThreadId = ThreadId.make("thread:plan-full-access");
 const endedThreadId = ThreadId.make("thread:ended");
 const backgroundThreadId = ThreadId.make("thread:background");
 const oldProviderThreadId = ThreadId.make("thread:old-provider-background");
@@ -46,6 +48,11 @@ const shells = new Map([
     liveThreadShell(planThreadId, { runtimeMode: "approval-required", interactionMode: "plan" }),
   ],
   [fullAccessThreadId, liveThreadShell(fullAccessThreadId)],
+  [
+    collaborateFullAccessThreadId,
+    liveThreadShell(collaborateFullAccessThreadId, { interactionMode: "collaborate" }),
+  ],
+  [planFullAccessThreadId, liveThreadShell(planFullAccessThreadId, { interactionMode: "plan" })],
   [endedThreadId, liveThreadShell(endedThreadId, { activeRunId: null })],
   [backgroundThreadId, backgroundShell(backgroundThreadId, ProviderInstanceId.make("codex"))],
   [oldProviderThreadId, backgroundShell(oldProviderThreadId, ProviderInstanceId.make("claude"))],
@@ -229,6 +236,8 @@ const call = (
 const supervised = threadCaller(supervisedThreadId);
 const plan = threadCaller(planThreadId);
 const fullAccess = threadCaller(fullAccessThreadId);
+const collaborateFullAccess = threadCaller(collaborateFullAccessThreadId);
+const planFullAccess = threadCaller(planFullAccessThreadId);
 const ended = threadCaller(endedThreadId);
 const background = threadCaller(backgroundThreadId);
 const oldProviderBackground = threadCaller(oldProviderThreadId);
@@ -319,10 +328,14 @@ it.effect.each([
   ["starts_threads", ended, {}, "parent_not_active"],
 
   ["writes_environment", fullAccess, {}, "ran"],
+  ["writes_environment", collaborateFullAccess, {}, "ran"],
+  ["writes_environment", planFullAccess, {}, "capability_denied"],
   ["writes_environment", supervised, {}, "capability_denied"],
   ["writes_environment", fullAccessClient, {}, "ran"],
 
   ["writes_owner_work", fullAccess, {}, "ran"],
+  ["writes_owner_work", collaborateFullAccess, {}, "ran"],
+  ["writes_owner_work", planFullAccess, {}, "capability_denied"],
   ["writes_owner_work", supervised, {}, "capability_denied"],
   ["writes_owner_work", ended, {}, "parent_not_active"],
   ["writes_owner_work", readOnlyClient, {}, "capability_denied"],
