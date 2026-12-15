@@ -1,11 +1,16 @@
 import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
-import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { useSyncExternalStore } from "react";
+import * as Schema from "effect/Schema";
+import { part, plural, useGT, useLocale } from "gt-react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Popover, PopoverPopup } from "../ui/popover";
 import {
   createThreadTokenMetricsTracker,
   formatCachePercent,
@@ -15,8 +20,31 @@ import {
 import { UsageRow } from "./ThreadDetailsUsage";
 
 const NOTIFY_THROTTLE_MS = 100;
-const DECAY_TICK_MS = 150;
+const DECAY_TICK_MS = 200;
 const MAX_FALLBACK_SNAPSHOTS = 16;
+/** Default reference ceiling (tok/s) so bar length stays comparable across models and turns. */
+const DEFAULT_SPEED_BAR_CEILING = 150;
+const MIN_SPEED_BAR_CEILING = 10;
+const MAX_SPEED_BAR_CEILING = 2_000;
+const SPEED_BAR_PRESETS = [100, 150, 250, 400] as const;
+const SPEED_BAR_CEILING_STORAGE_KEY = "t3code:thread-details:speed-bar-ceiling";
+const SpeedBarCeilingSchema = Schema.Int.check(
+  Schema.isBetween({ minimum: MIN_SPEED_BAR_CEILING, maximum: MAX_SPEED_BAR_CEILING }),
+);
+
+function parseSpeedBarCeiling(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < MIN_SPEED_BAR_CEILING ||
+    parsed > MAX_SPEED_BAR_CEILING
+  ) {
+    return null;
+  }
+  return parsed;
+}
 
 const sharedTracker = createThreadTokenMetricsTracker();
 
@@ -51,8 +79,15 @@ function snapshotsEqual(
   if (left === right) return true;
   if (left === null || right === null) return false;
   return (
+    left.phase === right.phase &&
     left.isStreaming === right.isStreaming &&
     left.currentTokPerSec === right.currentTokPerSec &&
+    left.latestTurn?.tokPerSec === right.latestTurn?.tokPerSec &&
+    left.latestTurn?.isExact === right.latestTurn?.isExact &&
+    left.latestTurn?.outputTokens === right.latestTurn?.outputTokens &&
+    left.latestTurn?.outputIsExact === right.latestTurn?.outputIsExact &&
+    left.latestTurn?.activeMs === right.latestTurn?.activeMs &&
+    left.latestTurn?.ttftMs === right.latestTurn?.ttftMs &&
     left.averageTokPerSec === right.averageTokPerSec &&
     left.averageIsExact === right.averageIsExact &&
     left.peakTokPerSec === right.peakTokPerSec &&
@@ -60,6 +95,7 @@ function snapshotsEqual(
     left.totalOutputTokens === right.totalOutputTokens &&
     left.totalOutputIsExact === right.totalOutputIsExact &&
     left.activeGenerationMs === right.activeGenerationMs &&
+    left.turnCount === right.turnCount &&
     left.ttftMs === right.ttftMs &&
     left.sparkline.length === right.sparkline.length &&
     left.sparkline.every((value, index) => value === right.sparkline[index]) &&
@@ -160,7 +196,9 @@ function startSubscription(entry: SubscriptionEntry): void {
     entry.snapshot = next;
     const importantTransition =
       (prev === null) !== (next === null) ||
+      prev?.phase !== next?.phase ||
       prev?.isStreaming !== next?.isStreaming ||
+      prev?.latestTurn?.isExact !== next?.latestTurn?.isExact ||
       prev?.averageIsExact !== next?.averageIsExact ||
       prev?.totalOutputIsExact !== next?.totalOutputIsExact ||
       (next?.totalOutputIsExact === true && prev?.totalOutputTokens !== next?.totalOutputTokens) ||
@@ -244,7 +282,7 @@ const NULL_SNAPSHOT = () => null;
 
 /**
  * Subscribes to a thread's live projection outside of parent renders and returns a throttled
- * snapshot of output token throughput (live/avg/peak) and exact prompt cache hit rates.
+ * snapshot of output token throughput (latest turn, live EMA, session avg) and prompt cache hit rates.
  */
 export function useThreadTokenMetrics(
   threadRef: ScopedThreadRef | null,
@@ -265,9 +303,16 @@ export function useThreadTokenMetrics(
   return useSyncExternalStore(subscribe, getSnapshot, NULL_SNAPSHOT);
 }
 
-function formatSecondsNumber(ms: number): string {
+function formatSecondsCompact(ms: number): string {
   const sec = ms / 1_000;
-  return sec >= 10 ? sec.toFixed(1) : sec.toFixed(2);
+  if (sec < 1) return `${sec.toFixed(2)}s`;
+  if (sec < 10) return `${sec.toFixed(1)}s`;
+  return `${Math.round(sec)}s`;
+}
+
+function formatSecondsDetailed(ms: number): string {
+  const sec = ms / 1_000;
+  return sec >= 10 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2)}s`;
 }
 
 function ThroughputSparkline({ samples }: { readonly samples: ReadonlyArray<number> }) {
@@ -305,8 +350,8 @@ function ThroughputSparkline({ samples }: { readonly samples: ReadonlyArray<numb
 }
 
 /**
- * Renders real-time token throughput (current, average, peak) and prompt cache hit rate rows
- * using the exact same 3-column grid layout as ThreadDetailsContext's Context row.
+ * Renders latest-turn token decode throughput (with live EMA smoothing, sparkline, and surfaced
+ * TTFT) and prompt cache hit rate rows in the ThreadDetailsContext 3-column grid.
  */
 export function ThreadDetailsTokenMetricsRows({
   metrics,
@@ -316,50 +361,95 @@ export function ThreadDetailsTokenMetricsRows({
   const gt = useGT();
   const locale = useLocale();
   const formattingLocale = useFormattingLocale();
+  const speedRowRef = useRef<HTMLDivElement>(null);
+  const [speedBarCeiling, setSpeedBarCeiling] = useLocalStorage(
+    SPEED_BAR_CEILING_STORAGE_KEY,
+    DEFAULT_SPEED_BAR_CEILING,
+    SpeedBarCeilingSchema,
+  );
+  const [ceilingOpen, setCeilingOpen] = useState(false);
+  const [ceilingDraft, setCeilingDraft] = useState(String(DEFAULT_SPEED_BAR_CEILING));
   if (metrics === null) return null;
 
-  const primaryRate = metrics.currentTokPerSec ?? metrics.averageTokPerSec ?? metrics.peakTokPerSec;
+  const parsedDraftCeiling = parseSpeedBarCeiling(ceilingDraft);
+  const openCeilingEditor = () => {
+    setCeilingDraft(String(speedBarCeiling));
+    setCeilingOpen(true);
+  };
+  const applyCeiling = (next: number) => {
+    setSpeedBarCeiling(next);
+    setCeilingDraft(String(next));
+    setCeilingOpen(false);
+  };
+
+  const latestTurn = metrics.latestTurn;
+  const primaryRate =
+    metrics.currentTokPerSec ??
+    latestTurn?.tokPerSec ??
+    metrics.averageTokPerSec ??
+    metrics.peakTokPerSec;
   const primaryIsEstimated =
     metrics.currentTokPerSec !== null
       ? true
-      : metrics.averageTokPerSec !== null
-        ? !metrics.averageIsExact
-        : !metrics.peakIsExact;
-
-  const scaleCeiling = Math.max(
-    metrics.peakTokPerSec ?? 0,
-    metrics.currentTokPerSec ?? 0,
-    metrics.averageTokPerSec ?? 0,
-  );
-  const speedFill =
-    primaryRate !== null && scaleCeiling > 0
-      ? Math.round(Math.max(6, Math.min(100, (primaryRate / scaleCeiling) * 100)))
-      : null;
+      : latestTurn?.tokPerSec != null
+        ? !latestTurn.isExact
+        : metrics.averageTokPerSec !== null
+          ? !metrics.averageIsExact
+          : !metrics.peakIsExact;
 
   const speedValue =
     primaryRate !== null ? `${primaryIsEstimated ? "~" : ""}${formatTokenRate(primaryRate)}` : null;
 
+  const speedFill =
+    primaryRate !== null
+      ? Math.round(Math.max(4, Math.min(100, (primaryRate / speedBarCeiling) * 100)))
+      : null;
+
+  const sessionAvgTick =
+    metrics.turnCount > 1 && metrics.averageTokPerSec !== null && metrics.averageTokPerSec > 0
+      ? Math.max(2, Math.min(98, (metrics.averageTokPerSec / speedBarCeiling) * 100))
+      : null;
+
+  const latestFormatted =
+    latestTurn?.tokPerSec != null
+      ? `${latestTurn.isExact ? "" : "~"}${formatTokenRate(latestTurn.tokPerSec)}`
+      : null;
   const avgFormatted =
     metrics.averageTokPerSec !== null
       ? `${metrics.averageIsExact ? "" : "~"}${formatTokenRate(metrics.averageTokPerSec)}`
-      : null;
-  const avgCompact =
-    metrics.averageTokPerSec !== null
-      ? `${metrics.averageIsExact ? "" : "~"}${formatTokenRate(metrics.averageTokPerSec).replace(" tok/s", "")}`
       : null;
   const peakFormatted =
     metrics.peakTokPerSec !== null
       ? `${metrics.peakIsExact ? "" : "~"}${formatTokenRate(metrics.peakTokPerSec)}`
       : null;
 
+  const ttftCompact = metrics.ttftMs !== null ? formatSecondsCompact(metrics.ttftMs) : null;
+  const ttftDetailed = metrics.ttftMs !== null ? formatSecondsDetailed(metrics.ttftMs) : null;
+  const latestTokensCompact =
+    latestTurn?.outputTokens != null && latestTurn.outputTokens > 0
+      ? `${latestTurn.outputIsExact ? "" : "~"}${formatContextWindowTokens(latestTurn.outputTokens, formattingLocale)}`
+      : null;
+  const latestDurationCompact =
+    latestTurn !== null && latestTurn.activeMs > 0
+      ? formatSecondsCompact(latestTurn.activeMs)
+      : null;
+
   const speedSubline =
-    avgCompact !== null && peakFormatted !== null
-      ? gt`Avg ${{ avg: avgCompact }} · Peak ${{ peak: peakFormatted }}`
-      : avgFormatted !== null
-        ? gt`Avg ${{ avg: avgFormatted }}`
-        : peakFormatted !== null
-          ? gt`Peak ${{ peak: peakFormatted }}`
-          : null;
+    metrics.phase === "prefill"
+      ? gt`Waiting for first token…`
+      : metrics.phase === "tool"
+        ? ttftCompact !== null
+          ? gt`Running tools · TTFT ${{ duration: ttftCompact }}`
+          : gt`Running tools`
+        : ttftCompact !== null && latestTokensCompact !== null
+          ? gt`TTFT ${{ duration: ttftCompact }} · ${{ tokens: latestTokensCompact }} tok`
+          : ttftCompact !== null
+            ? gt`TTFT ${{ duration: ttftCompact }}`
+            : latestTokensCompact !== null && latestDurationCompact !== null
+              ? gt`${{ tokens: latestTokensCompact }} tok · ${{ duration: latestDurationCompact }}`
+              : avgFormatted !== null
+                ? gt`Avg ${{ avg: avgFormatted }}`
+                : null;
 
   const cache = metrics.cache;
   const cacheFill = cache !== null ? Math.round(cache.latestHitRate * 100) : null;
@@ -372,26 +462,40 @@ export function ThreadDetailsTokenMetricsRows({
           <UsageRow
             label={gt({ context: "token output throughput label in thread details" })`Speed`}
             fill={speedFill}
+            tick={sessionAvgTick}
             tone={null}
             muted={!metrics.isStreaming}
             value={speedValue}
             ariaValue={speedValue}
+            rowRef={speedRowRef}
+            onDoubleClick={openCeilingEditor}
             tooltip={
               <>
                 <span className="text-foreground">
                   {metrics.isStreaming && metrics.currentTokPerSec !== null
-                    ? gt`Live speed: ~${{ rate: formatTokenRate(metrics.currentTokPerSec) }} (1s window)`
-                    : avgFormatted !== null
-                      ? metrics.averageIsExact
-                        ? gt`Average speed: ${{ rate: avgFormatted }} (exact)`
-                        : gt`Average speed: ${{ rate: avgFormatted }} (est.)`
-                      : gt`Token throughput`}
+                    ? gt`Live decode: ~${{ rate: formatTokenRate(metrics.currentTokPerSec) }}`
+                    : metrics.phase === "tool" && latestFormatted !== null
+                      ? gt`Latest turn: ${{ rate: latestFormatted }} (paused on tools)`
+                      : latestFormatted !== null
+                        ? latestTurn?.isExact
+                          ? gt`Latest turn: ${{ rate: latestFormatted }} (exact)`
+                          : gt`Latest turn: ${{ rate: latestFormatted }} (est.)`
+                        : avgFormatted !== null
+                          ? metrics.averageIsExact
+                            ? gt`Session avg: ${{ rate: avgFormatted }} (exact)`
+                            : gt`Session avg: ${{ rate: avgFormatted }} (est.)`
+                          : gt`Token throughput`}
                 </span>
-                {avgFormatted !== null ? (
+                {ttftDetailed !== null ? (
                   <span className="text-muted-foreground">
-                    {metrics.averageIsExact
-                      ? gt`Avg: ${{ rate: avgFormatted }} (provider-calibrated)`
-                      : gt`Avg: ${{ rate: avgFormatted }} (live est.)`}
+                    {gt`TTFT: ${{ duration: ttftDetailed }}`}
+                  </span>
+                ) : null}
+                {latestTurn?.outputTokens != null && latestTurn.activeMs > 0 ? (
+                  <span className="text-muted-foreground">
+                    {gt`Latest turn: ${{
+                      tokens: `${latestTurn.outputIsExact ? "" : "~"}${latestTurn.outputTokens.toLocaleString(locale)}`,
+                    }} output tokens · ${{ duration: formatSecondsDetailed(latestTurn.activeMs) }} decode`}
                   </span>
                 ) : null}
                 {peakFormatted !== null ? (
@@ -399,28 +503,101 @@ export function ThreadDetailsTokenMetricsRows({
                     {gt`Peak: ${{ rate: peakFormatted }}`}
                   </span>
                 ) : null}
-                {metrics.ttftMs !== null ? (
+                {metrics.turnCount > 1 && avgFormatted !== null ? (
                   <span className="text-muted-foreground">
-                    {gt`TTFT: ${{ duration: gt`${{ seconds: formatSecondsNumber(metrics.ttftMs) }}s` }}`}
+                    {metrics.totalOutputTokens !== null
+                      ? gt`Session avg: ${{ rate: avgFormatted }} (${{
+                          tokens: `${metrics.totalOutputIsExact ? "" : "~"}${metrics.totalOutputTokens.toLocaleString(locale)}`,
+                        }} tokens · ${plural(
+                          { count: metrics.turnCount },
+                          {
+                            one: part`${{ count: metrics.turnCount }} turn`,
+                            other: part`${{ count: metrics.turnCount }} turns`,
+                          },
+                        )})`
+                      : gt`Session avg: ${{ rate: avgFormatted }}`}
                   </span>
                 ) : null}
-                {metrics.totalOutputTokens !== null && metrics.activeGenerationMs > 0 ? (
-                  <span className="text-muted-foreground">
-                    {gt`${{
-                      tokens: `${metrics.totalOutputIsExact ? "" : "~"}${metrics.totalOutputTokens.toLocaleString(locale)}`,
-                    }} output tokens · ${{ duration: gt`${{ seconds: formatSecondsNumber(metrics.activeGenerationMs) }}s` }} active`}
-                  </span>
-                ) : null}
+                <span className="text-muted-foreground">
+                  {gt`Bar scale: ${{ ceiling: speedBarCeiling.toLocaleString(locale) }} tok/s`}
+                </span>
               </>
             }
           />
+          <Popover open={ceilingOpen} onOpenChange={setCeilingOpen}>
+            <PopoverPopup
+              anchor={speedRowRef}
+              side="left"
+              sideOffset={16}
+              padding="compact"
+              width="sm"
+            >
+              <form
+                className="flex flex-col gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (parsedDraftCeiling !== null) {
+                    applyCeiling(parsedDraftCeiling);
+                  }
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-foreground">
+                    {gt`Speed bar ceiling`}
+                  </span>
+                  {speedBarCeiling !== DEFAULT_SPEED_BAR_CEILING ? (
+                    <Button
+                      type="button"
+                      size="micro"
+                      variant="ghost-muted"
+                      onClick={() => applyCeiling(DEFAULT_SPEED_BAR_CEILING)}
+                    >
+                      {gt`Reset`}
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {SPEED_BAR_PRESETS.map((preset) => (
+                    <Button
+                      key={preset}
+                      type="button"
+                      size="micro"
+                      variant={speedBarCeiling === preset ? "secondary" : "outline"}
+                      onClick={() => applyCeiling(preset)}
+                    >
+                      {`${preset} tok/s`}
+                    </Button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    size="compact"
+                    font="mono"
+                    type="number"
+                    min={MIN_SPEED_BAR_CEILING}
+                    max={MAX_SPEED_BAR_CEILING}
+                    step={10}
+                    value={ceilingDraft}
+                    onValueChange={setCeilingDraft}
+                    aria-label={gt`Speed bar ceiling (tok/s)`}
+                  />
+                  <Button type="submit" size="xs" disabled={parsedDraftCeiling === null}>
+                    {gt`Save`}
+                  </Button>
+                </div>
+                <span className="text-2xs text-muted-foreground">
+                  {gt`Full-bar reference speed (${{ min: MIN_SPEED_BAR_CEILING }}–${{ max: MAX_SPEED_BAR_CEILING }} tok/s).`}
+                </span>
+              </form>
+            </PopoverPopup>
+          </Popover>
           {speedSubline !== null ? (
             <div className="col-span-3 flex items-center justify-between gap-2 px-2.5 pb-1 text-2xs leading-tight text-muted-foreground tabular-nums">
               <span className="flex min-w-0 items-center gap-1.5 truncate">
                 {metrics.isStreaming ? (
                   <span
                     aria-hidden
-                    className="inline-block size-1.5 shrink-0 animate-pulse rounded-full bg-success"
+                    className="inline-block size-1.5 shrink-0 rounded-full bg-success"
                   />
                 ) : null}
                 <span className="truncate">{speedSubline}</span>

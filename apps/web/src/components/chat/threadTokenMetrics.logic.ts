@@ -12,14 +12,22 @@ const CJK_CHAR_RE =
   /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/u;
 const WHITESPACE_CHAR_RE = /\s/u;
 
-const SLIDING_WINDOW_MS = 1_000;
-const MIN_WINDOW_SPAN_MS = 250;
+const SLIDING_WINDOW_MS = 2_500;
+const MIN_WINDOW_SPAN_MS = 400;
+const EMA_TIME_CONSTANT_MS = 800;
 const GENERATION_GAP_CAP_MS = 2_500;
-const STALE_LIVE_MS = 1_500;
-const MIN_PEAK_DURATION_MS = 600;
-const MIN_PEAK_TOKENS = 8;
+const STALE_LIVE_MS = 2_000;
+const MIN_PEAK_DURATION_MS = 1_000;
+const MIN_LIVE_PEAK_TOKENS = 16;
+const MIN_EXACT_PEAK_TOKENS = 8;
 const MIN_AVG_DURATION_MS = 250;
-const SPARKLINE_SAMPLE_INTERVAL_MS = 200;
+const MIN_HIDDEN_OUTPUT_GUARD_TOKENS = 32;
+const MAX_VISIBLE_OUTPUT_RATIO = 2.4;
+const MAX_REASONING_FLUSH_TOK_PER_SEC = 600;
+const MAX_TOOL_PREFILL_DEDUCTED_TOK_PER_SEC = 500;
+const MAX_TOOL_PREFILL_MULTIPLIER = 3;
+const MAX_REASONABLE_TTFT_MS = 10 * 60_000;
+const SPARKLINE_SAMPLE_INTERVAL_MS = 250;
 const MAX_SPARKLINE_POINTS = 24;
 const MAX_TRACKED_THREADS = 16;
 
@@ -36,10 +44,12 @@ interface TurnLiveState {
   burstTokens: number;
   firstDeltaAtMs: number | null;
   ttftMs: number | null;
+  emaTokPerSec: number | null;
+  emaUpdatedAtMs: number | null;
   /**
    * True only when this turn has been continuously observed from before its first output token.
    * Mid-turn attach or detachment gaps mark this false so partial live duration is never paired
-   * with authoritative whole-turn outputTokens or reported as TTFT.
+   * with authoritative whole-turn outputTokens or reported as live client TTFT.
    */
   observedFromStart: boolean;
 }
@@ -54,13 +64,30 @@ interface CompletedTurnActiveMsCacheEntry {
 
 interface TurnDurationParts {
   readonly mergedStreamableMs: number;
+  readonly mergedReasoningMs: number;
   readonly wallModelMs: number | null;
   readonly hasNonGenerationWork: boolean;
+  readonly earliestModelOutputType: OrchestrationV2TurnItem["type"] | null;
+  readonly visibleAnswerTokensEst: number;
+  readonly serverTtftMs: number | null;
+  readonly trailingOverheadMs: number;
+}
+
+export type ThreadTokenMetricsPhase = "prefill" | "streaming" | "tool" | "idle";
+
+export interface LatestTurnTokenMetrics {
+  readonly tokPerSec: number | null;
+  readonly isExact: boolean;
+  readonly outputTokens: number | null;
+  readonly outputIsExact: boolean;
+  readonly activeMs: number;
+  readonly ttftMs: number | null;
 }
 
 interface TurnSummaryCache {
   readonly turns: ReadonlyArray<OrchestrationV2ProviderTurn>;
   readonly runningTurn: OrchestrationV2ProviderTurn | null;
+  readonly hasRunningToolItem: boolean;
   readonly exactOutputSum: number;
   readonly exactDurationMsSum: number;
   readonly hasAnyCompleteExactOutput: boolean;
@@ -68,6 +95,8 @@ interface TurnSummaryCache {
   readonly maxHistoricalTurnRate: number | null;
   readonly uncalibratedEstOutputSum: number;
   readonly uncalibratedEstDurationMsSum: number;
+  readonly measuredTurnCount: number;
+  readonly latestTurn: LatestTurnTokenMetrics | null;
   readonly latestTtftMs: number | null;
   readonly cache: CacheHitMetrics | null;
 }
@@ -101,20 +130,24 @@ export interface CacheHitMetrics {
 }
 
 export interface ThreadTokenMetricsSnapshot {
+  readonly phase: ThreadTokenMetricsPhase;
   readonly isStreaming: boolean;
-  /** Live sliding-window output tok/s while actively generating; null when idle or waiting on tools. */
+  /** EMA-smoothed live output tok/s while actively generating; null when idle or waiting on tools. */
   readonly currentTokPerSec: number | null;
-  /** Average output tok/s (exact provider outputTokens when all included turns are complete, else estimated). */
+  /** Metrics for the active or most recently measured turn (primary display). */
+  readonly latestTurn: LatestTurnTokenMetrics | null;
+  /** Session-wide average output tok/s across measured turns on the active provider thread. */
   readonly averageTokPerSec: number | null;
   readonly averageIsExact: boolean;
-  /** Peak output tok/s observed in live sliding windows (or max per-turn exact rate if historical). */
+  /** Peak output tok/s observed in smoothed live windows (or max per-turn exact rate if historical). */
   readonly peakTokPerSec: number | null;
   readonly peakIsExact: boolean;
-  /** Recent live tok/s readings for a compact sparkline. */
+  /** Recent smoothed live tok/s readings for the current/latest turn sparkline. */
   readonly sparkline: ReadonlyArray<number>;
   readonly totalOutputTokens: number | null;
   readonly totalOutputIsExact: boolean;
   readonly activeGenerationMs: number;
+  readonly turnCount: number;
   readonly ttftMs: number | null;
   readonly cache: CacheHitMetrics | null;
 }
@@ -312,32 +345,89 @@ function computeTurnDurationParts(
   itemsForTurn: ReadonlyArray<OrchestrationV2TurnItem>,
 ): TurnDurationParts {
   const streamableIntervals: Array<[number, number]> = [];
+  const reasoningIntervals: Array<[number, number]> = [];
   const nonGenerationIntervals: Array<[number, number]> = [];
   let hasNonGenerationWork = false;
+  let visibleAnswerTokensEst = 0;
+  let earliestModelOutputMs: number | null = null;
+  let earliestModelOutputType: OrchestrationV2TurnItem["type"] | null = null;
+  let latestCompletedStreamableEndMs: number | null = null;
+  let allStreamableCompleted = true;
+  let hasAnyStreamable = false;
   const turnStartMs = turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
   const turnEndMs = turn.completedAt === null ? null : DateTime.toEpochMillis(turn.completedAt);
 
   for (const item of itemsForTurn) {
-    if (getStreamableItemText(item) !== null || isNonGenerationWorkItem(item)) {
-      const isStreamable = getStreamableItemText(item) !== null;
-      if (!isStreamable) hasNonGenerationWork = true;
-      if (item.startedAt === null) continue;
-      let startMs = DateTime.toEpochMillis(item.startedAt);
-      const endDateTime = item.completedAt ?? item.updatedAt;
-      let endMs = DateTime.toEpochMillis(endDateTime);
-      if (turnStartMs !== null && turnEndMs !== null) {
-        startMs = Math.max(startMs, turnStartMs);
-        endMs = Math.min(endMs, turnEndMs);
+    const streamable = getStreamableItemText(item);
+    const isStreamable = streamable !== null;
+    const isNonGen = !isStreamable && isNonGenerationWorkItem(item);
+    if (!isStreamable && !isNonGen) continue;
+
+    if (isNonGen) {
+      hasNonGenerationWork = true;
+    } else if (
+      turn.status !== "running" &&
+      item.type !== "reasoning" &&
+      streamable !== null &&
+      streamable.text.length > 0
+    ) {
+      visibleAnswerTokensEst += estimateTextTokens(streamable.text);
+    }
+
+    if (item.startedAt === null) continue;
+    const rawStartMs = DateTime.toEpochMillis(item.startedAt);
+    let startMs = rawStartMs;
+    const endDateTime = item.completedAt ?? item.updatedAt;
+    let endMs = DateTime.toEpochMillis(endDateTime);
+
+    // Record earliest server-stamped model output for TTFT (skip empty placeholder items).
+    const hasOutput = !isStreamable || streamable.text.length > 0;
+    if (hasOutput && turnStartMs !== null && rawStartMs >= turnStartMs) {
+      const isEarlier = earliestModelOutputMs === null || rawStartMs < earliestModelOutputMs;
+      const preferSameTimestamp =
+        rawStartMs === earliestModelOutputMs &&
+        isStreamable &&
+        earliestModelOutputType !== "reasoning";
+      if (isEarlier || preferSameTimestamp) {
+        earliestModelOutputMs = rawStartMs;
+        earliestModelOutputType = item.type;
       }
-      if (endMs > startMs) {
-        (isStreamable ? streamableIntervals : nonGenerationIntervals).push([startMs, endMs]);
+    }
+
+    if (turnStartMs !== null && turnEndMs !== null) {
+      startMs = Math.max(startMs, turnStartMs);
+      endMs = Math.min(endMs, turnEndMs);
+    }
+
+    if (isStreamable) {
+      hasAnyStreamable = true;
+      if (item.completedAt === null) {
+        allStreamableCompleted = false;
+      } else if (
+        latestCompletedStreamableEndMs === null ||
+        endMs > latestCompletedStreamableEndMs
+      ) {
+        latestCompletedStreamableEndMs = endMs;
+      }
+    }
+
+    if (endMs > startMs) {
+      if (isStreamable) {
+        streamableIntervals.push([startMs, endMs]);
+        if (item.type === "reasoning") {
+          reasoningIntervals.push([startMs, endMs]);
+        }
+      } else {
+        nonGenerationIntervals.push([startMs, endMs]);
       }
     }
   }
 
   const mergedStreamable = mergeIntervalRanges(streamableIntervals);
+  const mergedReasoning = mergeIntervalRanges(reasoningIntervals);
   const mergedNonGeneration = mergeIntervalRanges(nonGenerationIntervals);
   const mergedStreamableMs = intervalDuration(mergedStreamable);
+  const mergedReasoningMs = intervalDuration(mergedReasoning);
   let nonGenPauseMs = 0;
   let streamableIndex = 0;
   for (const [workStart, workEnd] of mergedNonGeneration) {
@@ -367,7 +457,114 @@ function computeTurnDurationParts(
     turnStartMs !== null && turnEndMs !== null && turnEndMs >= turnStartMs
       ? Math.max(0, turnEndMs - turnStartMs - nonGenPauseMs)
       : null;
-  return { mergedStreamableMs, wallModelMs, hasNonGenerationWork };
+
+  const rawServerTtft =
+    turnStartMs !== null && earliestModelOutputMs !== null
+      ? earliestModelOutputMs - turnStartMs
+      : null;
+  const serverTtftMs =
+    rawServerTtft !== null && rawServerTtft > 0 && rawServerTtft < MAX_REASONABLE_TTFT_MS
+      ? rawServerTtft
+      : null;
+
+  // Post-stream settlement / checkpointing gap after the final visible output finishes.
+  const trailingOverheadMs =
+    !hasNonGenerationWork &&
+    hasAnyStreamable &&
+    allStreamableCompleted &&
+    turnEndMs !== null &&
+    latestCompletedStreamableEndMs !== null &&
+    turnEndMs > latestCompletedStreamableEndMs
+      ? turnEndMs - latestCompletedStreamableEndMs
+      : 0;
+
+  return {
+    mergedStreamableMs,
+    mergedReasoningMs,
+    wallModelMs,
+    hasNonGenerationWork,
+    earliestModelOutputType,
+    visibleAnswerTokensEst,
+    serverTtftMs,
+    trailingOverheadMs,
+  };
+}
+
+function resolveTurnTtftMs(
+  parts: TurnDurationParts,
+  liveState: TurnLiveState | undefined,
+): number | null {
+  if (liveState?.observedFromStart && liveState.ttftMs !== null) {
+    return liveState.ttftMs;
+  }
+  return parts.serverTtftMs;
+}
+
+function canSafelyDeductPrefill(
+  turn: OrchestrationV2ProviderTurn,
+  parts: TurnDurationParts,
+  settledModelMs: number,
+  candidateMs: number,
+  liveState: TurnLiveState | undefined,
+): boolean {
+  const earliestType = parts.earliestModelOutputType;
+  const isEarliestStreamable =
+    earliestType === "reasoning" ||
+    earliestType === "assistant_message" ||
+    earliestType === "proposed_plan";
+  if (!isEarliestStreamable) {
+    // Tool-first turns spend pre-tool time generating tool-call arguments.
+    return false;
+  }
+
+  const reasoningTokens = turn.turnTokenUsage?.reasoningTokens;
+  if (earliestType === "reasoning") {
+    // Reject buffered reasoning summaries flushed in a short burst after silent thinking.
+    if (
+      reasoningTokens !== undefined &&
+      reasoningTokens >= MIN_HIDDEN_OUTPUT_GUARD_TOKENS &&
+      (parts.mergedReasoningMs < MIN_AVG_DURATION_MS ||
+        reasoningTokens / (parts.mergedReasoningMs / 1_000) > MAX_REASONING_FLUSH_TOK_PER_SEC)
+    ) {
+      return false;
+    }
+  } else if (reasoningTokens !== 0) {
+    return false;
+  }
+
+  const completeOut = extractCompleteTurnOutputTokens(turn);
+  if (completeOut !== null && completeOut > 0) {
+    // Without tools, visible answer text must account for non-reasoning output; otherwise hidden
+    // pre-output work (e.g. auto-compaction or unstreamed thinking) occurred before TTFT.
+    if (!parts.hasNonGenerationWork) {
+      const nonReasoningOut = Math.max(0, completeOut - (reasoningTokens ?? 0));
+      if (
+        nonReasoningOut >= MIN_HIDDEN_OUTPUT_GUARD_TOKENS &&
+        (parts.visibleAnswerTokensEst <= 0 ||
+          nonReasoningOut > parts.visibleAnswerTokensEst * MAX_VISIBLE_OUTPUT_RATIO)
+      ) {
+        return false;
+      }
+    } else {
+      const wallRate = completeOut / (Math.max(settledModelMs, parts.mergedStreamableMs) / 1_000);
+      const deductedRate = completeOut / (candidateMs / 1_000);
+      const liveRate =
+        liveState?.observedFromStart &&
+        liveState.estimatedTokens >= MIN_LIVE_PEAK_TOKENS &&
+        liveState.activeGenerationMs >= MIN_AVG_DURATION_MS
+          ? liveState.estimatedTokens / (liveState.activeGenerationMs / 1_000)
+          : null;
+      if (
+        deductedRate > MAX_TOOL_PREFILL_DEDUCTED_TOK_PER_SEC &&
+        deductedRate > wallRate * MAX_TOOL_PREFILL_MULTIPLIER &&
+        (liveRate === null || deductedRate > liveRate * MAX_TOOL_PREFILL_MULTIPLIER)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 function resolveModelActiveMs(
@@ -383,22 +580,32 @@ function resolveModelActiveMs(
     return Math.max(parts.mergedStreamableMs, completeLiveMs ?? 0) || null;
   }
 
-  const hasExplicitZeroReasoning = turn.turnTokenUsage?.reasoningTokens === 0;
-  if (
-    hasExplicitZeroReasoning &&
-    !parts.hasNonGenerationWork &&
-    liveState?.observedFromStart &&
-    liveState.ttftMs !== null
-  ) {
-    const prefillDeductedMs = Math.max(0, parts.wallModelMs - liveState.ttftMs);
-    return Math.max(parts.mergedStreamableMs, completeLiveMs ?? 0, prefillDeductedMs) || null;
+  // Deduct trailing post-stream checkpoint/settlement overhead when no tools follow output.
+  const settledModelMs = Math.max(0, parts.wallModelMs - parts.trailingOverheadMs);
+  const ttftMs = resolveTurnTtftMs(parts, liveState);
+
+  if (ttftMs !== null) {
+    const prefillDeductedMs = Math.max(0, settledModelMs - ttftMs);
+    const candidateMs = Math.max(parts.mergedStreamableMs, completeLiveMs ?? 0, prefillDeductedMs);
+    const hasValidDuration =
+      (!parts.hasNonGenerationWork && parts.mergedStreamableMs >= MIN_AVG_DURATION_MS) ||
+      prefillDeductedMs >= MIN_AVG_DURATION_MS;
+    if (
+      hasValidDuration &&
+      candidateMs >= MIN_AVG_DURATION_MS &&
+      canSafelyDeductPrefill(turn, parts, settledModelMs, candidateMs, liveState)
+    ) {
+      return candidateMs;
+    }
   }
-  return Math.max(parts.wallModelMs, parts.mergedStreamableMs, completeLiveMs ?? 0) || null;
+
+  return Math.max(settledModelMs, parts.mergedStreamableMs, completeLiveMs ?? 0) || null;
 }
 
 /**
  * Estimates model-generation duration from the whole turn, subtracting non-generation work
- * intervals except where they overlap streamable output.
+ * intervals (except where they overlap streamable output), trailing post-stream settlement
+ * overhead, and prefill TTFT when hidden unstreamed reasoning is ruled out.
  */
 export function computeHistoricalTurnActiveMs(
   turn: OrchestrationV2ProviderTurn,
@@ -428,6 +635,8 @@ function getOrCreateTurnState(
       burstTokens: 0,
       firstDeltaAtMs: null,
       ttftMs: null,
+      emaTokPerSec: null,
+      emaUpdatedAtMs: null,
       observedFromStart,
     };
     state.turnStates.set(turnId, entry);
@@ -472,8 +681,8 @@ function resetProviderScopedState(
   state.lastTurnSummary = null;
 }
 
-function pruneWindow(samples: DeltaSample[], nowMs: number): void {
-  const cutoff = nowMs - SLIDING_WINDOW_MS;
+function pruneWindow(samples: DeltaSample[], referenceMs: number): void {
+  const cutoff = referenceMs - SLIDING_WINDOW_MS;
   while (samples.length > 0 && samples[0]!.atMs < cutoff) {
     samples.shift();
   }
@@ -494,7 +703,7 @@ function baselineProjectionItems(
     }
   }
   // If we attach while a turn already has streamed text, mark it as partially observed so its
-  // partial live duration is never treated as whole-turn duration or TTFT.
+  // partial live duration is never treated as whole-turn duration or client-clock TTFT.
   for (const turnId of turnsWithExistingOutput) {
     const turnState = getOrCreateTurnState(state, turnId, false);
     turnState.observedFromStart = false;
@@ -514,8 +723,8 @@ export interface ThreadTokenMetricsTracker {
 }
 
 /**
- * Stateful, clock-injectable tracker that derives live sliding-window tok/s, peak tok/s,
- * exact-calibrated average tok/s, and prompt cache hit rate per thread.
+ * Stateful, clock-injectable tracker that derives EMA-smoothed live decode tok/s, server-backed
+ * TTFT, latest-turn calibrated decode speed, session averages, and prompt cache hit rates.
  */
 export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
   const states = new Map<string, ThreadMetricsState>();
@@ -614,6 +823,8 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
             turnState.lastDeltaAtMs = null;
             turnState.burstStartMs = null;
             turnState.burstTokens = 0;
+            turnState.emaTokPerSec = null;
+            turnState.emaUpdatedAtMs = null;
             state.windowSamples.length = 0;
             for (const item of projection.turnItems) {
               const streamable = getStreamableItemText(item);
@@ -622,9 +833,11 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
               }
             }
           } else {
-            // Clear sliding window when switching to a brand new running turn.
+            // Clear sliding window and sparkline when switching to a brand new running turn.
             if (runningTurn !== null && state.activeTurnId !== runningTurn.id) {
               state.windowSamples.length = 0;
+              state.sparkline.length = 0;
+              state.lastSparklineSampleAtMs = 0;
               state.activeTurnId = runningTurn.id;
             } else if (runningTurn === null) {
               state.activeTurnId = null;
@@ -674,7 +887,7 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
                   const turnMeta = turnById.get(deltaTurnId);
                   if (turnMeta?.startedAt != null) {
                     const ttft = nowMs - DateTime.toEpochMillis(turnMeta.startedAt);
-                    if (ttft >= 0 && ttft < 10 * 60_000) {
+                    if (ttft >= 0 && ttft < MAX_REASONABLE_TTFT_MS) {
                       turnState.ttftMs = ttft;
                     }
                   }
@@ -696,6 +909,46 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
               }
               turnState.lastDeltaAtMs = nowMs;
               state.windowSamples.push({ atMs: nowMs, tokens: turnDeltaTokens });
+              pruneWindow(state.windowSamples, nowMs);
+
+              // Update time-aware EMA only when new output tokens arrive so pauses never decay to zero.
+              const burstElapsedMs =
+                turnState.burstStartMs !== null ? nowMs - turnState.burstStartMs : 0;
+              let windowTokens = 0;
+              for (const sample of state.windowSamples) {
+                windowTokens += sample.tokens;
+              }
+              const spanMs = Math.max(
+                MIN_WINDOW_SPAN_MS,
+                Math.min(SLIDING_WINDOW_MS, burstElapsedMs),
+              );
+              const rawRate = windowTokens / (spanMs / 1_000);
+              if (Number.isFinite(rawRate) && rawRate > 0) {
+                if (turnState.emaTokPerSec === null || turnState.emaUpdatedAtMs === null) {
+                  turnState.emaTokPerSec = rawRate;
+                } else {
+                  const dtMs = Math.max(0, nowMs - turnState.emaUpdatedAtMs);
+                  const alpha = 1 - Math.exp(-dtMs / EMA_TIME_CONSTANT_MS);
+                  turnState.emaTokPerSec = alpha * rawRate + (1 - alpha) * turnState.emaTokPerSec;
+                }
+                turnState.emaUpdatedAtMs = nowMs;
+
+                const smoothedRate = turnState.emaTokPerSec;
+                if (
+                  burstElapsedMs >= MIN_PEAK_DURATION_MS &&
+                  turnState.burstTokens >= MIN_LIVE_PEAK_TOKENS &&
+                  (state.peakLiveTokPerSec === null || smoothedRate > state.peakLiveTokPerSec)
+                ) {
+                  state.peakLiveTokPerSec = smoothedRate;
+                }
+                if (nowMs - state.lastSparklineSampleAtMs >= SPARKLINE_SAMPLE_INTERVAL_MS) {
+                  state.sparkline.push(smoothedRate);
+                  if (state.sparkline.length > MAX_SPARKLINE_POINTS) {
+                    state.sparkline.shift();
+                  }
+                  state.lastSparklineSampleAtMs = nowMs;
+                }
+              }
             }
           }
         }
@@ -705,9 +958,18 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
           ProviderTurnId,
           { readonly items: OrchestrationV2TurnItem[]; maxUpdatedAtMs: number }
         >();
+        let hasRunningToolItem = false;
         for (const item of projection.turnItems) {
           const itemTurnId = item.providerTurnId;
           if (itemTurnId === null || !turnById.has(itemTurnId)) continue;
+          if (
+            runningTurn !== null &&
+            itemTurnId === runningTurn.id &&
+            item.status === "running" &&
+            isNonGenerationWorkItem(item)
+          ) {
+            hasRunningToolItem = true;
+          }
           const updatedAtMs = DateTime.toEpochMillis(item.updatedAt);
           let bucket = itemsByTurn.get(itemTurnId);
           if (bucket === undefined) {
@@ -761,12 +1023,16 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
         let maxHistoricalTurnRate: number | null = null;
         let uncalibratedEstOutputSum = 0;
         let uncalibratedEstDurationMsSum = 0;
+        let measuredTurnCount = 0;
+        let latestTurn: LatestTurnTokenMetrics | null = null;
         let latestTtftMs: number | null = null;
 
         for (const turn of turns) {
           const liveState = state.turnStates.get(turn.id);
-          if (liveState !== undefined && liveState.ttftMs !== null) {
-            latestTtftMs = liveState.ttftMs;
+          const parts = resolveDurationParts(turn);
+          const turnTtftMs = resolveTurnTtftMs(parts, liveState);
+          if (turnTtftMs !== null) {
+            latestTtftMs = turnTtftMs;
           }
 
           const completeExactOut = extractCompleteTurnOutputTokens(turn);
@@ -775,19 +1041,28 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
             totalCompleteExactOutputTokens += completeExactOut;
 
             if (completeExactOut > 0) {
-              const durationMs = resolveModelActiveMs(turn, resolveDurationParts(turn), liveState);
+              const durationMs = resolveModelActiveMs(turn, parts, liveState);
               if (durationMs !== null && durationMs >= MIN_AVG_DURATION_MS) {
                 exactOutputSum += completeExactOut;
                 exactDurationMsSum += durationMs;
+                measuredTurnCount += 1;
                 const turnRate = completeExactOut / (durationMs / 1_000);
-                if (
-                  Number.isFinite(turnRate) &&
-                  turnRate > 0 &&
-                  durationMs >= MIN_PEAK_DURATION_MS &&
-                  completeExactOut >= MIN_PEAK_TOKENS &&
-                  (maxHistoricalTurnRate === null || turnRate > maxHistoricalTurnRate)
-                ) {
-                  maxHistoricalTurnRate = turnRate;
+                if (Number.isFinite(turnRate) && turnRate > 0) {
+                  latestTurn = {
+                    tokPerSec: turnRate,
+                    isExact: true,
+                    outputTokens: completeExactOut,
+                    outputIsExact: true,
+                    activeMs: durationMs,
+                    ttftMs: turnTtftMs,
+                  };
+                  if (
+                    durationMs >= MIN_PEAK_DURATION_MS &&
+                    completeExactOut >= MIN_EXACT_PEAK_TOKENS &&
+                    (maxHistoricalTurnRate === null || turnRate > maxHistoricalTurnRate)
+                  ) {
+                    maxHistoricalTurnRate = turnRate;
+                  }
                 }
               }
             }
@@ -796,19 +1071,32 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
 
           // Turn has no complete whole-turn provider usage (running, paused on tools, partial, or
           // unavailable): keep its observed estimated contribution across pauses and completion.
-          if (
-            liveState !== undefined &&
-            liveState.estimatedTokens > 0 &&
-            liveState.activeGenerationMs >= MIN_AVG_DURATION_MS
-          ) {
-            uncalibratedEstOutputSum += liveState.estimatedTokens;
-            uncalibratedEstDurationMsSum += liveState.activeGenerationMs;
+          if (liveState !== undefined && liveState.estimatedTokens > 0) {
+            const hasRate = liveState.activeGenerationMs >= MIN_AVG_DURATION_MS;
+            if (hasRate) {
+              uncalibratedEstOutputSum += liveState.estimatedTokens;
+              uncalibratedEstDurationMsSum += liveState.activeGenerationMs;
+              measuredTurnCount += 1;
+            }
+            const estRate = hasRate
+              ? liveState.estimatedTokens / (liveState.activeGenerationMs / 1_000)
+              : null;
+            latestTurn = {
+              tokPerSec:
+                estRate !== null && Number.isFinite(estRate) && estRate > 0 ? estRate : null,
+              isExact: false,
+              outputTokens: Math.round(liveState.estimatedTokens),
+              outputIsExact: false,
+              activeMs: liveState.activeGenerationMs,
+              ttftMs: turnTtftMs,
+            };
           }
         }
 
         summary = {
           turns,
           runningTurn,
+          hasRunningToolItem,
           exactOutputSum,
           exactDurationMsSum,
           hasAnyCompleteExactOutput,
@@ -816,14 +1104,14 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
           maxHistoricalTurnRate,
           uncalibratedEstOutputSum,
           uncalibratedEstDurationMsSum,
+          measuredTurnCount,
+          latestTurn,
           latestTtftMs,
           cache: computeCacheHitMetricsFromTurns(turns),
         };
         state.lastProjection = projection;
         state.lastTurnSummary = summary;
       }
-
-      pruneWindow(state.windowSamples, nowMs);
 
       const runningTurn = summary.runningTurn;
       const activeTurnState =
@@ -834,34 +1122,22 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
         nowMs - activeTurnState.lastDeltaAtMs <= STALE_LIVE_MS;
       const isStreaming = runningTurn !== null && recentlyStreamed;
 
-      let currentTokPerSec: number | null = null;
-      if (isStreaming && state.windowSamples.length > 0 && activeTurnState !== null) {
-        let windowTokens = 0;
-        for (const sample of state.windowSamples) {
-          windowTokens += sample.tokens;
-        }
-        const burstElapsedMs =
-          activeTurnState.burstStartMs !== null ? nowMs - activeTurnState.burstStartMs : 0;
-        const spanMs = Math.max(MIN_WINDOW_SPAN_MS, Math.min(SLIDING_WINDOW_MS, burstElapsedMs));
-        const rate = windowTokens / (spanMs / 1_000);
-        if (Number.isFinite(rate) && rate > 0) {
-          currentTokPerSec = rate;
-          if (
-            burstElapsedMs >= MIN_PEAK_DURATION_MS &&
-            activeTurnState.burstTokens >= MIN_PEAK_TOKENS &&
-            (state.peakLiveTokPerSec === null || rate > state.peakLiveTokPerSec)
-          ) {
-            state.peakLiveTokPerSec = rate;
-          }
-          if (nowMs - state.lastSparklineSampleAtMs >= SPARKLINE_SAMPLE_INTERVAL_MS) {
-            state.sparkline.push(rate);
-            if (state.sparkline.length > MAX_SPARKLINE_POINTS) {
-              state.sparkline.shift();
-            }
-            state.lastSparklineSampleAtMs = nowMs;
-          }
-        }
-      }
+      const phase: ThreadTokenMetricsPhase = isStreaming
+        ? "streaming"
+        : runningTurn !== null
+          ? summary.hasRunningToolItem || activeTurnState?.firstDeltaAtMs != null
+            ? "tool"
+            : "prefill"
+          : "idle";
+
+      const currentTokPerSec =
+        isStreaming &&
+        activeTurnState !== null &&
+        activeTurnState.emaTokPerSec !== null &&
+        Number.isFinite(activeTurnState.emaTokPerSec) &&
+        activeTurnState.emaTokPerSec > 0
+          ? activeTurnState.emaTokPerSec
+          : null;
 
       const combinedOutputTokens = summary.exactOutputSum + summary.uncalibratedEstOutputSum;
       const combinedDurationMs = summary.exactDurationMsSum + summary.uncalibratedEstDurationMsSum;
@@ -899,6 +1175,7 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
       if (
         !isStreaming &&
         currentTokPerSec === null &&
+        summary.latestTurn === null &&
         averageTokPerSec === null &&
         peakTokPerSec === null &&
         summary.cache === null
@@ -907,8 +1184,10 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
       }
 
       return {
+        phase,
         isStreaming,
         currentTokPerSec,
+        latestTurn: summary.latestTurn,
         averageTokPerSec,
         averageIsExact,
         peakTokPerSec,
@@ -917,6 +1196,7 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
         totalOutputTokens,
         totalOutputIsExact,
         activeGenerationMs,
+        turnCount: summary.measuredTurnCount,
         ttftMs: summary.latestTtftMs,
         cache: summary.cache,
       };
