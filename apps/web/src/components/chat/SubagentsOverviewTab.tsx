@@ -634,8 +634,9 @@ function WorkflowDescendantRow(props: {
   const trigger = useSideThreadTrigger();
   const { row, ctx } = props;
   const childThreadId = row.childThreadId;
-  const subagent = row.rawSubagent ?? row.subagent ?? null;
+  const subagent = row.subagent ?? row.rawSubagent ?? null;
   const childShell = row.childShell ?? null;
+  const localAttention = childShell !== null ? subagentRequest(childShell) : null;
   const title = formatSubagentDisplayTitle(
     childShell?.title?.trim() || subagent?.title?.trim() || gt`Subagent`,
   );
@@ -679,6 +680,7 @@ function WorkflowDescendantRow(props: {
         data-subagent-panel-row={childThreadId ?? row.key}
         className={cn(
           "group/subagent-row relative flex items-center gap-2 rounded-md px-2 py-1 hover:bg-accent/50",
+          localAttention !== null && "border border-warning/40 bg-warning-surface",
           props.archived && "opacity-75 hover:opacity-100",
         )}
       >
@@ -714,11 +716,19 @@ function WorkflowDescendantRow(props: {
             <span
               className={cn(
                 "shrink-0 text-2xs tabular-nums",
-                row.status === "failed" ? "text-destructive" : "text-muted-foreground",
+                localAttention !== null
+                  ? "font-medium text-warning-foreground"
+                  : row.status === "failed"
+                    ? "text-destructive"
+                    : "text-muted-foreground",
                 hasActions && HOVER_HIDE_CLASS,
               )}
             >
-              {hasElapsed ? (
+              {localAttention === "approval" ? (
+                gt`Needs approval`
+              ) : localAttention === "user_input" ? (
+                gt`Needs input`
+              ) : hasElapsed ? (
                 <AgentElapsed agent={timing} compact />
               ) : (
                 threadRelationshipStatusLabel(row.status, m)
@@ -728,7 +738,11 @@ function WorkflowDescendantRow(props: {
           <TooltipPopup side="left">
             <span className="block font-medium">{title}</span>
             <span className="block text-muted-foreground">
-              {threadRelationshipStatusLabel(row.status, m)}
+              {localAttention === "approval"
+                ? gt`Needs approval`
+                : localAttention === "user_input"
+                  ? gt`Needs input`
+                  : threadRelationshipStatusLabel(row.status, m)}
             </span>
           </TooltipPopup>
         </Tooltip>
@@ -821,9 +835,10 @@ function MemberCard(props: {
 
   const title = member.identity.kind === "coordinator" ? gt`Coordinator` : member.identity.label;
   const childThreadId = member.childThreadId;
-  const subagent = row?.rawSubagent ?? row?.subagent ?? null;
+  const subagent = row?.subagent ?? row?.rawSubagent ?? null;
   const childShell = row?.childShell ?? null;
-  const localAttention = childShell !== null ? subagentRequest(childShell) : member.attention;
+  const localAttention =
+    (childShell !== null ? subagentRequest(childShell) : null) ?? member.attention;
   const hasAttention = localAttention !== null;
   const providerInstanceId = member.identity.providerInstanceId;
   const provider =
@@ -1132,7 +1147,11 @@ function MemberCard(props: {
               <TooltipPopup side="left">
                 <span className="block font-medium">{title}</span>
                 <span className="block text-muted-foreground">
-                  {threadRelationshipStatusLabel(member.status, m)}
+                  {localAttention === "approval"
+                    ? gt`Needs approval`
+                    : localAttention === "user_input"
+                      ? gt`Needs input`
+                      : threadRelationshipStatusLabel(member.status, m)}
                 </span>
               </TooltipPopup>
             )}

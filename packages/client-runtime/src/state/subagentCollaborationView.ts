@@ -18,6 +18,7 @@ import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle, subagentCardPreview } from "./subagentDisplay.ts";
 import { promptTitle, type RuntimeSubagent } from "./subagentRuntime.ts";
@@ -75,6 +76,7 @@ export interface CollaborationViewInput {
   readonly archivedByItemKey?: ArchivedSubagentsByItemKey | undefined;
   readonly reopenedRemoteTaskIds?: ReadonlySet<NodeId> | undefined;
   readonly isThreadHidden?: ((threadId: ThreadId) => boolean) | undefined;
+  readonly resolve?: M | undefined;
   readonly nowMs: number;
 }
 
@@ -768,6 +770,7 @@ interface CollaborationState {
   readonly localShellByKey: ReadonlyMap<string, OrchestrationV2ThreadShell | null>;
   readonly parentNodeIdByKey: ReadonlyMap<string, NodeId | null>;
   readonly explicitParentKeyByKey: ReadonlyMap<string, string>;
+  readonly workflowNestedKeys: ReadonlySet<string>;
 }
 
 function workflowGroupMembers(
@@ -784,6 +787,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     archivedByItemKey,
     isThreadHidden,
     reopenedRemoteTaskIds,
+    resolve,
     nowMs,
   } = input;
   const { thread } = projection;
@@ -795,6 +799,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     shells: shells ?? [],
     reopenedRemoteTaskIds,
     isThreadHidden,
+    ...(resolve === undefined ? {} : { resolve }),
   });
   const shellsById = new Map<ThreadId, OrchestrationV2ThreadShell>();
   for (const shell of shells ?? []) {
@@ -820,6 +825,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
   const localShellByKey = new Map<string, OrchestrationV2ThreadShell | null>();
   const parentNodeIdByKey = new Map<string, NodeId | null>();
   const explicitParentKeyByKey = new Map<string, string>();
+  const workflowNestedKeys = new Set<string>();
 
   const buildMember = (params: {
     readonly group?: SubagentGroup | undefined;
@@ -1068,11 +1074,15 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
         localShellByKey.set(key, localShell);
         parentNodeIdByKey.set(key, null);
       }
-      if (key !== row.key) explicitParentKeyByKey.set(key, row.key);
+      if (key !== row.key) {
+        explicitParentKeyByKey.set(key, row.key);
+        workflowNestedKeys.add(key);
+      }
     }
   }
   for (const rows of partitioned.visibleWorkflowMemberDescendants.values()) {
     for (const descendantRow of rows) {
+      workflowNestedKeys.add(descendantRow.key);
       if (existingKeys.has(descendantRow.key)) continue;
       const member = buildMember({ row: descendantRow });
       members.push(member);
@@ -1090,6 +1100,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     localShellByKey,
     parentNodeIdByKey,
     explicitParentKeyByKey,
+    workflowNestedKeys,
   };
 }
 
@@ -1111,8 +1122,11 @@ function sortMembers(
 
 export function deriveCollaborationOverview(input: CollaborationViewInput): CollaborationOverview {
   const state = buildCollaborationState(input);
-  const visible = state.members.filter((member) => !member.archived);
-  const archived = sortMembers(state.members.filter((member) => member.archived));
+  const topLevelMembers = state.members.filter(
+    (member) => !state.workflowNestedKeys.has(member.key),
+  );
+  const visible = topLevelMembers.filter((member) => !member.archived);
+  const archived = sortMembers(topLevelMembers.filter((member) => member.archived));
   const needsAttention: CollaborationMember[] = [];
   const working: CollaborationMember[] = [];
   const idle: CollaborationMember[] = [];
@@ -1300,8 +1314,7 @@ export function deriveCollaborationFeed(
       const cleanedDetail = rawDetail.length > 0 ? cleanCollaborationText(rawDetail) : "";
       const reportPreview = reportActive
         ? buildTextPreview(cleanedProgress || cleanedDetail, 3) || null
-        : buildTextPreview(cleanedDetail, 3) ||
-          (record.resultOmitted === true ? member.identity.label : "");
+        : buildTextPreview(cleanedDetail, 3) || null;
       const reportTimestamp = reportActive
         ? (timing.updatedAt ?? timing.startedAt ?? directiveTimestamp)
         : (timing.completedAt ?? timing.updatedAt ?? timing.startedAt ?? directiveTimestamp);

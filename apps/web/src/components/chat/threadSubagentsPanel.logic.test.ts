@@ -1,4 +1,7 @@
-import { deriveCollaborationFlow } from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import {
+  deriveCollaborationFlow,
+  deriveCollaborationOverview,
+} from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import {
   NodeId,
   ProviderDriverKind,
@@ -417,5 +420,101 @@ describe("threadSubagentsPanel.logic (collaboration view helpers)", () => {
     expect(grandchildEdge?.edge.turnCount).toBe(1);
     expect(grandchildEdge?.edge.isActive).toBe(false);
     expect(layout.height).toBeGreaterThan(0);
+  });
+
+  it("ignores remote members when collecting local participating quota inputs and keeps deep flow edges attached", () => {
+    const parentThreadId = ThreadId.make("thread-parent-deep");
+    const codexId = ProviderInstanceId.make("codex");
+    const remoteInstanceId = ProviderInstanceId.make("claudeAgent");
+    const overview = deriveCollaborationOverview({
+      projection: {
+        thread: {
+          id: parentThreadId,
+          title: "Deep task",
+          providerInstanceId: codexId,
+          modelSelection: { instanceId: codexId, model: "gpt-5.4" },
+        },
+        runs: [],
+        subagents: [
+          {
+            id: NodeId.make("remote-1"),
+            threadId: parentThreadId,
+            runId: null,
+            parentNodeId: null,
+            origin: "app_owned",
+            createdBy: "agent",
+            driver: ProviderDriverKind.make("claudeAgent"),
+            providerInstanceId: remoteInstanceId,
+            providerThreadId: null,
+            childThreadId: null,
+            remoteChild: {
+              environmentId: "remote-env" as never,
+              threadId: ThreadId.make("remote-thread"),
+              label: "Remote box",
+            },
+            nativeTaskRef: null,
+            prompt: "Run remotely",
+            title: "Remote worker",
+            model: "claude-sonnet-5-5",
+            status: "running",
+            result: null,
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:00:05.000Z"),
+          } as unknown as OrchestrationV2Subagent,
+        ],
+        messages: [],
+      },
+      nowMs: Date.parse("2026-06-20T00:00:10.000Z"),
+    });
+    const quotaInputs = deriveParticipatingQuotaInputs(overview);
+    expect(quotaInputs.participatingInstanceIds.has(codexId)).toBe(true);
+    expect(quotaInputs.participatingInstanceIds.has(remoteInstanceId)).toBe(false);
+
+    const deepFlow = deriveCollaborationFlow({
+      projection: {
+        thread: {
+          id: parentThreadId,
+          title: "Deep task",
+          providerInstanceId: codexId,
+          modelSelection: { instanceId: codexId, model: "gpt-5.4" },
+        },
+        runs: [],
+        subagents: [1, 2, 3, 4, 5].map(
+          (level) =>
+            ({
+              id: NodeId.make(`n-${level}`),
+              threadId: parentThreadId,
+              runId: null,
+              parentNodeId: level === 1 ? null : NodeId.make(`n-${level - 1}`),
+              origin: "app_owned",
+              createdBy: "agent",
+              driver: ProviderDriverKind.make("codex"),
+              providerInstanceId: codexId,
+              providerThreadId: null,
+              childThreadId: ThreadId.make(`t-${level}`),
+              nativeTaskRef: null,
+              prompt: `Level ${level}`,
+              title: `Level ${level}`,
+              model: "gpt-5.4",
+              status: "completed",
+              result: "ok",
+              startedAt: at("2026-06-20T00:00:00.000Z"),
+              completedAt: at("2026-06-20T00:00:05.000Z"),
+              updatedAt: at("2026-06-20T00:00:05.000Z"),
+            }) as unknown as OrchestrationV2Subagent,
+        ),
+        messages: [],
+      },
+      nowMs: Date.parse("2026-06-20T00:00:10.000Z"),
+    });
+    const deepLayout = deriveFlowGraphLayout(deepFlow);
+    const level4 = deepLayout.nodes.find((entry) => entry.node.id === "thread:t-4")!;
+    const level5 = deepLayout.nodes.find((entry) => entry.node.id === "thread:t-5")!;
+    const deepEdge = deepLayout.edges.find((entry) => entry.edge.toId === "thread:t-5")!;
+    expect(level4.x).toBe(level5.x);
+    expect(deepEdge.path).toContain(`M ${level4.x + 12} ${level4.y + level4.height}`);
+    expect(deepEdge.endX).toBe(level5.x + 12);
+    expect(deepEdge.endY).toBe(level5.y);
   });
 });

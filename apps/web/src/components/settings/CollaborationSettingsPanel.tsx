@@ -4,6 +4,7 @@ import {
   CollaborationDispatchStrategy,
   CollaborationQuotaRouting,
   type EnvironmentId,
+  type ManagedPolicySummary,
   type ModelSelection,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -39,7 +40,10 @@ export function CollaborationSettingsPanel() {
   return (
     <SettingsPageContainer>
       {environment?.serverConfig ? (
-        <CollaborationSettings environmentId={environment.environmentId} />
+        <CollaborationSettings
+          environmentId={environment.environmentId}
+          managedPolicy={environment.serverConfig.managedPolicy}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">
           <T>Connect to an environment to configure collaboration.</T>
@@ -49,7 +53,13 @@ export function CollaborationSettingsPanel() {
   );
 }
 
-function CollaborationSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function CollaborationSettings({
+  environmentId,
+  managedPolicy,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly managedPolicy?: ManagedPolicySummary | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -356,6 +366,7 @@ function CollaborationSettings({ environmentId }: { readonly environmentId: Envi
         profiles={modelProfiles}
         entries={entries}
         canWrite={canWrite}
+        managedPolicy={managedPolicy}
       />
     </>
   );

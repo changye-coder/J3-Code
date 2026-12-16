@@ -8,6 +8,7 @@ import type {
   CollaborationFlowNode,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type {
+  EnvironmentId,
   OrchestrationV2TurnItemStatus,
   ProviderDriverKind,
   ScopedThreadRef,
@@ -34,9 +35,13 @@ import {
 } from "./threadSubagentsPanel.logic";
 
 function truncateSvgText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
+  const chars = Array.from(text);
+  if (chars.length <= maxChars) return text;
   if (maxChars <= 1) return "…";
-  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+  return `${chars
+    .slice(0, maxChars - 1)
+    .join("")
+    .trimEnd()}…`;
 }
 
 function driverShortGlyph(
@@ -64,6 +69,10 @@ function driverShortGlyph(
       return "PI";
     case "openai":
       return "OA";
+    case "muse":
+      return "MS";
+    case "fx":
+      return "FX";
     default:
       return "AI";
   }
@@ -83,8 +92,12 @@ function nodeStatusColor(input: {
 
 function FlowNode(props: {
   readonly entry: FlowGraphNodeLayout;
+  readonly clipId: string;
   readonly threadRef: ScopedThreadRef;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly providersByEnvironment?:
+    | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
+    | undefined;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly selectedNodeId: string | null;
   readonly onSelectNode: (nodeId: string) => void;
@@ -114,6 +127,7 @@ function FlowNode(props: {
     remoteShell?.title?.trim() ||
     (remoteRef !== null ? remoteTitles.data?.[remoteRef.threadId]?.trim() : undefined) ||
     rawLabel;
+  const displayLabel = remoteChild !== null ? remoteTitle : rawLabel;
   const remoteOpener = useLinkedThreadOpener(
     props.threadRef,
     remoteChild ?? undefined,
@@ -135,11 +149,20 @@ function FlowNode(props: {
     (remoteSurfaceId !== null && props.openSurfaceIds.has(remoteSurfaceId));
   const isSelected = props.selectedNodeId === node.id || isOpen;
   const statusColor = nodeStatusColor(node);
-  const { modelLabel, effort } = resolveCollaboratorModelDisplay(node.identity, props.providers);
+  const effectiveProviders =
+    remoteChild !== null
+      ? props.providersByEnvironment?.get(remoteChild.environmentId)
+      : props.providers;
+  const provider =
+    node.identity.providerInstanceId !== null
+      ? effectiveProviders?.find((entry) => entry.instanceId === node.identity.providerInstanceId)
+      : undefined;
+  const resolvedDriver = node.identity.driverKind ?? provider?.driver ?? null;
+  const { modelLabel, effort } = resolveCollaboratorModelDisplay(node.identity, effectiveProviders);
   const roleLabel =
     node.identity.role !== "subagent" &&
     node.identity.role !== "coordinator" &&
-    node.identity.role.toLowerCase() !== rawLabel.toLowerCase()
+    node.identity.role.toLowerCase() !== displayLabel.toLowerCase()
       ? node.identity.role
       : null;
   const subtitle =
@@ -151,9 +174,14 @@ function FlowNode(props: {
           ? gt`on ${{ label: remoteChild.label }}`
           : threadRelationshipStatusLabel(node.status, m)));
 
-  const textMaxChars = Math.max(12, Math.floor((width - 56) / 6.1));
-  const subMaxChars = Math.max(14, Math.floor((width - 56) / 5.4));
-  const titleText = truncateSvgText(rawLabel, textMaxChars);
+  const turnLabel = node.turnCount > 1 ? `×${node.turnCount}` : null;
+  const turnPillWidth =
+    turnLabel !== null ? Math.max(22, Math.ceil(10 + turnLabel.length * 5.5)) : 0;
+  const turnBadgeReserve = turnPillWidth > 0 ? turnPillWidth + 6 : 0;
+  const textAvailableWidth = Math.max(32, width - 46 - turnBadgeReserve);
+  const textMaxChars = Math.max(8, Math.floor(textAvailableWidth / 6.5));
+  const subMaxChars = Math.max(10, Math.floor((width - 46) / 5.6));
+  const titleText = truncateSvgText(displayLabel, textMaxChars);
   const subtitleText = truncateSvgText(subtitle, subMaxChars);
 
   const avatarCx = x + 19;
@@ -172,20 +200,21 @@ function FlowNode(props: {
         remoteOpener !== null ? { panel: remoteOpener.mode === "linked" } : undefined,
       )
     : null;
+  const interactive = triggerProps?.onClick !== undefined;
 
   return (
     <g
       data-flow-node={node.id}
       data-selected={isSelected ? "true" : "false"}
-      role={clickable ? "button" : undefined}
-      tabIndex={clickable ? 0 : undefined}
-      aria-label={clickable ? gt`Open ${{ label: rawLabel }}` : rawLabel}
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={interactive ? gt`Open ${{ label: displayLabel }}` : displayLabel}
       onClick={triggerProps?.onClick}
       onMouseDown={triggerProps?.onMouseDown}
       onAuxClick={triggerProps?.onAuxClick}
       onContextMenu={triggerProps?.onContextMenu}
       onKeyDown={
-        clickable
+        interactive
           ? (event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
@@ -194,9 +223,9 @@ function FlowNode(props: {
             }
           : undefined
       }
-      className={cn("group/flow-node outline-none", clickable && "cursor-pointer")}
+      className={cn("group/flow-node outline-none", interactive && "cursor-pointer")}
     >
-      <title>{`${rawLabel} (${threadRelationshipStatusLabel(node.status, m)}): ${subtitle}`}</title>
+      <title>{`${displayLabel} (${threadRelationshipStatusLabel(node.status, m)}): ${subtitle}`}</title>
       <rect
         x={x}
         y={y}
@@ -216,7 +245,7 @@ function FlowNode(props: {
         strokeWidth={isSelected ? 1.75 : 1}
         className={cn(
           "transition-colors",
-          clickable &&
+          interactive &&
             "group-hover/flow-node:stroke-primary group-focus-visible/flow-node:stroke-ring",
         )}
       />
@@ -240,7 +269,7 @@ function FlowNode(props: {
         fontWeight={700}
         fill="var(--foreground)"
       >
-        {driverShortGlyph(node.identity.kind, node.identity.driverKind)}
+        {driverShortGlyph(node.identity.kind, resolvedDriver)}
       </text>
       <circle
         aria-hidden="true"
@@ -252,12 +281,41 @@ function FlowNode(props: {
         strokeWidth={1.25}
       />
 
-      <text x={x + 38} y={y + 19} fontSize={11} fontWeight={600} fill="var(--foreground)">
-        {titleText}
-      </text>
-      <text x={x + 38} y={y + 34} fontSize={9.5} fill="var(--muted-foreground)">
-        {subtitleText}
-      </text>
+      <g clipPath={`url(#${props.clipId})`}>
+        <text x={x + 38} y={y + 19} fontSize={11} fontWeight={600} fill="var(--foreground)">
+          {titleText}
+        </text>
+        <text x={x + 38} y={y + 34} fontSize={9.5} fill="var(--muted-foreground)">
+          {subtitleText}
+        </text>
+      </g>
+
+      {turnLabel !== null ? (
+        <g
+          aria-hidden="true"
+          transform={`translate(${x + width - turnPillWidth / 2 - 6}, ${y + 14})`}
+        >
+          <rect
+            x={-turnPillWidth / 2}
+            y={-7}
+            width={turnPillWidth}
+            height={14}
+            rx={7}
+            fill="var(--muted)"
+            stroke={statusColor}
+            strokeWidth={1}
+          />
+          <text
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={8.5}
+            fontWeight={600}
+            fill="var(--foreground)"
+          >
+            {turnLabel}
+          </text>
+        </g>
+      ) : null}
     </g>
   );
 }
@@ -266,6 +324,9 @@ export function SubagentsFlowTab(props: {
   readonly flow: CollaborationFlow;
   readonly threadRef: ScopedThreadRef;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly providersByEnvironment?:
+    | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
+    | undefined;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
 }) {
@@ -333,12 +394,23 @@ export function SubagentsFlowTab(props: {
           >
             <path d="M 0 0.5 L 5.5 3 L 0 5.5 Z" fill="var(--border)" />
           </marker>
+          {layout.nodes.map((entry, index) => (
+            <clipPath key={entry.node.id} id={`${markerId}-clip-${index}`}>
+              <rect
+                x={entry.x + 36}
+                y={entry.y + 4}
+                width={Math.max(16, entry.width - 42)}
+                height={entry.height - 8}
+              />
+            </clipPath>
+          ))}
         </defs>
 
         <g aria-hidden="true">
           {layout.edges.map((entry) => {
             const { edge } = entry;
             const needsAttention = edge.needsAttention || entry.needsAttention;
+            const runningEdge = edge.isActive && !needsAttention && edge.status === "running";
             const stroke = needsAttention
               ? "var(--warning)"
               : edge.isActive
@@ -366,43 +438,22 @@ export function SubagentsFlowTab(props: {
                   strokeWidth={edge.isActive ? 1.75 : 1.5}
                   strokeLinecap="round"
                   markerEnd={`url(#${marker})`}
-                  className={edge.isActive ? "subagents-flow-edge-active" : undefined}
+                  className={runningEdge ? "subagents-flow-edge-active" : undefined}
                 />
-                {edge.turnCount > 1 ? (
-                  <g transform={`translate(${entry.badgeX}, ${entry.badgeY})`}>
-                    <rect
-                      x={-11}
-                      y={-7}
-                      width={22}
-                      height={14}
-                      rx={7}
-                      fill="var(--card)"
-                      stroke={stroke}
-                      strokeWidth={1}
-                    />
-                    <text
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fontSize={8.5}
-                      fontWeight={600}
-                      fill="var(--foreground)"
-                    >
-                      ×{edge.turnCount}
-                    </text>
-                  </g>
-                ) : null}
               </g>
             );
           })}
         </g>
 
         <g>
-          {layout.nodes.map((entry) => (
+          {layout.nodes.map((entry, index) => (
             <FlowNode
               key={entry.node.id}
               entry={entry}
+              clipId={`${markerId}-clip-${index}`}
               threadRef={props.threadRef}
               providers={props.providers}
+              providersByEnvironment={props.providersByEnvironment}
               openSurfaceIds={props.openSurfaceIds}
               selectedNodeId={selectedNodeId}
               onSelectNode={setSelectedNodeId}

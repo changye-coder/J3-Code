@@ -9,6 +9,7 @@ import {
   type CollaborationReportStatus,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type {
+  EnvironmentId,
   NodeId,
   OrchestrationV2RemoteTaskChild,
   ScopedThreadRef,
@@ -126,6 +127,9 @@ function DirectiveCard(props: {
   readonly threadRef: ScopedThreadRef;
   readonly timestampFormat: TimestampFormat;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly providersByEnvironment?:
+    | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
+    | undefined;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
@@ -133,7 +137,12 @@ function DirectiveCard(props: {
   const gt = useGT();
   const trigger = useSideThreadTrigger();
   const { item } = props;
-  const { modelLabel, effort } = resolveCollaboratorModelDisplay(item.to, props.providers);
+  const remoteChild = item.childThreadId === null ? item.remoteChild : null;
+  const effectiveProviders =
+    remoteChild !== null
+      ? props.providersByEnvironment?.get(remoteChild.environmentId)
+      : props.providers;
+  const { modelLabel, effort } = resolveCollaboratorModelDisplay(item.to, effectiveProviders);
   const modelText =
     modelLabel !== null && effort !== null ? `${modelLabel} · ${effort}` : (modelLabel ?? effort);
   const trimmedFull = item.fullText.trim();
@@ -144,12 +153,12 @@ function DirectiveCard(props: {
     (trimmedFull !== trimmedPreview || trimmedPreview.length > 90 || trimmedPreview.includes("\n"));
   const bodyText =
     props.expanded && !item.isCompacted && trimmedFull.length > 0 ? item.fullText : item.preview;
-  const remoteChild = item.childThreadId === null ? item.remoteChild : null;
-  const { opener: remoteOpener } = useRemoteSubagentOpener(
+  const { remoteTitle, opener: remoteOpener } = useRemoteSubagentOpener(
     props.threadRef,
     remoteChild,
     item.to.label,
   );
+  const targetLabel = remoteChild !== null ? remoteTitle : item.to.label;
   const openProps =
     item.childThreadId !== null
       ? trigger((intent) => props.onOpenSideThread(item.childThreadId!, intent))
@@ -181,10 +190,10 @@ function DirectiveCard(props: {
               {...openProps}
               className="min-w-0 cursor-pointer truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
             >
-              {item.to.label}
+              {targetLabel}
             </button>
           ) : (
-            <span className="min-w-0 truncate">{item.to.label}</span>
+            <span className="min-w-0 truncate">{targetLabel}</span>
           )}
           {remoteChild !== null ? (
             <span className="shrink-0 text-2xs font-normal text-muted-foreground">
@@ -298,11 +307,12 @@ function ReportCard(props: {
     trimmedDetail.includes("\n");
   const displayText = props.expanded && hasFullReport ? item.fullText : detailText;
   const remoteChild = item.childThreadId === null ? item.remoteChild : null;
-  const { opener: remoteOpener } = useRemoteSubagentOpener(
+  const { remoteTitle, opener: remoteOpener } = useRemoteSubagentOpener(
     props.threadRef,
     remoteChild,
     item.from.label,
   );
+  const senderLabel = remoteChild !== null ? remoteTitle : item.from.label;
   const openProps =
     item.childThreadId !== null
       ? trigger((intent) => props.onOpenSideThread(item.childThreadId!, intent))
@@ -337,10 +347,10 @@ function ReportCard(props: {
               {...openProps}
               className="min-w-0 cursor-pointer truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
             >
-              {item.from.label}
+              {senderLabel}
             </button>
           ) : (
-            <span className="min-w-0 truncate">{item.from.label}</span>
+            <span className="min-w-0 truncate">{senderLabel}</span>
           )}
           {remoteChild !== null ? (
             <span className="shrink-0 text-2xs font-normal text-muted-foreground">
@@ -433,6 +443,9 @@ export function SubagentsFeedTab(props: {
   readonly threadRef: ScopedThreadRef;
   readonly activeStartedAtBySubagentId: ReadonlyMap<NodeId, string>;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly providersByEnvironment?:
+    | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
+    | undefined;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
 }) {
   const gt = useGT();
@@ -537,6 +550,7 @@ export function SubagentsFeedTab(props: {
                         threadRef={props.threadRef}
                         timestampFormat={timestampFormat}
                         providers={props.providers}
+                        providersByEnvironment={props.providersByEnvironment}
                         expanded={expandedIds.has(item.id)}
                         onToggleExpand={() => toggleExpanded(item.id)}
                         onOpenSideThread={props.onOpenSideThread}

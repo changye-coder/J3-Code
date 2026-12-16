@@ -1065,6 +1065,104 @@ describe("deriveCollaborationFlow", () => {
       status: "running",
       isActive: true,
     });
+
+    // Overview must not duplicate workflow members or workflow-member descendants into top-level buckets.
+    const overview = deriveCollaborationOverview({
+      projection: makeProjection({
+        subagents: [
+          makeSubagent({
+            id: "workflow-coordinator",
+            childThreadId: null,
+            origin: "provider_native",
+            title: "Workflow",
+            prompt: "Run workflow",
+            status: "running",
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: null,
+            updatedAt: at("2026-06-20T00:01:00.000Z"),
+            workflow: {
+              name: "Plan",
+              phases: [{ index: 0, title: "Alpha" }],
+              agents: [
+                {
+                  index: 0,
+                  label: "alpha",
+                  childThreadId: alphaId,
+                  state: "running",
+                  phaseIndex: 0,
+                  phaseTitle: "Alpha",
+                  model: "gpt-5.4",
+                },
+                {
+                  index: 1,
+                  label: "beta",
+                  childThreadId: betaId,
+                  state: "completed",
+                  phaseIndex: 0,
+                  phaseTitle: "Alpha",
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+      shells: [
+        makeShell("thread-wf-alpha", {
+          status: "running",
+          activityRunStatus: "running",
+          activityRunStartedAt: at("2026-06-20T00:00:00.000Z"),
+          latestRunCompletedAt: null,
+        }),
+        makeShell("thread-wf-beta", { status: "idle" }),
+        makeShell("thread-wf-grandchild", {
+          lineage: {
+            rootThreadId: parentThreadId,
+            parentThreadId: alphaId,
+            relationshipToParent: "subagent",
+          },
+          status: "running",
+          activityRunStatus: "running",
+          activityRunStartedAt: at("2026-06-20T00:01:00.000Z"),
+          latestRunCompletedAt: null,
+        }),
+      ],
+      nowMs,
+    });
+    expect(overview.counts.total).toBe(1);
+    expect(overview.buckets.working.map((member) => member.key)).toEqual([
+      "subagent:workflow-coordinator",
+    ]);
+    expect(overview.buckets.settled).toEqual([]);
+  });
+
+  it("leaves compacted settled report previews null so UI shows compacted-history copy", () => {
+    const feed = deriveCollaborationFeed({
+      projection: makeProjection({
+        runs: [makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z")],
+        subagents: [
+          makeSubagent({
+            id: "compacted-worker",
+            runId: RunId.make("run-1"),
+            title: "Audit worker",
+            prompt: "Audit changes",
+            status: "completed",
+            result: null,
+            resultOmitted: true,
+            startedAt: at("2026-06-20T00:00:00.000Z"),
+            completedAt: at("2026-06-20T00:01:00.000Z"),
+            updatedAt: at("2026-06-20T00:01:00.000Z"),
+          }),
+        ],
+      }),
+      nowMs,
+    });
+    const report = feed[0]?.items.find((item) => item.id === "report:compacted-worker");
+    expect(report).toMatchObject({
+      kind: "report",
+      isCompacted: true,
+      preview: null,
+      fullText: null,
+    });
   });
 
   it("carries remoteChild on flow nodes", () => {

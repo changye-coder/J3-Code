@@ -746,7 +746,17 @@ it("keeps both surfaces aligned when an archived parent gets a pending/running g
     .element(panel.getByRole("button", { name: "Archive subagent Remote builder" }))
     .not.toBeInTheDocument();
   await expect.element(rel.getByText(/Needs approval/)).toBeVisible();
-  await expect.element(panel.getByText("Needs approval")).toBeVisible();
+  await expect.element(panel.getByText("Needs approval").nth(0)).toBeVisible();
+  await expect.element(panel.getByText("Needs approval").nth(1)).toBeVisible();
+  expect(
+    panel.element().querySelector(`[data-subagent-panel-row="${grandchildB}"]`)?.textContent,
+  ).toContain("Needs approval");
+  expect(
+    panel
+      .element()
+      .querySelector(`[data-subagent-panel-row="remote:${remoteEnvId}:${remoteThreadId}"]`)
+      ?.textContent,
+  ).toContain("Needs approval");
   await expect.element(panel.getByText(/1 working · 1 done · 1 idle · 3 subagents/)).toBeVisible();
 });
 
@@ -1287,8 +1297,12 @@ it("supports workflow descendant controls/archive restore, remote Feed/Flow navi
   const panelRef = scopeThreadRef(envId, projection.thread.id);
   await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
 
-  // Expand workflow, archive Nested helper via its restored row action, then check footer count.
+  // Workflow members and descendants stay nested inside the workflow card (not duplicated top-level).
+  await expect.element(screen.getByText("Nested helper")).not.toBeInTheDocument();
+
+  // Expand workflow and Phase 1, archive Nested helper via its WorkflowDescendantRow action, then check footer count.
   await screen.getByRole("button", { name: "Expand Plan workflow" }).click();
+  await screen.getByRole("button", { name: /Phase 1/ }).click();
   await expect.element(screen.getByText("Nested helper")).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Open in main view" }).first())

@@ -13,7 +13,10 @@ import {
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import { partitionThreadSubagentsOverview } from "@t3tools/client-runtime/state/subagent-archive";
 import { summarizeSubagentStatuses } from "@t3tools/client-runtime/state/subagent-display";
-import { deriveThreadSubagentsOverview } from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  deriveThreadSubagentsOverview,
+  isSubagentShellActive,
+} from "@t3tools/client-runtime/state/thread-subagents";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
@@ -236,6 +239,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     archivedByItemKey,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden,
+    resolve: m,
     nowMs,
   };
   const collabOverview =
@@ -295,15 +299,26 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             ? remoteEntry.source
             : remoteEntry
           : null;
-        const remoteStartedAt =
-          remoteShell?.activityRunStartedAt ?? remoteShell?.latestRunStartedAt ?? null;
-        if (remoteStartedAt) {
-          activeStartedAtBySubagentId.set(id, DateTime.formatIso(remoteStartedAt));
+        const remoteActive =
+          (remoteShell !== null && isSubagentShellActive(remoteShell)) ||
+          (remoteEntry !== undefined &&
+            "source" in remoteEntry &&
+            remoteEntry.remoteWorking === true);
+        if (remoteActive) {
+          const remoteStartedAt =
+            remoteShell?.activityRunStartedAt ?? remoteShell?.latestRunStartedAt ?? null;
+          if (remoteStartedAt) {
+            activeStartedAtBySubagentId.set(id, DateTime.formatIso(remoteStartedAt));
+          }
         }
       }
     }
     for (const subagent of projection?.subagents ?? []) {
-      if (subagent.startedAt !== null && !activeStartedAtBySubagentId.has(subagent.id)) {
+      if (
+        subagent.startedAt !== null &&
+        !reopenedRemoteTasks.has(subagent.id) &&
+        !activeStartedAtBySubagentId.has(subagent.id)
+      ) {
         activeStartedAtBySubagentId.set(subagent.id, DateTime.formatIso(subagent.startedAt));
       }
     }
@@ -366,6 +381,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               threadRef={threadRef}
               activeStartedAtBySubagentId={activeStartedAtBySubagentId}
               providers={providers}
+              providersByEnvironment={providersByEnvironment}
               onOpenSideThread={handleOpenSideThread}
             />
           ) : activeTab === "flow" && collabFlow !== null ? (
@@ -373,6 +389,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               flow={collabFlow}
               threadRef={threadRef}
               providers={providers}
+              providersByEnvironment={providersByEnvironment}
               openSurfaceIds={openSurfaceIds}
               onOpenSideThread={handleOpenSideThread}
             />

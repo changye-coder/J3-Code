@@ -307,11 +307,19 @@ export function deriveParticipatingQuotaInputs(overview: CollaborationOverview):
       list.push(model);
     }
   };
-  for (const member of overview.buckets.needsAttention) register(member.identity);
-  for (const member of overview.buckets.working) register(member.identity);
+  for (const member of overview.buckets.needsAttention) {
+    if (member.remoteChild === null) register(member.identity);
+  }
+  for (const member of overview.buckets.working) {
+    if (member.remoteChild === null) register(member.identity);
+  }
   register(overview.coordinator.identity);
-  for (const member of overview.buckets.idle) register(member.identity);
-  for (const member of overview.buckets.settled) register(member.identity);
+  for (const member of overview.buckets.idle) {
+    if (member.remoteChild === null) register(member.identity);
+  }
+  for (const member of overview.buckets.settled) {
+    if (member.remoteChild === null) register(member.identity);
+  }
   return { participatingInstanceIds, participatingModelSlugs };
 }
 
@@ -467,14 +475,33 @@ export function deriveFlowGraphLayout(flow: CollaborationFlow): FlowGraphLayout 
     const from = layoutById.get(edge.fromId);
     const to = layoutById.get(edge.toId);
     if (from === undefined || to === undefined) continue;
+    const arrowTipOffset = 4;
+    if (from.x >= to.x) {
+      // Depth-clamped children align directly beneath their parent; drop a vertical connector
+      // inside the shared card column so the edge never floats in mid-air.
+      const stemX = from.x + 12;
+      const startY = from.y + from.height;
+      const endX = stemX;
+      const endY = to.y;
+      const path = `M ${stemX} ${startY} L ${stemX} ${Math.max(startY, endY - arrowTipOffset)}`;
+      layoutEdges.push({
+        edge,
+        path,
+        endX,
+        endY,
+        badgeX: stemX + 14,
+        badgeY: startY + Math.max(0, endY - startY) / 2,
+        needsAttention: to.node.needsAttention,
+      });
+      continue;
+    }
     const endX = to.x;
     const endY = to.y + to.height / 2;
-    const startX = Math.min(from.x + 12, Math.max(6, endX - 16));
+    const startX = Math.min(from.x + 12, Math.max(from.x + 6, endX - 10));
     const startY = from.y + from.height;
     const spanX = Math.max(6, endX - startX);
     const spanY = Math.max(6, endY - startY);
     const radius = Math.min(8, spanX / 2, spanY);
-    const arrowTipOffset = 4;
     const path = `M ${startX} ${startY} L ${startX} ${endY - radius} Q ${startX} ${endY} ${startX + radius} ${endY} L ${Math.max(startX + radius, endX - arrowTipOffset)} ${endY}`;
     const badgeX = startX + Math.max(10, spanX * 0.45);
     const badgeY = endY - 9;

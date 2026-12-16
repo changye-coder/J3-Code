@@ -44,9 +44,9 @@ type CollaborationPatch = NonNullable<ServerSettingsPatch["collaboration"]>;
 const WORKER_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 function isProfileOverrideKey(key: string, instanceIds: ReadonlyArray<string>): boolean {
-  return instanceIds.length > 0
-    ? instanceIds.some((instanceId) => key.startsWith(`${instanceId}:`))
-    : key.includes(":");
+  return instanceIds.some(
+    (instanceId) => key.startsWith(`${instanceId}:`) && key.length > instanceId.length + 1,
+  );
 }
 
 function useCollaborationWriter(target: SettingsTarget) {
@@ -324,10 +324,11 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
                       {key}
                     </Text>
                     <View className="flex-row flex-wrap items-center gap-1.5">
-                      <Chip
-                        size="small"
-                        label={override ? gt`Instance override` : gt`Shared model`}
-                      />
+                      <View className="rounded-2xl bg-subtle px-2.5 py-0.5">
+                        <Text textRole="caption" className="text-foreground-muted">
+                          {override ? gt`Instance override` : gt`Shared model`}
+                        </Text>
+                      </View>
                       <Text textRole="footnote" className="text-foreground-muted">
                         {tierLabels[profile.tier]} · {costTierLabels[profile.costTier]}
                       </Text>
@@ -354,7 +355,11 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
                       {gt`Avoid for`}
                     </Text>
                     {profile.avoidFor.map((tag) => (
-                      <Chip key={tag} size="small" label={tag} />
+                      <View key={tag} className="rounded-2xl bg-subtle px-2.5 py-0.5">
+                        <Text textRole="caption" className="text-foreground-muted">
+                          {tag}
+                        </Text>
+                      </View>
                     ))}
                   </View>
                 ) : null}

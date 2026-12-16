@@ -124,11 +124,13 @@ export function CollaboratorIdentity(props: {
       ? props.identity.role
       : null;
   const { modelLabel, effort } = resolveCollaboratorModelDisplay(props.identity, props.providers);
-  const showModelBadge = props.showModel !== false && (modelLabel !== null || effort !== null);
+  const visibleEffort = props.showEffort === false ? null : effort;
+  const showModelBadge =
+    props.showModel !== false && (modelLabel !== null || visibleEffort !== null);
   const modelBadgeText =
-    modelLabel !== null && props.showEffort !== false && effort !== null
-      ? `${modelLabel} · ${effort}`
-      : (modelLabel ?? effort);
+    modelLabel !== null && visibleEffort !== null
+      ? `${modelLabel} · ${visibleEffort}`
+      : (modelLabel ?? visibleEffort);
 
   return (
     <div className={cn("flex min-w-0 items-center gap-2", props.className)}>

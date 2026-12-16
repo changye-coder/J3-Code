@@ -1,9 +1,11 @@
 import {
   CollaborationModelProfileCostTier,
   CollaborationModelProfileTier,
+  isManagedSettingPath,
   type CollaborationModelProfile,
   type CollaborationModelProfiles,
   type EnvironmentId,
+  type ManagedPolicySummary,
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
@@ -318,16 +320,24 @@ export function CollaborationModelProfilesSection({
   profiles,
   entries,
   canWrite,
+  managedPolicy,
 }: {
   readonly environmentId: EnvironmentId;
   readonly profiles: CollaborationModelProfiles;
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
   readonly canWrite: boolean;
+  readonly managedPolicy?: ManagedPolicySummary | undefined;
 }) {
   const gt = useGT();
   const setting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const [session, setSession] = useState<EditorSession | null>(null);
+  const profilesManagedLocked = isManagedSettingPath(managedPolicy, "collaboration.modelProfiles");
+  const canWriteSection = canWrite && !profilesManagedLocked;
+  const isKeyManagedLocked = (key: string) =>
+    profilesManagedLocked ||
+    isManagedSettingPath(managedPolicy, `collaboration.modelProfiles.${key}`);
+  const canWriteKey = (key: string) => canWrite && !isKeyManagedLocked(key);
   const catalogModels = buildCatalogModels(entries);
   const rows = buildProfileRows(entries, profiles, catalogModels);
   const tierLabels = {
@@ -352,7 +362,8 @@ export function CollaborationModelProfilesSection({
     setSession((current) => (current === target ? null : current));
   };
   const saveProfile = (patch: ModelProfilePatch, callbacks: SaveProfileCallbacks) => {
-    if (!canWrite) {
+    const patchLocked = Object.keys(patch).some((key) => isKeyManagedLocked(key));
+    if (!canWrite || patchLocked) {
       callbacks.onFailed();
       return;
     }
@@ -362,7 +373,7 @@ export function CollaborationModelProfilesSection({
     );
   };
   const resetProfile = (key: string) => {
-    if (!canWrite) return;
+    if (!canWriteKey(key)) return;
     updateSettings({ collaboration: { modelProfiles: { [key]: null } } });
   };
 
@@ -372,17 +383,28 @@ export function CollaborationModelProfilesSection({
         id={searchSetting.id}
         title={searchSetting.title}
         description={
-          <T>
-            Hints smart dispatch uses when choosing workers. Profiles keyed by model slug apply
-            across providers; instanceId:model overrides one provider. Run /sync-model-profiles in
-            chat to refresh profiles from the last 90 days of local runs.
-          </T>
+          profilesManagedLocked && managedPolicy?.organization ? (
+            <>
+              <T>
+                Hints smart dispatch uses when choosing workers. Profiles keyed by model slug apply
+                across providers; instanceId:model overrides one provider. Run /sync-model-profiles
+                in chat to refresh profiles from the last 90 days of local runs.
+              </T>{" "}
+              {gt`Managed by ${{ organization: managedPolicy.organization }}.`}
+            </>
+          ) : (
+            <T>
+              Hints smart dispatch uses when choosing workers. Profiles keyed by model slug apply
+              across providers; instanceId:model overrides one provider. Run /sync-model-profiles in
+              chat to refresh profiles from the last 90 days of local runs.
+            </T>
+          )
         }
         headerAction={
           <Button
             size="xs"
             variant="outline"
-            disabled={!canWrite}
+            disabled={!canWriteSection}
             onClick={() => setSession({ kind: "add" })}
           >
             <PlusIcon />
@@ -538,7 +560,7 @@ export function CollaborationModelProfilesSection({
                             <Button
                               size="xs"
                               variant="outline"
-                              disabled={!canWrite}
+                              disabled={!canWriteKey(row.key)}
                               aria-label={gt`Edit profile for ${{ key: row.key }}`}
                               onClick={() => setSession({ kind: "edit", key: row.key })}
                             >
@@ -547,7 +569,7 @@ export function CollaborationModelProfilesSection({
                             <Button
                               size="xs"
                               variant="outline"
-                              disabled={!canWrite}
+                              disabled={!canWriteKey(row.key)}
                               aria-label={gt`Reset profile for ${{ key: row.key }}`}
                               onClick={() => resetProfile(row.key)}
                             >
@@ -558,7 +580,7 @@ export function CollaborationModelProfilesSection({
                           <Button
                             size="xs"
                             variant="outline"
-                            disabled={!canWrite}
+                            disabled={!canWriteKey(row.key)}
                             aria-label={gt`Configure profile for ${{ key: row.key }}`}
                             onClick={() => setSession({ kind: "add", initialSlug: row.key })}
                           >
@@ -592,7 +614,8 @@ export function CollaborationModelProfilesSection({
               profiles={profiles}
               entries={entries}
               catalogModels={catalogModels}
-              canWrite={canWrite}
+              canWrite={canWriteSection}
+              isKeyManagedLocked={isKeyManagedLocked}
               onClose={() => closeSession(session)}
               onSave={saveProfile}
             />
@@ -609,6 +632,7 @@ function ProfileEditor({
   entries,
   catalogModels,
   canWrite,
+  isKeyManagedLocked,
   onClose,
   onSave,
 }: {
@@ -617,6 +641,7 @@ function ProfileEditor({
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
   readonly catalogModels: ReadonlyArray<CatalogModel>;
   readonly canWrite: boolean;
+  readonly isKeyManagedLocked: (key: string) => boolean;
   readonly onClose: () => void;
   readonly onSave: (patch: ModelProfilePatch, callbacks: SaveProfileCallbacks) => void;
 }) {
@@ -630,9 +655,27 @@ function ProfileEditor({
   const strengthInputId = useId();
   const avoidInputId = useId();
   const noteInputId = useId();
-  const currentProfile = session.kind === "edit" ? profiles[session.key] : undefined;
+  const currentProfile =
+    session.kind === "edit" && Object.hasOwn(profiles, session.key)
+      ? profiles[session.key]
+      : undefined;
+  const legacyMigration =
+    session.kind === "edit" ? detectLegacyOverrideKey(session.key, entries) : null;
+  const canonicalProfile =
+    legacyMigration !== null && Object.hasOwn(profiles, legacyMigration.canonicalKey)
+      ? profiles[legacyMigration.canonicalKey]
+      : undefined;
+  const snapshotVersion = (
+    primary: CollaborationModelProfile | undefined,
+    canonical: CollaborationModelProfile | undefined,
+  ) =>
+    legacyMigration !== null
+      ? `${serializeProfile(primary)}|${serializeProfile(canonical)}`
+      : serializeProfile(primary);
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(currentProfile));
-  const [baseVersion, setBaseVersion] = useState(() => serializeProfile(currentProfile));
+  const [baseVersion, setBaseVersion] = useState(() =>
+    snapshotVersion(currentProfile, canonicalProfile),
+  );
   const [acknowledgedVersion, setAcknowledgedVersion] = useState<string | null>(null);
   const [legacyOverwriteConfirmed, setLegacyOverwriteConfirmed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -676,18 +719,15 @@ function ProfileEditor({
     session.kind === "add" && keyMode !== CUSTOM_KEY_MODE
       ? catalogModels.find((model) => model.slug === keyMode)
       : undefined;
-  const legacyMigration =
-    session.kind === "edit" ? detectLegacyOverrideKey(session.key, entries) : null;
   const legacyCollision =
     legacyMigration !== null && Object.hasOwn(profiles, legacyMigration.canonicalKey);
   const legacyOverwritePending = legacyCollision && !legacyOverwriteConfirmed;
-  const currentVersion = serializeProfile(currentProfile);
+  const currentVersion = snapshotVersion(currentProfile, canonicalProfile);
   const hasExternalChange =
     session.kind === "edit" &&
     !isSaving &&
     currentVersion !== baseVersion &&
     acknowledgedVersion !== currentVersion;
-  const controlsDisabled = !canWrite || isSaving;
   const resolvedKey =
     session.kind === "edit"
       ? (legacyMigration?.canonicalKey ?? session.key)
@@ -697,6 +737,11 @@ function ProfileEditor({
           ? `${scope}:${selectedCatalogModel.slug}`
           : selectedCatalogModel.slug
         : customKey.trim();
+  const targetLocked =
+    !canWrite ||
+    (resolvedKey.length > 0 && isKeyManagedLocked(resolvedKey)) ||
+    (legacyMigration !== null && isKeyManagedLocked(legacyMigration.legacyKey));
+  const controlsDisabled = targetLocked || isSaving;
   const scopeOptions =
     selectedCatalogModel === undefined
       ? []
@@ -792,6 +837,7 @@ function ProfileEditor({
     setAvoidInput("");
     setBaseVersion(currentVersion);
     setAcknowledgedVersion(null);
+    setLegacyOverwriteConfirmed(false);
   };
   const overwriteLatest = () => {
     if (controlsDisabled) return;
@@ -800,7 +846,7 @@ function ProfileEditor({
 
   const save = () => {
     if (
-      !canWrite ||
+      targetLocked ||
       isSaving ||
       keyProblem !== null ||
       legacyOverwritePending ||
@@ -1316,11 +1362,7 @@ function ProfileEditor({
           type="submit"
           form={formId}
           disabled={
-            !canWrite ||
-            isSaving ||
-            keyProblem !== null ||
-            legacyOverwritePending ||
-            hasExternalChange
+            controlsDisabled || keyProblem !== null || legacyOverwritePending || hasExternalChange
           }
         >
           <T>Save profile</T>

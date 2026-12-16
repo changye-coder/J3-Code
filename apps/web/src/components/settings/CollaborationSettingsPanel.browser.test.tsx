@@ -2,6 +2,7 @@
   type CollaborationModelProfiles,
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
+  type ManagedPolicySummary,
   ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -14,6 +15,7 @@ import { CollaborationSettingsPanel } from "./CollaborationSettingsPanel";
 
 const state = vi.hoisted(() => ({
   canWrite: false,
+  managedPolicy: undefined as ManagedPolicySummary | undefined,
   settings: null as unknown as typeof DEFAULT_UNIFIED_SETTINGS,
   providersByEnvironment: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   update: vi.fn(),
@@ -38,7 +40,10 @@ vi.mock("../../state/environments", async (importOriginal) => ({
 vi.mock("./SettingsScopeContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./SettingsScopeContext")>()),
   useSettingsScope: () => ({
-    environment: { environmentId: EnvironmentId.make("test-host"), serverConfig: {} },
+    environment: {
+      environmentId: EnvironmentId.make("test-host"),
+      serverConfig: state.managedPolicy === undefined ? {} : { managedPolicy: state.managedPolicy },
+    },
   }),
 }));
 
@@ -103,6 +108,7 @@ function setup(
 ) {
   const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.2-sol" };
   state.canWrite = canWrite;
+  state.managedPolicy = undefined;
   state.settings = {
     ...DEFAULT_UNIFIED_SETTINGS,
     collaboration: {
@@ -564,4 +570,64 @@ it("disables add-dialog controls when write permission is revoked while the dial
   await expect.element(customDialog.getByRole("textbox", { name: "Profile key" })).toBeDisabled();
   await expect.element(customDialog.getByRole("button", { name: "Save profile" })).toBeDisabled();
   await expect.element(customDialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
+it("locks model profile controls when collaboration.modelProfiles is managed by policy", async () => {
+  setup(true, {
+    withProvider: true,
+    modelProfiles: { "gpt-6.3-astra": ASTRA_PROFILE },
+  });
+  state.managedPolicy = {
+    organization: "Acme Corp",
+    lockedSettings: ["collaboration.modelProfiles"],
+  };
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await expect.element(screen.getByText(/Managed by Acme Corp\./)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Add model profile" })).toBeDisabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Edit profile for gpt-6.3-astra" }))
+    .toBeDisabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Reset profile for gpt-6.3-astra" }))
+    .toBeDisabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Configure profile for gpt-6.2-sol" }))
+    .toBeDisabled();
+});
+
+it("warns when the canonical key changes externally during a legacy key migration", async () => {
+  setup(true, {
+    withProvider: true,
+    modelProfiles: {
+      "codex::gpt-6.3-astra": ASTRA_PROFILE,
+      "codex:gpt-6.3-astra": { ...ASTRA_PROFILE, note: "Existing canonical" },
+    },
+  });
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Edit profile for codex::gpt-6.3-astra" }),
+  );
+  const dialog = page.getByRole("dialog");
+  await userEvent.click(
+    dialog.getByRole("checkbox", { name: /Overwrite the existing codex:gpt-6\.3-astra profile/ }),
+  );
+  const save = dialog.getByRole("button", { name: "Save profile" });
+  await expect.element(save).toBeEnabled();
+
+  state.settings = {
+    ...state.settings,
+    collaboration: {
+      ...state.settings.collaboration,
+      modelProfiles: {
+        ...state.settings.collaboration.modelProfiles,
+        "codex:gpt-6.3-astra": { ...ASTRA_PROFILE, note: "Updated elsewhere" },
+      },
+    },
+  };
+  await screen.rerender(<CollaborationSettingsPanel />);
+
+  await expect.element(save).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Overwrite anyway" })).toBeVisible();
 });
