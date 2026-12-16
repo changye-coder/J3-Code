@@ -1,4 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ProviderInstanceId } from "@t3tools/contracts";
+import { knownProviderFailureMessage } from "@t3tools/provider-core/server/failure";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -13,16 +15,21 @@ import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import {
   ANTIGRAVITY_AUTH_BROWSER_MARKER,
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
+  ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   type AntigravityAuthConfig,
   type AntigravityProfile,
   buildAntigravityAcpSpawnInput,
+  hasStoredAntigravityOAuthToken,
+  isAntigravityAuthVerificationError,
+  isAntigravityNoBrowserAuthError,
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
+  resolveAntigravityStartAuthFailure,
 } from "./antigravityAuthSupport.ts";
 
 const authorizationUrl =
@@ -238,24 +245,127 @@ describe("Antigravity code sign-in", () => {
 
 describe("Antigravity sign-in errors", () => {
   it("recognizes native auth-required errors and the blocked-login transport error", () => {
-    expect(isAntigravitySignInRequiredError(AcpErrors.AcpRequestError.authRequired())).toBe(true);
-    // The 1.5 CLI's `authenticate` answer when it has no sign-in and no display to open a browser on.
-    expect(
-      isAntigravitySignInRequiredError(
-        AcpErrors.AcpRequestError.internalError(
-          "No browser is available here (no graphical display is available to open a browser). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.",
-        ),
-      ),
-    ).toBe(true);
-    expect(
-      isAntigravitySignInRequiredError(
-        new AcpErrors.AcpTransportError({
-          detail: ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
-          cause: undefined,
-        }),
-      ),
-    ).toBe(true);
+    const authRequired = AcpErrors.AcpRequestError.authRequired();
+    const noBrowser = AcpErrors.AcpRequestError.internalError(
+      "No browser is available here (no graphical display is available to open a browser). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.",
+    );
+    const signInTransport = new AcpErrors.AcpTransportError({
+      detail: ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
+      cause: undefined,
+    });
+    const verificationError = new AcpErrors.AcpTransportError({
+      detail: ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
+      cause: undefined,
+    });
+
+    expect(isAntigravitySignInRequiredError(authRequired)).toBe(true);
+    expect(isAntigravityNoBrowserAuthError(authRequired)).toBe(false);
+    // The 1.5 CLI's `authenticate` answer when it has no sign-in (or fails offline token refresh) and no display.
+    expect(isAntigravitySignInRequiredError(noBrowser)).toBe(true);
+    expect(isAntigravityNoBrowserAuthError(noBrowser)).toBe(true);
+    expect(isAntigravitySignInRequiredError(signInTransport)).toBe(true);
+    expect(isAntigravityNoBrowserAuthError(signInTransport)).toBe(false);
+    expect(isAntigravityAuthVerificationError(verificationError)).toBe(true);
+    expect(isAntigravitySignInRequiredError(verificationError)).toBe(false);
   });
+});
+
+it.layer(NodeServices.layer)("Antigravity offline auth failure handling", (it) => {
+  const noBrowserError = AcpErrors.AcpRequestError.internalError(
+    "No browser is available here (no graphical display is available to open a browser). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.",
+  );
+  const instanceId = ProviderInstanceId.make("antigravity");
+
+  it.effect("detects non-empty stored OAuth token files only", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const profileDirectory = path.join(root, "profile");
+      const acpDirectory = path.join(profileDirectory, "antigravity-acp");
+
+      expect(yield* hasStoredAntigravityOAuthToken(profileDirectory)).toBe(false);
+
+      yield* fs.makeDirectory(acpDirectory, { recursive: true });
+      const oauthTokenPath = path.join(acpDirectory, "antigravity-oauth-token");
+      yield* fs.writeFileString(oauthTokenPath, "   \n");
+      expect(yield* hasStoredAntigravityOAuthToken(profileDirectory)).toBe(false);
+
+      yield* fs.writeFileString(oauthTokenPath, '{"token":{"refresh_token":"saved"}}');
+      expect(yield* hasStoredAntigravityOAuthToken(profileDirectory)).toBe(true);
+
+      yield* fs.remove(oauthTokenPath);
+      const legacyTokenPath = path.join(acpDirectory, "acp_token.json");
+      yield* fs.writeFileString(legacyTokenPath, '{"access_token":"saved"}');
+      expect(yield* hasStoredAntigravityOAuthToken(profileDirectory)).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "preserves saved sign-in and surfaces verification guidance on headless no-browser error when a token file exists",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const profileDirectory = path.join(root, "profile");
+        const tokenPath = path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+        yield* fs.makeDirectory(path.dirname(tokenPath), { recursive: true });
+        yield* fs.writeFileString(tokenPath, '{"token":{"refresh_token":"saved"}}');
+
+        const offline = yield* resolveAntigravityStartAuthFailure({
+          cause: noBrowserError,
+          instanceId,
+          authMethod: "oauth-personal",
+          profileDirectory,
+        });
+        expect(offline.clearAuth).toBe(false);
+        expect(isAntigravityAuthVerificationError(offline.error)).toBe(true);
+        expect(isAntigravitySignInRequiredError(offline.error)).toBe(false);
+        expect(knownProviderFailureMessage(offline.error)).toBe(
+          ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
+        );
+
+        // Explicit ACP auth_required (-32000) still clears saved sign-in.
+        const explicitAuthRequired = yield* resolveAntigravityStartAuthFailure({
+          cause: AcpErrors.AcpRequestError.authRequired(),
+          instanceId,
+          authMethod: "oauth-personal",
+          profileDirectory,
+        });
+        expect(explicitAuthRequired.clearAuth).toBe(true);
+        expect(isAntigravitySignInRequiredError(explicitAuthRequired.error)).toBe(true);
+
+        // Non-browser auth methods do not treat stale OAuth files as active sign-in.
+        const apiKeyMethod = yield* resolveAntigravityStartAuthFailure({
+          cause: noBrowserError,
+          instanceId,
+          authMethod: "gemini-api-key",
+          profileDirectory,
+        });
+        expect(apiKeyMethod.clearAuth).toBe(true);
+        expect(isAntigravitySignInRequiredError(apiKeyMethod.error)).toBe(true);
+      }),
+  );
+
+  it.effect("clears sign-in on headless no-browser error when no token file is stored", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const profileDirectory = path.join(root, "profile");
+
+      const resolved = yield* resolveAntigravityStartAuthFailure({
+        cause: noBrowserError,
+        instanceId,
+        authMethod: "oauth-personal",
+        profileDirectory,
+      });
+      expect(resolved.clearAuth).toBe(true);
+      expect(isAntigravitySignInRequiredError(resolved.error)).toBe(true);
+      expect(isAntigravityAuthVerificationError(resolved.error)).toBe(false);
+    }),
+  );
 });
 
 describe("Antigravity stdout compatibility", () => {

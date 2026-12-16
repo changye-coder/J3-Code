@@ -1,7 +1,11 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
 import * as NodeFSP from "node:fs/promises";
 
-import type { AntigravityAuthMethod, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  ProviderSetupError,
+  type AntigravityAuthMethod,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
@@ -29,6 +33,8 @@ export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
 export const ANTIGRAVITY_AUTH_BROWSER_MARKER = "__T3_ANTIGRAVITY_AUTH_URL__";
 export const ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE =
   "Sign in to Antigravity in Settings before you continue.";
+export const ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE =
+  "Antigravity could not verify your Google sign-in. Check your network connection and retry, or sign in again in provider settings if access was revoked.";
 
 const maxAuthorizationUrlLength = 16_384;
 const maxBrowserHelperLineLength =
@@ -164,17 +170,96 @@ function authSupportError(detail: string) {
   return new AcpErrors.AcpTransportError({ detail, cause: undefined });
 }
 
-// The 1.5 CLI answers `authenticate` with this internal error when it has no sign-in and no display.
+// The 1.5 CLI answers `authenticate` with this internal error when it cannot use or refresh a
+// sign-in without a display (both when signed out and when an offline token refresh falls back to
+// browser sign-in).
 const NATIVE_CLI_NO_BROWSER_PREFIX = "No browser is available here";
+const ANTIGRAVITY_STORED_OAUTH_TOKEN_FILES = ["antigravity-oauth-token", "acp_token.json"] as const;
+
+export function isAntigravityNoBrowserAuthError(error: unknown): boolean {
+  return (
+    isAcpRequestError(error) &&
+    error.code === -32603 &&
+    error.errorMessage.startsWith(NATIVE_CLI_NO_BROWSER_PREFIX)
+  );
+}
+
+export function isAntigravityAuthVerificationError(error: unknown): boolean {
+  return (
+    isAcpTransportError(error) && error.detail === ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE
+  );
+}
 
 export function isAntigravitySignInRequiredError(error: unknown): boolean {
   return (
     (isAcpRequestError(error) &&
-      (error.code === -32000 ||
-        (error.code === -32603 && error.errorMessage.startsWith(NATIVE_CLI_NO_BROWSER_PREFIX)))) ||
+      (error.code === -32000 || isAntigravityNoBrowserAuthError(error))) ||
     (isAcpTransportError(error) && error.detail === ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE)
   );
 }
+
+export const hasStoredAntigravityOAuthToken = Effect.fn("hasStoredAntigravityOAuthToken")(
+  function* (
+    profileDirectory: string,
+  ): Effect.fn.Return<boolean, never, FileSystem.FileSystem | Path.Path> {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    for (const fileName of ANTIGRAVITY_STORED_OAUTH_TOKEN_FILES) {
+      const tokenPath = path.join(profileDirectory, "antigravity-acp", fileName);
+      const present = yield* fs.stat(tokenPath).pipe(
+        Effect.flatMap((info) =>
+          info.type === "File" && info.size > 0n && info.size <= 1_000_000n
+            ? fs.readFileString(tokenPath).pipe(Effect.map((content) => content.trim().length > 0))
+            : Effect.succeed(false),
+        ),
+        Effect.orElseSucceed(() => false),
+      );
+      if (present) return true;
+    }
+    return false;
+  },
+);
+
+/**
+ * Keeps saved Google sign-in intact when `agy acp` returns the ambiguous headless no-browser error
+ * while an OAuth token file is already stored on disk (for example during a brief network outage).
+ */
+export const resolveAntigravityStartAuthFailure = Effect.fn("resolveAntigravityStartAuthFailure")(
+  function* (input: {
+    readonly cause: AcpErrors.AcpError;
+    readonly instanceId: ProviderInstanceId;
+    readonly authMethod: AntigravityAuthMethod;
+    readonly profileDirectory: string;
+  }): Effect.fn.Return<
+    { readonly error: AcpErrors.AcpError; readonly clearAuth: boolean },
+    never,
+    FileSystem.FileSystem | Path.Path
+  > {
+    if (
+      isAntigravityNoBrowserAuthError(input.cause) &&
+      antigravityAuthUsesBrowser(input.authMethod) &&
+      (yield* hasStoredAntigravityOAuthToken(input.profileDirectory))
+    ) {
+      const verificationError = new ProviderSetupError({
+        instanceId: input.instanceId,
+        operation: "authenticate",
+        detail: ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
+        cause: input.cause,
+      });
+      return {
+        error: new AcpErrors.AcpTransportError({
+          detail: verificationError.detail,
+          cause: verificationError,
+        }),
+        clearAuth: false,
+      };
+    }
+    return {
+      error: input.cause,
+      clearAuth: isAntigravitySignInRequiredError(input.cause),
+    };
+  },
+);
 
 export interface AntigravityInstanceDirectories {
   readonly profile: string;

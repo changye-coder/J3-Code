@@ -56,13 +56,16 @@ import { isLauncherExecutable } from "../localBinaryProbe.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
 import {
+  ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
   buildAntigravityAcpSpawnInput,
+  isAntigravityAuthVerificationError,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
+  resolveAntigravityStartAuthFailure,
   type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
 import {
@@ -790,11 +793,25 @@ export const AntigravityDriver: ProviderDriver<
           ),
         start: () =>
           startCompatible().pipe(
-            Effect.tapError((cause): Effect.Effect<void> =>
-              runtimeInput.onAuthorizationUrl === undefined &&
-              isAntigravitySignInRequiredError(cause)
-                ? provider.onAuthRequired
-                : Effect.void,
+            Effect.catch((cause) =>
+              Effect.gen(function* () {
+                if (runtimeInput.onAuthorizationUrl !== undefined) {
+                  return yield* cause;
+                }
+                const resolved = yield* resolveAntigravityStartAuthFailure({
+                  cause,
+                  instanceId,
+                  authMethod: auth.authMethod,
+                  profileDirectory,
+                }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                );
+                if (resolved.clearAuth) {
+                  yield* provider.onAuthRequired;
+                }
+                return yield* resolved.error;
+              }),
             ),
           ),
       };
@@ -1282,18 +1299,20 @@ export const AntigravityDriver: ProviderDriver<
           : new ProviderDriverError({
               driver: DRIVER,
               instanceId,
-              detail: isAntigravitySignInRequiredError(cause)
-                ? "Sign in to Antigravity in provider settings before refreshing models."
-                : cause._tag === "ProviderSetupError" &&
-                    (cause.operation === "configure" ||
-                      cause.operation === "resolve" ||
-                      cause.operation === "start")
-                  ? cause.detail
-                  : cause._tag === "AcpTransportError" &&
-                      isProviderSetupError(cause.cause) &&
-                      cause.cause.operation === "runtime"
-                    ? cause.cause.detail
-                    : refreshFailureDetail(cause),
+              detail: isAntigravityAuthVerificationError(cause)
+                ? ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE
+                : isAntigravitySignInRequiredError(cause)
+                  ? "Sign in to Antigravity in provider settings before refreshing models."
+                  : cause._tag === "ProviderSetupError" &&
+                      (cause.operation === "configure" ||
+                        cause.operation === "resolve" ||
+                        cause.operation === "start")
+                    ? cause.detail
+                    : cause._tag === "AcpTransportError" &&
+                        isProviderSetupError(cause.cause) &&
+                        cause.cause.operation === "runtime"
+                      ? cause.cause.detail
+                      : refreshFailureDetail(cause),
               cause,
             }),
       ),
