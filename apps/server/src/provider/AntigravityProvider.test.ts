@@ -141,6 +141,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly usageAccess?: Effect.Effect<boolean>;
+    readonly readAccountEmail?: Effect.Effect<string | undefined>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
 ) {
@@ -159,6 +160,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
       usageAccess: options.usageAccess ?? Effect.succeed(true),
+      ...(options.readAccountEmail ? { readAccountEmail: options.readAccountEmail } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -517,6 +519,65 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* harness.provider.onConfigOptionsUpdated([]);
       expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "marks an empty session catalog incomplete and preserves prior models for the same account",
+    () =>
+      Effect.gen(function* () {
+        const accountEmail = yield* Ref.make<string | undefined>("first@example.com");
+        const harness = yield* makeHarness({
+          readAccountEmail: Ref.get(accountEmail),
+        });
+        yield* harness.initialize;
+
+        const emptyStarted = {
+          ...started,
+          sessionSetupResult: {
+            sessionId: "session-empty",
+            configOptions: [],
+          },
+        } satisfies AcpSessionRuntime.AcpSessionRuntimeStartResult;
+
+        // Cold session/new returning empty models marks the snapshot incomplete so registry caches survive.
+        yield* harness.provider.onSessionStarted(emptyStarted);
+        expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
+          status: "ready",
+          models: [],
+          modelsIncomplete: true,
+        });
+
+        // Subsequent passive health checks preserve the incomplete marker until models arrive.
+        yield* harness.provider.snapshot.refresh;
+        expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
+          status: "ready",
+          models: [],
+          modelsIncomplete: true,
+        });
+
+        // Late catalog advertisement clears modelsIncomplete and restores the default model alias.
+        yield* harness.provider.onConfigOptionsUpdated([modelConfig], { fromCatalogProbe: true });
+        const populated = yield* harness.provider.snapshot.getSnapshot;
+        expect(populated.modelsIncomplete).toBeUndefined();
+        expect(populated.models).toEqual(buildAntigravityModelsFromSession(sessionSetupResult));
+
+        // Another empty session/new for the same account keeps the in-memory models instead of wiping them.
+        yield* harness.provider.onSessionStarted(emptyStarted);
+        const retained = yield* harness.provider.snapshot.getSnapshot;
+        expect(retained.models).toEqual(populated.models);
+        expect(retained.modelsIncomplete).toBe(true);
+
+        // Re-receiving the same populated catalog clears modelsIncomplete.
+        yield* harness.provider.onConfigOptionsUpdated([modelConfig], { fromCatalogProbe: true });
+        expect((yield* harness.provider.snapshot.getSnapshot).modelsIncomplete).toBeUndefined();
+
+        // Switching accounts never keeps the prior account's models or marks them incomplete.
+        yield* Ref.set(accountEmail, "second@example.com");
+        yield* harness.provider.onSessionStarted(emptyStarted);
+        const switched = yield* harness.provider.snapshot.getSnapshot;
+        expect(switched.models).toEqual([]);
+        expect(switched.modelsIncomplete).toBeUndefined();
+      }),
   );
 
   it.effect(

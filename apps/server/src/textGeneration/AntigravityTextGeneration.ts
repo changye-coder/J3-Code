@@ -17,7 +17,9 @@ import {
 } from "../provider/acp/AntigravityAcpSupport.ts";
 import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
 import {
+  ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
+  isAntigravityAuthVerificationError,
   isAntigravitySignInRequiredError,
 } from "../provider/antigravityAuthSupport.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -362,9 +364,11 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
                 operation: input.operation,
                 detail: isProviderSetupError(cause)
                   ? cause.detail
-                  : isAntigravitySignInRequiredError(cause)
-                    ? ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE
-                    : "Antigravity text generation failed.",
+                  : isAntigravityAuthVerificationError(cause)
+                    ? ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE
+                    : isAntigravitySignInRequiredError(cause)
+                      ? ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE
+                      : "Antigravity text generation failed.",
                 cause,
               }),
         ),

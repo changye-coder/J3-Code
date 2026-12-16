@@ -64,7 +64,10 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { normalizeAntigravitySessionUpdate } from "../../provider/acp/AntigravityProtocol.ts";
-import { ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE } from "../../provider/antigravityAuthSupport.ts";
+import {
+  ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
+  ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
+} from "../../provider/antigravityAuthSupport.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as EventSink from "../EventSink.ts";
@@ -833,6 +836,11 @@ describe("AntigravityAdapterV2 session open", () => {
       name: "ACP authentication required",
       cause: EffectAcpErrors.AcpRequestError.authRequired(),
       requiresSignIn: true,
+    },
+    {
+      name: "offline auth verification failure",
+      cause: acpTransportError(ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE),
+      requiresSignIn: undefined,
     },
     {
       name: "transport failure",

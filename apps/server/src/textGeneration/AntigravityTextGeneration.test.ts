@@ -15,12 +15,13 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { type AcpError, AcpRequestError } from "effect-acp/errors";
+import { type AcpError, AcpRequestError, AcpTransportError } from "effect-acp/errors";
 import type * as AcpSchema from "effect-acp/compat";
 import { expect } from "vite-plus/test";
 
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
+import { ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE } from "../provider/antigravityAuthSupport.ts";
 
 import {
   type AntigravityTextGenerationOptions,
@@ -557,6 +558,22 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
       expect(fixture.state.prompts).toEqual([]);
       expect(yield* fixture.fs.readFileString(`${fixture.sessionBase}.db`)).toBe("helper session");
       expect(fixture.state.closed).toEqual(fixture.state.workspaces);
+    }),
+  );
+
+  it.effect("surfaces auth verification guidance without claiming the user is signed out", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({
+        startError: new AcpTransportError({
+          detail: ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE,
+          cause: undefined,
+        }),
+      });
+      const error = yield* fixture.textGeneration
+        .generateThreadTitle(fixture.titleInput)
+        .pipe(Effect.flip);
+      expect(error.detail).toBe(ANTIGRAVITY_AUTH_VERIFICATION_FAILED_MESSAGE);
+      yield* fixture.assertCleaned;
     }),
   );
 

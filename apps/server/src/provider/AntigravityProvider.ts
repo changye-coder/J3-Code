@@ -491,7 +491,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const applyCheck = (state: AntigravityProviderState) => {
       if (state.authRevision !== before.authRevision) return state;
-      const { message: _previousMessage, ...draft } = state.draft;
+      const {
+        message: _previousMessage,
+        modelsIncomplete: _previousModelsIncomplete,
+        ...draft
+      } = state.draft;
       const { email: _previousEmail, ...auth } = draft.auth;
       const previousVersion =
         initialized?.invalidatedVersion === draft.version ? null : draft.version;
@@ -535,7 +539,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
                 workspaceSnapshots: [],
                 supportsTextGeneration: false,
               }
-            : {}),
+            : state.draft.modelsIncomplete
+              ? { modelsIncomplete: true }
+              : {}),
           ...(initialized !== undefined
             ? {
                 supportsTextGeneration:
@@ -621,8 +627,24 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       ) {
         return [supportedRuntimeModes, state] as const;
       }
-      const { message: _previousMessage, ...draft } = state.draft;
+      const {
+        message: _previousMessage,
+        modelsIncomplete: _previousModelsIncomplete,
+        ...draft
+      } = state.draft;
       const email = state.authRevision === before.authRevision ? sessionEmail : draft.auth.email;
+      const sessionModels = buildAntigravityModelsFromSession(
+        started.sessionSetupResult,
+        thinkingLevels,
+        {
+          defaultModel: defaultModelSlug,
+          authoritative,
+        },
+      );
+      const accountSwitched = isOtherAccount(draft.auth.email, email);
+      // Cold `session/new` responses can succeed before agy finishes loading the model catalog.
+      const modelsIncomplete = sessionModels.length === 0 && !accountSwitched;
+      const models = modelsIncomplete ? draft.models : sessionModels;
       const workspaces = draft.workspaceSnapshots ?? [];
       const workspace = cwd ? workspaces.find((entry) => entry.cwd === cwd) : undefined;
       const skills = cwd ? discoveredSkills.get(cwd) : undefined;
@@ -646,13 +668,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...(email && !draft.usageLimits?.needsUsageAccess ? { email } : {}),
           },
           checkedAt: updatedAt,
-          models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
-            defaultModel: defaultModelSlug,
-            authoritative,
-          }),
+          models,
+          ...(modelsIncomplete ? { modelsIncomplete: true } : {}),
           supportedRuntimeModes,
           supportsTextGeneration,
-          ...(isOtherAccount(draft.auth.email, email) ? { usageLimits: undefined } : {}),
+          ...(accountSwitched ? { usageLimits: undefined } : {}),
           ...(cwd
             ? {
                 workspaceSnapshots: [
@@ -711,16 +731,25 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   ) {
     // Only catalog probes report a model's default level; live sessions carry per-thread overrides.
     const authoritative = update?.fromCatalogProbe === true;
+    if (authoritative && defaultModelSlug === undefined) {
+      const modelSlug = sessionModelSlug({ configOptions });
+      if (modelSlug) defaultModelSlug = modelSlug;
+    }
     observeThinkingLevels(configOptions, authoritative);
     const models = buildAntigravityModelsFromSession({ configOptions }, thinkingLevels, {
       defaultModel: defaultModelSlug,
       authoritative,
     });
     yield* SubscriptionRef.updateSome(metadata, (state) => {
-      if (state.draft.auth.status !== "authenticated" || Equal.equals(state.draft.models, models)) {
+      if (
+        state.draft.auth.status !== "authenticated" ||
+        (Equal.equals(state.draft.models, models) &&
+          (models.length === 0 || state.draft.modelsIncomplete !== true))
+      ) {
         return Option.none();
       }
-      return Option.some({ ...state, draft: { ...state.draft, models } });
+      const { modelsIncomplete: _previousModelsIncomplete, ...draft } = state.draft;
+      return Option.some({ ...state, draft: { ...draft, models } });
     });
   });
 
@@ -765,29 +794,32 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     yield* resetUsage;
     if (!settings.enabled) return;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    const previousModes = yield* SubscriptionRef.modify(metadata, (state) => [
-      state.draft.supportedRuntimeModes,
-      {
-        authRevision: state.authRevision + 1,
-        draft: {
-          ...state.draft,
-          auth: {
-            status: "unauthenticated",
-            ...(usesCredentials ? options.auth : {}),
+    const previousModes = yield* SubscriptionRef.modify(metadata, (state) => {
+      const { modelsIncomplete: _previousModelsIncomplete, ...draft } = state.draft;
+      return [
+        draft.supportedRuntimeModes,
+        {
+          authRevision: state.authRevision + 1,
+          draft: {
+            ...draft,
+            auth: {
+              status: "unauthenticated",
+              ...(usesCredentials ? options.auth : {}),
+            },
+            status: "warning",
+            message: signInMessage,
+            checkedAt: updatedAt,
+            models: [],
+            slashCommands: [],
+            skills: [],
+            workspaceSnapshots: [],
+            supportedRuntimeModes: RUNTIME_MODES_WITHOUT_AUTO,
+            supportsTextGeneration: false,
+            usageLimits: undefined,
           },
-          status: "warning",
-          message: signInMessage,
-          checkedAt: updatedAt,
-          models: [],
-          slashCommands: [],
-          skills: [],
-          workspaceSnapshots: [],
-          supportedRuntimeModes: RUNTIME_MODES_WITHOUT_AUTO,
-          supportsTextGeneration: false,
-          usageLimits: undefined,
-        },
-      } satisfies AntigravityProviderState,
-    ]);
+        } satisfies AntigravityProviderState,
+      ];
+    });
     yield* rememberRuntimeModes(previousModes, RUNTIME_MODES_WITHOUT_AUTO);
     // Enrichment keeps published limits, so only a health check removes the old account's.
     yield* Deferred.await(republish).pipe(
