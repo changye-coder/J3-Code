@@ -91,6 +91,7 @@ import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeL
 import { ProviderDriverError } from "../Errors.ts";
 import {
   AntigravityProbeIncompatibility,
+  buildAntigravityModelsFromSession,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
@@ -123,6 +124,7 @@ const decodeRememberedRuntimeModes = Schema.decodeUnknownOption(RememberedRuntim
 const encodeRememberedRuntimeModes = Schema.encodeSync(RememberedRuntimeModes);
 const REFRESH_FAILED =
   "Could not refresh Antigravity models. The previous model list is unchanged.";
+const CATALOG_ADVERTISEMENT_WAIT = "5 seconds";
 const PYTHON_SOCKS_REQUIRED = "python-socks is required to use a SOCKS proxy";
 
 const INSTALLING_PHASES: ReadonlySet<ProviderInstallState["phase"]> = new Set([
@@ -930,19 +932,43 @@ export const AntigravityDriver: ProviderDriver<
     ) {
       yield* provider.onSessionStarted(started);
       yield* authFlow.onSignedInElsewhere;
+      let configOptions = started.sessionSetupResult.configOptions ?? [];
+      const modelsAdvertised =
+        buildAntigravityModelsFromSession(started.sessionSetupResult).length > 0
+          ? undefined
+          : yield* Deferred.make<typeof configOptions>();
       yield* Stream.runForEach(runtime.getEvents(), (event) => {
         if (event._tag === "EventStreamBarrier") {
           return Deferred.succeed(event.acknowledge, undefined).pipe(Effect.asVoid);
         }
         if (event._tag === "ConfigOptionsUpdated") {
-          return provider.onConfigOptionsUpdated(event.configOptions, { fromCatalogProbe: true });
+          return provider
+            .onConfigOptionsUpdated(event.configOptions, { fromCatalogProbe: true })
+            .pipe(
+              Effect.andThen(
+                modelsAdvertised &&
+                  buildAntigravityModelsFromSession({ configOptions: event.configOptions }).length >
+                    0
+                  ? Deferred.succeed(modelsAdvertised, event.configOptions).pipe(Effect.asVoid)
+                  : Effect.void,
+              ),
+            );
         }
         return event._tag === "AvailableCommandsUpdated"
           ? provider.onAvailableCommands(event.availableCommands)
           : Effect.void;
       }).pipe(Effect.forkScoped);
+      // Cold `session/new` can return before agy finishes loading the account's models; wait
+      // briefly for the follow-up advertisement before closing the disposable probe session.
+      if (modelsAdvertised) {
+        const advertised = yield* Deferred.await(modelsAdvertised).pipe(
+          Effect.timeoutOption(CATALOG_ADVERTISEMENT_WAIT),
+        );
+        if (Option.isSome(advertised)) {
+          configOptions = advertised.value;
+        }
+      }
       // Thinking levels differ per model and are reported only for the selected one.
-      const configOptions = started.sessionSetupResult.configOptions ?? [];
       const current = configOptions.find((option) => option.id === "model")?.currentValue;
       const otherModels = antigravityModelOptions(configOptions).filter(
         (model) => model.value !== current,

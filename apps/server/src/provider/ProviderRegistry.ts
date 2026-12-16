@@ -298,16 +298,24 @@ const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean =>
     return false;
   }
 
-  // Antigravity's local health check does not authenticate or discover models.
+  // Antigravity's local health check does not authenticate or discover models, and a cold
+  // `session/new` can occasionally succeed before `agy` populates its model catalog.
   const isPendingAntigravityAuthentication =
     isAntigravity && provider.status === "warning" && provider.auth.status === "unknown";
+  const isIncompleteAntigravityCatalog =
+    isAntigravity && provider.installed && provider.modelsIncomplete === true;
   const isPendingInitialProbe =
     provider.enabled && !provider.installed && provider.status === "warning";
   // A cold OpenCode server can finish its probe as a warning before it lists any models.
   const isIncompleteInstalledProbe =
     provider.installed &&
     (provider.status === "error" || ((isCodex || isOpenCode) && provider.status === "warning"));
-  return isPendingAntigravityAuthentication || isPendingInitialProbe || isIncompleteInstalledProbe;
+  return (
+    isPendingAntigravityAuthentication ||
+    isIncompleteAntigravityCatalog ||
+    isPendingInitialProbe ||
+    isIncompleteInstalledProbe
+  );
 };
 
 const shouldRetainMissingOpenCodeMetadata = (provider: ServerProvider): boolean =>
@@ -425,7 +433,15 @@ export const mergeProviderSnapshot = (
   }
   const savedAccount = carrySavedAntigravityAccount(previousProvider, nextProvider);
   const { message: _uncheckedMessage, ...nextWithoutMessage } = nextProvider;
-  const models = mergeProviderModels(nextProvider, previousProvider.models, nextProvider.models);
+  const isDifferentAccountEmail =
+    previousProvider.auth.email !== undefined &&
+    nextProvider.auth.email !== undefined &&
+    previousProvider.auth.email.toLowerCase() !== nextProvider.auth.email.toLowerCase();
+  const models = mergeProviderModels(
+    nextProvider,
+    isDifferentAccountEmail ? [] : previousProvider.models,
+    nextProvider.models,
+  );
   // Folder catalogs were compared with the old machine catalog, so every folder rescans.
   const previousWorkspaceSnapshots = Equal.equals(models, previousProvider.models)
     ? previousProvider.workspaceSnapshots

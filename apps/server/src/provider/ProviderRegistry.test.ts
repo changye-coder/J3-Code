@@ -1893,6 +1893,33 @@ it.layer(
           assert.deepStrictEqual(afterFailure.models, []);
         }
       });
+
+      it("retains cached models when Antigravity reports an incomplete empty catalog for the same account", () => {
+        const signedInA = {
+          ...previousProvider,
+          auth: { status: "authenticated", type: "oauth-personal", email: "a@example.com" },
+        } as const satisfies ServerProvider;
+        const incompleteSameAccount = {
+          ...signedInA,
+          checkedAt: "2026-09-02T00:01:00.000Z",
+          models: [],
+          modelsIncomplete: true,
+        } satisfies ServerProvider;
+        const incompleteDifferentAccount = {
+          ...incompleteSameAccount,
+          auth: { status: "authenticated", type: "oauth-personal", email: "b@example.com" },
+        } satisfies ServerProvider;
+
+        const retained = ProviderRegistry.mergeProviderSnapshot(signedInA, incompleteSameAccount);
+        assert.deepStrictEqual(retained.models, [...signedInA.models]);
+        assert.strictEqual(retained.modelsIncomplete, true);
+
+        const switched = ProviderRegistry.mergeProviderSnapshot(
+          signedInA,
+          incompleteDifferentAccount,
+        );
+        assert.deepStrictEqual(switched.models, []);
+      });
     });
 
     describe("Antigravity saved account", () => {
