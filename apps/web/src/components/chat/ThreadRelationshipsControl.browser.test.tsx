@@ -2,6 +2,8 @@ import "~/index.css";
 import {
   EnvironmentId,
   NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   type OrchestrationV2ThreadFamily,
@@ -34,6 +36,7 @@ const state = vi.hoisted(() => ({
   familyRequests: 0,
   familyAtom: {},
   descendantShells: [] as unknown[],
+  reopenedRemoteTasks: new Set<NodeId>(),
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
@@ -82,7 +85,7 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 }));
 
 vi.mock(import("../../state/entities"), () => ({
-  useReopenedRemoteTasks: () => new Set(),
+  useReopenedRemoteTasks: () => state.reopenedRemoteTasks,
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
     ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
   useQuietThreadProjection: ((ref: unknown) =>
@@ -185,6 +188,7 @@ function setup() {
   state.commandSucceeds = false;
   state.relatedShells = [];
   state.descendantShells = [];
+  state.reopenedRemoteTasks = new Set();
   state.remoteShells.clear();
   state.connectedEnvironment = null;
   state.family = null;
@@ -742,7 +746,17 @@ it("keeps both surfaces aligned when an archived parent gets a pending/running g
     .element(panel.getByRole("button", { name: "Archive subagent Remote builder" }))
     .not.toBeInTheDocument();
   await expect.element(rel.getByText(/Needs approval/)).toBeVisible();
-  await expect.element(panel.getByText("Needs approval")).toBeVisible();
+  await expect.element(panel.getByText("Needs approval").nth(0)).toBeVisible();
+  await expect.element(panel.getByText("Needs approval").nth(1)).toBeVisible();
+  expect(
+    panel.element().querySelector(`[data-subagent-panel-row="${grandchildB}"]`)?.textContent,
+  ).toContain("Needs approval");
+  expect(
+    panel
+      .element()
+      .querySelector(`[data-subagent-panel-row="remote:${remoteEnvId}:${remoteThreadId}"]`)
+      ?.textContent,
+  ).toContain("Needs approval");
   await expect.element(panel.getByText(/1 working · 1 done · 1 idle · 3 subagents/)).toBeVisible();
 });
 
@@ -928,4 +942,418 @@ it("lays a right-to-left title out right to left in the Lineage row tooltip", as
   await expect.element(tooltipTitle).toBeVisible();
   expect(tooltipTitle.element().closest("button")).toBeNull();
   expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
+});
+
+it("renders Overview, Feed, and Flow tabs in ThreadSubagentsPanel with filtering and node navigation", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const codexId = projection.thread.providerInstanceId;
+  const workerA = ThreadId.make("worker-a");
+  const workerB = ThreadId.make("worker-b");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const t2 = DateTime.makeUnsafe("2026-06-20T00:02:00.000Z");
+  using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-06-20T00:05:00.000Z"));
+
+  state.providers = new Map([
+    [
+      envId,
+      [
+        {
+          instanceId: codexId,
+          driver: ProviderDriverKind.make("codex"),
+          displayName: "Codex Main",
+          enabled: true,
+          models: [{ slug: "gpt-5.4", name: "GPT-5.4", shortName: "GPT-5.4" }],
+          usageLimits: {
+            checkedAt: "2026-06-20T00:04:00.000Z",
+            needsUsageAccess: false,
+            unavailable: false,
+            windows: [
+              {
+                id: "primary",
+                label: "5h",
+                usedPercent: 42,
+                resetsAt: "2026-06-20T03:00:00.000Z",
+              },
+            ],
+          },
+        } as unknown as ServerProvider,
+      ],
+    ],
+  ]);
+
+  const longPrompt =
+    "Line one of prompt\nLine two of prompt\nLine three of prompt\nLine four hidden until expanded";
+  state.projection = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      title: "Ship 3-tab collaboration panel",
+    },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "running",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: null,
+      },
+    ],
+    subagents: [
+      {
+        id: NodeId.make("a-turn-1"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: workerA,
+        nativeTaskRef: null,
+        prompt: longPrompt,
+        title: "Researcher",
+        model: "gpt-5.4",
+        status: "completed",
+        result: "Found existing store",
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+      {
+        id: NodeId.make("a-turn-2"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: workerA,
+        nativeTaskRef: null,
+        prompt: "Verify layout",
+        title: "Researcher",
+        model: "gpt-5.4",
+        status: "running",
+        progress: "Inspecting SVG edges",
+        result: null,
+        startedAt: t1,
+        completedAt: null,
+        updatedAt: t2,
+      },
+      {
+        id: NodeId.make("b-turn-1"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerThreadId: null,
+        childThreadId: workerB,
+        nativeTaskRef: null,
+        prompt: "Check docs",
+        title: "Docs check",
+        model: "gpt-5.4",
+        status: "completed",
+        result: "Docs clean",
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+    ],
+  };
+
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+
+  // Overview tab assertions: goal, status counts, quota bar, coordinator card, turn count badge.
+  await expect.element(screen.getByText("Ship 3-tab collaboration panel")).toBeVisible();
+  await expect.element(screen.getByText("1 working")).toBeVisible();
+  await expect.element(screen.getByText("1 completed")).toBeVisible();
+  await expect.element(screen.getByText("Codex Main")).toBeVisible();
+  await expect.element(screen.getByText("58%")).toBeVisible();
+  await expect.element(screen.getByText("Coordinator").first()).toBeVisible();
+  expect(screen.container.querySelector('[data-coordinator="true"]')).not.toBeNull();
+  await expect.element(screen.getByText("2 turns")).toBeVisible();
+
+  // Switch to Feed tab: check Turn 1, New/Resume turn 2 badges, expand prompt, and filter Active & errors.
+  await screen.getByRole("button", { name: "Feed" }).click();
+  await expect.element(screen.getByText("Turn 1")).toBeVisible();
+  await expect.element(screen.getByText("Resume turn 2")).toBeVisible();
+  await expect.element(screen.getByText("Docs check").first()).toBeVisible();
+  await expect.element(screen.getByText("4m 00s")).toBeVisible();
+
+  await screen.getByRole("button", { name: "Show full prompt" }).click();
+  await expect.element(screen.getByText(/Line four hidden until expanded/)).toBeVisible();
+
+  await screen.getByRole("button", { name: "Active & errors" }).click();
+  await expect.element(screen.getByText("Docs check")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Researcher").first()).toBeVisible();
+
+  // Switch to Flow tab: accessible group role, active vs static edges, turn badge, click node to open side chat.
+  await screen.getByRole("button", { name: "Flow" }).click();
+  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]');
+  expect(svg).not.toBeNull();
+  expect(svg!.getAttribute("role")).toBe("group");
+  expect(
+    svg!.querySelector('[data-flow-edge-active="true"] .subagents-flow-edge-active'),
+  ).not.toBeNull();
+  expect(
+    svg!.querySelector('[data-flow-edge-active="false"] .subagents-flow-edge-active'),
+  ).toBeNull();
+  expect(svg!.textContent).toContain("×2");
+
+  await screen.getByRole("button", { name: "Open Researcher" }).click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: `thread:${workerA}`,
+  });
+});
+
+it("supports workflow descendant controls/archive restore, remote Feed/Flow navigation, footer archive tab switching, attention edge priority, and narrow Feed expansion", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const remoteEnvId = EnvironmentId.make("remote-box");
+  const remoteThreadId = ThreadId.make("remote-worker-nav");
+  const projection = makeThreadProjectionFixture();
+  const codexId = projection.thread.providerInstanceId;
+  const wfMemberThreadId = ThreadId.make("wf-member-1");
+  const wfDescendantThreadId = ThreadId.make("wf-descendant-1");
+  const attentionThreadId = ThreadId.make("worker-attention");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-06-20T00:05:00.000Z"));
+
+  const remoteChild = {
+    environmentId: remoteEnvId,
+    threadId: remoteThreadId,
+    label: "Build box",
+  };
+  const wfDescendantShell = {
+    ...projection.thread,
+    id: wfDescendantThreadId,
+    title: "Nested helper",
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: wfMemberThreadId,
+      relationshipToParent: "subagent" as const,
+    },
+    latestRunId: RunId.make("wf-desc-run-1"),
+    latestRunRequestedAt: t0,
+    latestRunStartedAt: t0,
+    latestRunCompletedAt: t1,
+    activeRunId: null,
+    activityRunStartedAt: null,
+    activityRunStatus: null,
+    status: "idle" as const,
+    pendingRuntimeRequest: null,
+    pendingBackgroundTasks: [],
+    updatedAt: t1,
+  };
+  const attentionShell = {
+    ...projection.thread,
+    id: attentionThreadId,
+    title: "Approval worker",
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent" as const,
+    },
+    status: "waiting" as const,
+    activityRunStatus: "waiting" as const,
+    activityRunStartedAt: t0,
+    pendingRuntimeRequest: {
+      id: "req-attn" as never,
+      kind: "approval" as const,
+      title: "Approve command",
+    },
+    pendingBackgroundTasks: [],
+    updatedAt: t1,
+  };
+  state.descendantShells = [
+    {
+      ...projection.thread,
+      id: wfMemberThreadId,
+      title: "Phase Alpha",
+      lineage: {
+        rootThreadId: projection.thread.id,
+        parentThreadId: projection.thread.id,
+        relationshipToParent: "subagent" as const,
+      },
+      status: "idle" as const,
+      pendingRuntimeRequest: null,
+      pendingBackgroundTasks: [],
+      updatedAt: t1,
+    },
+    wfDescendantShell,
+    attentionShell,
+  ];
+  state.reopenedRemoteTasks = new Set([NodeId.make("remote-compacted")]);
+  state.projection = {
+    ...projection,
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "running",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: null,
+      },
+    ],
+    subagents: [
+      {
+        id: NodeId.make("wf-root"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "provider_native",
+        createdBy: "agent",
+        driver: "claudeAgent",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: null,
+        nativeTaskRef: null,
+        prompt: "Run workflow",
+        title: "Plan workflow",
+        model: null,
+        status: "completed",
+        result: "Workflow done",
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+        workflow: {
+          name: "Plan workflow",
+          phases: [{ index: 0, title: "Phase 1" }],
+          agents: [
+            {
+              index: 0,
+              label: "Alpha",
+              childThreadId: wfMemberThreadId,
+              state: "completed",
+              phaseIndex: 0,
+              phaseTitle: "Phase 1",
+            },
+          ],
+        },
+      },
+      {
+        id: NodeId.make("remote-compacted"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: null,
+        remoteChild,
+        nativeTaskRef: null,
+        prompt: "",
+        promptOmitted: true,
+        title: "Remote runner",
+        model: null,
+        status: "completed",
+        result: "Remote finished",
+        startedAt: t0,
+        completedAt: t1,
+        updatedAt: t1,
+      },
+      {
+        id: NodeId.make("attn-worker"),
+        threadId: projection.thread.id,
+        runId: RunId.make("run-1"),
+        parentNodeId: NodeId.make("root"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: "codex",
+        providerInstanceId: codexId,
+        providerThreadId: null,
+        childThreadId: attentionThreadId,
+        nativeTaskRef: null,
+        prompt:
+          "Single-paragraph prompt that exceeds ninety characters so narrow sidebars can expand its clamped body cleanly",
+        title: "Approval worker",
+        model: null,
+        status: "waiting",
+        result: null,
+        startedAt: t0,
+        completedAt: null,
+        updatedAt: t1,
+      },
+    ],
+  };
+
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+
+  // Workflow members and descendants stay nested inside the workflow card (not duplicated top-level).
+  await expect.element(screen.getByText("Nested helper")).not.toBeInTheDocument();
+
+  // Expand workflow and Phase 1, archive Nested helper via its WorkflowDescendantRow action, then check footer count.
+  await screen.getByRole("button", { name: "Expand Plan workflow" }).click();
+  await screen.getByRole("button", { name: /Phase 1/ }).click();
+  await expect.element(screen.getByText("Nested helper")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Open in main view" }).first())
+    .toBeInTheDocument();
+  await screen.getByText("Nested helper", { exact: true }).hover();
+  await screen.getByRole("button", { name: "Archive subagent Nested helper" }).click();
+  await expect.element(screen.getByRole("button", { name: /1 archived/ })).toBeVisible();
+
+  // Switch to Feed: verify reopened remote status aligns, narrow prompt (>90 chars) expands, and remote navigation works.
+  await screen.getByRole("button", { name: "Feed" }).click();
+  await expect.element(screen.getByText("Working").first()).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Show full prompt" })).toBeVisible();
+  await expect.element(screen.getByText("Prompt compacted in history")).toBeVisible();
+
+  // Open remote thread from Feed (directive & report both navigate via linked-thread opener).
+  await screen.getByRole("button", { name: "Remote runner" }).first().click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({
+    isOpen: true,
+    surfaces: expect.arrayContaining([
+      expect.objectContaining({ kind: "linked-thread", threadId: remoteThreadId }),
+    ]),
+  });
+
+  // Switch to Flow: attention edge uses amber warning stroke over blue active stroke, remote node is clickable.
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
+  await screen.getByRole("button", { name: "Flow" }).click();
+  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
+  const attentionPath = svg.querySelector(
+    `[data-flow-edge="edge:coordinator->thread:${attentionThreadId}"] path`,
+  );
+  expect(attentionPath?.getAttribute("stroke")).toBe("var(--warning)");
+
+  await screen.getByRole("button", { name: "Open Remote runner" }).click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({
+    isOpen: true,
+    surfaces: expect.arrayContaining([
+      expect.objectContaining({ kind: "linked-thread", threadId: remoteThreadId }),
+    ]),
+  });
+
+  // Clicking footer "1 archived" while on Flow switches to Overview, reveals Archived section with Nested helper, and allows restoring it.
+  await screen.getByRole("button", { name: /1 archived/ }).click();
+  await expect.element(screen.getByRole("list", { name: "Archived subagents" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Restore subagent Nested helper" }))
+    .toBeInTheDocument();
+  await screen.getByText("Nested helper", { exact: true }).hover();
+  await screen.getByRole("button", { name: "Restore subagent Nested helper" }).click();
+  await expect.element(screen.getByRole("button", { name: /archived/ })).not.toBeInTheDocument();
 });

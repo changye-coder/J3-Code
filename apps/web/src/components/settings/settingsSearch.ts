@@ -1308,6 +1308,28 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["balanced", "quota", "accounts", "rate limit"],
   },
   {
+    id: "collaboration-max-concurrent-workers",
+    title: msg("Max concurrent workers"),
+    to: "/settings/collaboration",
+    searchTerms: ["parallel", "concurrency", "workers", "limit", "delegation", "cap"],
+  },
+  {
+    id: "collaboration-model-profiles",
+    title: msg("Model capability profiles"),
+    to: "/settings/collaboration",
+    searchTerms: [
+      "model profiles",
+      "capability",
+      "tier",
+      "cost",
+      "strengths",
+      "avoidFor",
+      "recommended effort",
+      "sync-model-profiles",
+      "routing",
+    ],
+  },
+  {
     id: "scheduled-tasks",
     title: msg("Scheduled tasks"),
     to: "/settings/scheduled-tasks",

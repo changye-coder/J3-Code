@@ -18,6 +18,8 @@ import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { Chip } from "../../components/ui/Chip";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
@@ -38,6 +40,14 @@ import { useSettingsWriter } from "./useSettingsWriter";
 
 type ModelRole = "defaultPlanner" | "defaultWorker";
 type CollaborationPatch = NonNullable<ServerSettingsPatch["collaboration"]>;
+
+const WORKER_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+function isProfileOverrideKey(key: string, instanceIds: ReadonlyArray<string>): boolean {
+  return instanceIds.some(
+    (instanceId) => key.startsWith(`${instanceId}:`) && key.length > instanceId.length + 1,
+  );
+}
 
 function useCollaborationWriter(target: SettingsTarget) {
   const { environmentId, serverConfig } = target;
@@ -106,8 +116,15 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(target.environmentId);
   const { canWrite, write } = useCollaborationWriter(target);
-  const { defaultPlanner, defaultWorker, confirmationPolicy, dispatchStrategy, quotaRouting } =
-    target.serverConfig.settings.collaboration;
+  const {
+    defaultPlanner,
+    defaultWorker,
+    confirmationPolicy,
+    dispatchStrategy,
+    quotaRouting,
+    maxConcurrentWorkers,
+    modelProfiles,
+  } = target.serverConfig.settings.collaboration;
   const plannerLabel = useDefaultModelLabel(config, defaultPlanner);
   const workerLabel = useDefaultModelLabel(config, defaultWorker?.modelSelection ?? null);
   const isolationLabels = { shared: gt`Shared`, worktree: gt`Worktree` };
@@ -119,6 +136,19 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
     balanced: gt`Auto-balance same-model accounts`,
     off: gt`Off`,
   };
+  const tierLabels = {
+    frontier: gt`Frontier`,
+    balanced: gt`Balanced`,
+    fast: gt`Fast`,
+  } as const;
+  const costTierLabels = {
+    high: gt`High`,
+    medium: gt`Medium`,
+    low: gt`Low`,
+    payg: gt`Pay as you go`,
+  } as const;
+  const instanceIds = (config?.providers ?? []).map((provider) => String(provider.instanceId));
+  const profileEntries = Object.entries(modelProfiles);
   const openModel = (role: ModelRole) =>
     navigation.navigate("SettingsCollaborationModel", {
       environmentId: target.environmentId,
@@ -244,6 +274,104 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
             }
           />
         ))}
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Max concurrent workers`}
+        footer={gt`Soft cap on how many delegated workers the coordinator runs in parallel.`}
+      >
+        <View className="flex-row flex-wrap gap-2 bg-grouped-card px-4 py-3">
+          {WORKER_COUNT_OPTIONS.map((count) => (
+            <Chip
+              key={count}
+              label={String(count)}
+              selected={maxConcurrentWorkers === count}
+              disabled={!canWrite("maxConcurrentWorkers")}
+              accessibilityLabel={gt`Max concurrent workers: ${{ count }}`}
+              onPress={() =>
+                void write("maxConcurrentWorkers", (current) =>
+                  current.maxConcurrentWorkers === count ? {} : { maxConcurrentWorkers: count },
+                )
+              }
+            />
+          ))}
+        </View>
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Model capability profiles`}
+        footer={gt`Hints smart dispatch uses when choosing workers. Run /sync-model-profiles in chat to refresh profiles from the last 90 days of local runs.`}
+      >
+        {profileEntries.length === 0 ? (
+          <View className="bg-grouped-card px-4 py-3">
+            <Text textRole="footnote" className="text-foreground-muted">
+              <T>No model profiles configured yet.</T>
+            </Text>
+          </View>
+        ) : (
+          profileEntries.map(([key, profile], index) => {
+            const override = isProfileOverrideKey(key, instanceIds);
+            return (
+              <View
+                key={key}
+                className={
+                  index > 0
+                    ? "gap-2 border-t border-border-subtle bg-grouped-card px-4 py-3"
+                    : "gap-2 bg-grouped-card px-4 py-3"
+                }
+              >
+                <View className="flex-row items-start justify-between gap-3">
+                  <View className="min-w-0 flex-1 gap-1">
+                    <Text textRole="body" className="font-t3-medium text-foreground">
+                      {key}
+                    </Text>
+                    <View className="flex-row flex-wrap items-center gap-1.5">
+                      <View className="rounded-2xl bg-subtle px-2.5 py-0.5">
+                        <Text textRole="caption" className="text-foreground-muted">
+                          {override ? gt`Instance override` : gt`Shared model`}
+                        </Text>
+                      </View>
+                      <Text textRole="footnote" className="text-foreground-muted">
+                        {tierLabels[profile.tier]} · {costTierLabels[profile.costTier]}
+                      </Text>
+                    </View>
+                  </View>
+                  <Button
+                    size="compact"
+                    tone="text"
+                    label={gt`Reset`}
+                    accessibilityLabel={gt`Reset model profile for ${{ model: key }}`}
+                    disabled={!canWrite("modelProfiles")}
+                    onPress={() =>
+                      void write("modelProfiles", (current) =>
+                        Object.hasOwn(current.modelProfiles, key)
+                          ? { modelProfiles: { [key]: null } }
+                          : {},
+                      )
+                    }
+                  />
+                </View>
+                {profile.avoidFor !== undefined && profile.avoidFor.length > 0 ? (
+                  <View className="flex-row flex-wrap items-center gap-1.5">
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {gt`Avoid for`}
+                    </Text>
+                    {profile.avoidFor.map((tag) => (
+                      <View key={tag} className="rounded-2xl bg-subtle px-2.5 py-0.5">
+                        <Text textRole="caption" className="text-foreground-muted">
+                          {tag}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                {profile.note ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {profile.note}
+                  </Text>
+                ) : null}
+              </View>
+            );
+          })
+        )}
       </SettingsSection>
     </View>
   );

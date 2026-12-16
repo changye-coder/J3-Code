@@ -1,161 +1,19 @@
 import {
-  type CollaborationModelProfile,
   type CollaborationModelProfiles,
   type CollaborationQuotaRouting,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpQuotaStatus,
-  type OrchestratorMcpQuotaSummary,
   type ServerProvider,
-  type ServerProviderUsageWindow,
   isProviderAvailable,
   resolveCollaborationModelProfile,
 } from "@t3tools/contracts";
-import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
+import {
+  evaluateProviderQuota,
+  modelQuotaOverride,
+  summarizeProviderQuota,
+} from "@t3tools/shared/quotaSummary";
 
-const HOUR_MS = 60 * 60 * 1000;
-
-function isScoped(provider: ServerProvider, window: ServerProviderUsageWindow) {
-  return (
-    window.modelIds !== undefined ||
-    window.providerIds !== undefined ||
-    (provider.driver === "claudeAgent" && !windowLimitsModel(window, null)) ||
-    (provider.driver === "antigravity" && /^(gemini|3p)-/.test(window.id)) ||
-    (provider.driver === "opencode" && window.id.startsWith("go_"))
-  );
-}
-
-function appliesToModel(provider: ServerProvider, window: ServerProviderUsageWindow, slug: string) {
-  if (
-    window.modelIds?.includes(slug) === false ||
-    window.providerIds?.includes(slug.split("/")[0] ?? "") === false
-  )
-    return false;
-  if (window.modelIds !== undefined) return true;
-  if (provider.driver === "claudeAgent") return windowLimitsModel(window, slug);
-  if (provider.driver === "antigravity") {
-    const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-    const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-    return (
-      pool === undefined || (family !== undefined && (pool === "gemini") === (family === "gemini"))
-    );
-  }
-  return (
-    provider.driver !== "opencode" ||
-    !window.id.startsWith("go_") ||
-    slug.startsWith("opencode-go/")
-  );
-}
-
-function resetLabel(milliseconds: number) {
-  const hours = Math.ceil(milliseconds / HOUR_MS);
-  return milliseconds < HOUR_MS
-    ? "<1h"
-    : milliseconds < 48 * HOUR_MS
-      ? `${hours}h`
-      : `${Math.ceil(hours / 24)}d`;
-}
-
-interface QuotaInput {
-  readonly provider: ServerProvider;
-  readonly modelSlug?: string | undefined;
-  readonly profileCostTier?: CollaborationModelProfile["costTier"] | undefined;
-  readonly nowMs: number;
-}
-
-function providerQuota({ provider, modelSlug, profileCostTier, nowMs }: QuotaInput): {
-  readonly summary: OrchestratorMcpQuotaSummary | undefined;
-  readonly resetsAt: number;
-} {
-  const limits = provider.usageLimits;
-  const slug =
-    modelSlug === undefined
-      ? undefined
-      : (provider.models.find(
-          (model) => model.slug === modelSlug || model.aliases?.includes(modelSlug),
-        )?.slug ?? modelSlug);
-  const reported =
-    limits === undefined || limits.needsUsageAccess || limits.unavailable ? [] : limits.windows;
-  // Codex spends these credits only beyond its subscription allowance.
-  const windows =
-    provider.driver === "codex" &&
-    reported.some((window) => window.id === "primary" || window.id === "secondary")
-      ? reported.filter((window) => window.id !== "individual")
-      : reported;
-  const unscoped = windows.filter((window) => !isScoped(provider, window));
-  const applicable =
-    slug === undefined
-      ? unscoped.length > 0
-        ? unscoped
-        : windows.filter(
-            (window) => window.modelIds?.length !== 0 && window.providerIds?.length !== 0,
-          )
-      : windows.filter((window) => appliesToModel(provider, window, slug));
-  let tightest: { readonly used: number; readonly resetsAt: number } | undefined;
-  let hasResetWindow = false;
-  for (const window of applicable) {
-    if (!Number.isFinite(window.usedPercent)) continue;
-    const reset = window.resetsAt === undefined ? NaN : Date.parse(window.resetsAt);
-    if (reset <= nowMs) {
-      hasResetWindow = true;
-      continue;
-    }
-    const used = Math.min(100, Math.max(0, Math.round(window.usedPercent)));
-    const resetsAt = Number.isFinite(reset) ? reset : Infinity;
-    if (
-      tightest === undefined ||
-      used > tightest.used ||
-      (used === tightest.used && resetsAt < tightest.resetsAt)
-    ) {
-      tightest = { used, resetsAt };
-    }
-  }
-  if (tightest === undefined && profileCostTier === "payg")
-    return { summary: { status: "payg" }, resetsAt: Infinity };
-  if (tightest === undefined && !hasResetWindow) {
-    return { summary: undefined, resetsAt: Infinity };
-  }
-  const checkedAtMs = Date.parse(limits?.checkedAt ?? "");
-  const stale = !Number.isFinite(checkedAtMs) || nowMs - checkedAtMs > HOUR_MS / 2;
-  const { used, resetsAt } = tightest ?? { used: 0, resetsAt: Infinity };
-  const status = used >= 98 ? "exhausted" : used >= 80 ? "low" : used >= 55 ? "busy" : "healthy";
-  return {
-    summary: {
-      status,
-      maxUsedPercent: used,
-      ...(Number.isFinite(resetsAt) ? { resetsIn: resetLabel(resetsAt - nowMs) } : {}),
-      ...(stale ? { stale: true } : {}),
-    },
-    resetsAt,
-  };
-}
-
-export function summarizeProviderQuota(input: QuotaInput) {
-  return providerQuota(input).summary;
-}
-
-export function modelQuotaOverride(
-  input: QuotaInput & {
-    readonly modelSlug: string;
-    readonly providerQuota: OrchestratorMcpQuotaSummary | undefined;
-  },
-) {
-  if (
-    input.profileCostTier !== "payg" &&
-    !input.provider.usageLimits?.windows.some(
-      (window) =>
-        isScoped(input.provider, window) && appliesToModel(input.provider, window, input.modelSlug),
-    )
-  )
-    return undefined;
-  const quota = summarizeProviderQuota(input);
-  const base = input.providerQuota;
-  return quota?.status === base?.status &&
-    quota?.maxUsedPercent === base?.maxUsedPercent &&
-    quota?.resetsIn === base?.resetsIn &&
-    quota?.stale === base?.stale
-    ? undefined
-    : quota;
-}
+export { modelQuotaOverride, summarizeProviderQuota };
 
 const STATUS_RANK: Readonly<Record<OrchestratorMcpQuotaStatus, number>> = {
   healthy: 0,
@@ -166,7 +24,7 @@ const STATUS_RANK: Readonly<Record<OrchestratorMcpQuotaStatus, number>> = {
   exhausted: 5,
 };
 
-type RoutingQuota = ReturnType<typeof providerQuota>;
+type RoutingQuota = ReturnType<typeof evaluateProviderQuota>;
 
 function compareQuota(left: RoutingQuota, right: RoutingQuota) {
   return (
@@ -219,7 +77,7 @@ export function resolveBalancedProviderInstance(input: {
     return original;
 
   const quotaFor = (provider: ServerProvider) =>
-    providerQuota({
+    evaluateProviderQuota({
       provider,
       modelSlug,
       profileCostTier: resolveCollaborationModelProfile(

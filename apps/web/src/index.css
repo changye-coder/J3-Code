@@ -2863,3 +2863,7 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+.subagents-flow-edge-active {
+  stroke-dasharray: 6 4;
+}
