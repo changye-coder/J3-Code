@@ -901,6 +901,317 @@ it("creates Bots from templates with shared fixed models and avatar presets", as
   );
 });
 
+it("keeps a newly created Bot editable after memory save fails so the draft can be retried", async () => {
+  setup(true, { withProvider: true, botModeEnabled: true });
+  state.updateProfileContent.mockResolvedValueOnce({ _tag: "Failure" });
+  state.update.mockImplementation(
+    (
+      patch: {
+        readonly collaboration?: { readonly bots?: Record<string, CollaborationBotProfile> };
+      },
+      options?: { readonly onSaved?: () => void },
+    ) => {
+      const bots = patch.collaboration?.bots;
+      if (bots) {
+        state.settings = {
+          ...state.settings,
+          collaboration: {
+            ...state.settings.collaboration,
+            bots: { ...state.settings.collaboration.bots, ...bots },
+          },
+        };
+      }
+      options?.onSaved?.();
+    },
+  );
+  await using screen = await render(<CollaborationSettingsPanel />);
+
+  await userEvent.click(screen.getByRole("button", { name: "New Bot" }));
+  const dialog = page.getByRole("dialog");
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Bot name" }), "Retry Bot");
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Bot role" }), "Helper");
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Bot SOUL" }), "Unsaved SOUL");
+  await userEvent.click(dialog.getByRole("button", { name: "Save Bot" }));
+  await expect.element(dialog.getByText("Bot saved, but SOUL and memory were not")).toBeVisible();
+  await screen.rerender(<CollaborationSettingsPanel />);
+  await expect.element(dialog.getByText("Edit Bot")).toBeVisible();
+  expect(dialog.getByText("A Bot with this ID already exists.").elements()).toHaveLength(0);
+  await expect.element(dialog.getByRole("textbox", { name: "Bot ID" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Save Bot" })).toBeEnabled();
+
+  await userEvent.click(dialog.getByRole("button", { name: "Save Bot" }));
+  await expect.poll(() => state.updateProfileContent.mock.calls.length).toBe(2);
+  expect(state.updateProfileContent).toHaveBeenLastCalledWith({
+    environmentId: EnvironmentId.make("test-host"),
+    input: { botId: "retry-bot", soul: "Unsaved SOUL" },
+  });
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("preserves unsaved memory drafts while switching projects and memory mode", async () => {
+  setup(true, {
+    withProvider: true,
+    botModeEnabled: true,
+    bots: { "lead-one": makeBot({ id: "lead-one", name: "Lead One" }) },
+  });
+  state.projects = [
+    ...state.projects,
+    {
+      id: ProjectId.make("project-2"),
+      environmentId: EnvironmentId.make("test-host"),
+      title: "Second Project",
+      workspaceRoot: "E:/work/second",
+    },
+  ];
+  state.getProfileContent.mockImplementation(
+    ({ input }: { input: { botId: string; projectId?: string } }) =>
+      Promise.resolve({
+        _tag: "Success",
+        value: {
+          botId: input.botId,
+          soul: "Saved SOUL",
+          globalMemory: "Saved global memory",
+          projectMemory:
+            input.projectId === ProjectId.make("project-2")
+              ? "Second saved memory"
+              : "Saved project memory",
+          soulUpdatedAt: null,
+          globalMemoryUpdatedAt: null,
+          projectMemoryUpdatedAt: null,
+        },
+      }),
+  );
+  await using screen = await render(<CollaborationSettingsPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
+  const dialog = page.getByRole("dialog");
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Global personal memory" }))
+    .toHaveValue("Saved global memory");
+  await userEvent.fill(
+    dialog.getByRole("textbox", { name: "Global personal memory" }),
+    "Unsaved global",
+  );
+  await userEvent.click(dialog.getByRole("button", { name: "Project", exact: true }));
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Project personal memory" }))
+    .toHaveValue("Saved project memory");
+  await userEvent.fill(
+    dialog.getByRole("textbox", { name: "Project personal memory" }),
+    "Unsaved project one",
+  );
+  await userEvent.click(dialog.getByRole("combobox", { name: "Personal memory project" }));
+  await userEvent.click(page.getByRole("option", { name: "Second Project", exact: true }));
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Project personal memory" }))
+    .toHaveValue("Second saved memory");
+  await userEvent.click(dialog.getByRole("combobox", { name: "Personal memory project" }));
+  await userEvent.click(page.getByRole("option", { name: "J3 Project", exact: true }));
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Project personal memory" }))
+    .toHaveValue("Unsaved project one");
+
+  await userEvent.click(dialog.getByRole("combobox", { name: "Bot memory mode" }));
+  await userEvent.click(page.getByRole("option", { name: "Ephemeral", exact: true }));
+  await userEvent.click(dialog.getByRole("combobox", { name: "Bot memory mode" }));
+  await userEvent.click(page.getByRole("option", { name: "Persistent", exact: true }));
+  await userEvent.click(dialog.getByRole("button", { name: "Global", exact: true }));
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Global personal memory" }))
+    .toHaveValue("Unsaved global");
+  await userEvent.click(dialog.getByRole("button", { name: "Project", exact: true }));
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Project personal memory" }))
+    .toHaveValue("Unsaved project one");
+});
+
+it("saves every dirty project memory and retains failed projects for retry", async () => {
+  setup(true, {
+    withProvider: true,
+    botModeEnabled: true,
+    bots: { "lead-one": makeBot({ id: "lead-one", name: "Lead One" }) },
+  });
+  state.projects = [
+    ...state.projects,
+    {
+      id: ProjectId.make("project-2"),
+      environmentId: EnvironmentId.make("test-host"),
+      title: "Second Project",
+      workspaceRoot: "E:/work/second",
+    },
+  ];
+  state.getProfileContent.mockImplementation(
+    ({ input }: { input: { botId: string; projectId?: string } }) =>
+      Promise.resolve({
+        _tag: "Success",
+        value: {
+          botId: input.botId,
+          soul: "Saved SOUL",
+          globalMemory: "Saved global memory",
+          projectMemory:
+            input.projectId === ProjectId.make("project-2")
+              ? "Second saved memory"
+              : "Saved project memory",
+          soulUpdatedAt: null,
+          globalMemoryUpdatedAt: null,
+          projectMemoryUpdatedAt: null,
+        },
+      }),
+  );
+  await using screen = await render(<CollaborationSettingsPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
+  const dialog = page.getByRole("dialog");
+  await userEvent.click(dialog.getByRole("button", { name: "Project", exact: true }));
+  const memory = dialog.getByRole("textbox", { name: "Project personal memory" });
+  await expect.element(memory).toHaveValue("Saved project memory");
+  await userEvent.fill(memory, "Dirty project one");
+  await userEvent.click(dialog.getByRole("combobox", { name: "Personal memory project" }));
+  await userEvent.click(page.getByRole("option", { name: "Second Project", exact: true }));
+  await expect.element(memory).toHaveValue("Second saved memory");
+  await userEvent.fill(memory, "Dirty project two");
+
+  state.updateProfileContent
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        botId: "lead-one",
+        soul: "Saved SOUL",
+        globalMemory: "Saved global memory",
+        projectMemory: "Dirty project one",
+        soulUpdatedAt: null,
+        globalMemoryUpdatedAt: null,
+        projectMemoryUpdatedAt: null,
+      },
+    })
+    .mockResolvedValueOnce({ _tag: "Failure" });
+  await userEvent.click(dialog.getByRole("button", { name: "Save Bot" }));
+  await expect.poll(() => state.updateProfileContent.mock.calls.length).toBe(2);
+  await expect.element(dialog.getByText("Bot saved, but SOUL and memory were not")).toBeVisible();
+  expect(memory).toHaveValue("Dirty project two");
+  expect(state.updateProfileContent).toHaveBeenNthCalledWith(1, {
+    environmentId: EnvironmentId.make("test-host"),
+    input: {
+      botId: "lead-one",
+      projectId: ProjectId.make("project-1"),
+      projectMemory: "Dirty project one",
+    },
+  });
+  expect(state.updateProfileContent).toHaveBeenNthCalledWith(2, {
+    environmentId: EnvironmentId.make("test-host"),
+    input: {
+      botId: "lead-one",
+      projectId: ProjectId.make("project-2"),
+      projectMemory: "Dirty project two",
+    },
+  });
+
+  await userEvent.click(dialog.getByRole("button", { name: "Save Bot" }));
+  await expect.poll(() => state.updateProfileContent.mock.calls.length).toBe(3);
+  expect(state.updateProfileContent).toHaveBeenNthCalledWith(3, {
+    environmentId: EnvironmentId.make("test-host"),
+    input: {
+      botId: "lead-one",
+      projectId: ProjectId.make("project-2"),
+      projectMemory: "Dirty project two",
+    },
+  });
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("saves all dirty project memories when multiple projects were edited", async () => {
+  setup(true, {
+    withProvider: true,
+    botModeEnabled: true,
+    bots: { "lead-one": makeBot({ id: "lead-one", name: "Lead One" }) },
+  });
+  state.projects = [
+    ...state.projects,
+    {
+      id: ProjectId.make("project-2"),
+      environmentId: EnvironmentId.make("test-host"),
+      title: "Second Project",
+      workspaceRoot: "E:/work/second",
+    },
+  ];
+  state.getProfileContent.mockImplementation(
+    ({ input }: { input: { botId: string; projectId?: string } }) =>
+      Promise.resolve({
+        _tag: "Success",
+        value: {
+          botId: input.botId,
+          soul: "Saved SOUL",
+          globalMemory: "Saved global memory",
+          projectMemory:
+            input.projectId === ProjectId.make("project-2")
+              ? "Second saved memory"
+              : "Saved project memory",
+          soulUpdatedAt: null,
+          globalMemoryUpdatedAt: null,
+          projectMemoryUpdatedAt: null,
+        },
+      }),
+  );
+  await using screen = await render(<CollaborationSettingsPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
+  const dialog = page.getByRole("dialog");
+  await userEvent.click(dialog.getByRole("button", { name: "Project", exact: true }));
+  const memory = dialog.getByRole("textbox", { name: "Project personal memory" });
+  await expect.element(memory).toHaveValue("Saved project memory");
+  await userEvent.fill(memory, "Dirty one");
+  await userEvent.click(dialog.getByRole("combobox", { name: "Personal memory project" }));
+  await userEvent.click(page.getByRole("option", { name: "Second Project", exact: true }));
+  await expect.element(memory).toHaveValue("Second saved memory");
+  await userEvent.fill(memory, "Dirty two");
+
+  await userEvent.click(dialog.getByRole("button", { name: "Save Bot" }));
+  await expect.poll(() => state.updateProfileContent.mock.calls.length).toBe(2);
+  expect(state.updateProfileContent).toHaveBeenCalledWith({
+    environmentId: EnvironmentId.make("test-host"),
+    input: {
+      botId: "lead-one",
+      projectId: ProjectId.make("project-1"),
+      projectMemory: "Dirty one",
+    },
+  });
+  expect(state.updateProfileContent).toHaveBeenCalledWith({
+    environmentId: EnvironmentId.make("test-host"),
+    input: {
+      botId: "lead-one",
+      projectId: ProjectId.make("project-2"),
+      projectMemory: "Dirty two",
+    },
+  });
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("locks the editor controls when policy locks an individual Bot and disables temperament fill for custom avatars", async () => {
+  setup(true, {
+    withProvider: true,
+    botModeEnabled: true,
+    bots: {
+      "lead-one": makeBot({
+        id: "lead-one",
+        name: "Lead One",
+        avatar: { mode: "custom", customDataUrl: "data:image/webp;base64,aGVsbG8=" },
+      }),
+    },
+  });
+  await using screen = await render(<CollaborationSettingsPanel />);
+  await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("Edit Bot")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("button", { name: "Fill model temperament draft" }))
+    .toBeDisabled();
+
+  state.managedPolicy = {
+    organization: "Acme Corp",
+    lockedSettings: ["collaboration.bots.lead-one"],
+  };
+  await screen.rerender(<CollaborationSettingsPanel />);
+  await expect.element(dialog.getByRole("textbox", { name: "Bot name" })).toBeDisabled();
+  await expect.element(dialog.getByRole("button", { name: "Save Bot" })).toBeDisabled();
+});
+
 it("configures and previews the chat avatar size in Bot management", async () => {
   setup(true, {
     withProvider: true,

@@ -6,6 +6,7 @@ import { memo } from "react";
 
 import { BotAvatar } from "../BotAvatar";
 import { botAvatarModel, botAvatarProviderFromEntry } from "../botDisplay";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ComboboxItem } from "../ui/combobox";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -26,6 +27,7 @@ export const BotListRow = memo(function BotListRow(props: {
   readonly badgeText?: string | null | undefined;
   readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReadonlyMap<string, ReadonlyArray<ModelEsque>>;
+  readonly disabledReason?: string | null | undefined;
 }) {
   const gt = useGT();
   const modelSelection = props.bot.modelSelection;
@@ -54,13 +56,18 @@ export const BotListRow = memo(function BotListRow(props: {
       : gt`Auto-dispatch`;
   const provider = entry === undefined ? null : botAvatarProviderFromEntry(entry);
 
-  return (
+  const row = (
     <ComboboxItem
       hideIndicator
       selectedFill={false}
       index={props.index}
       value={botPickerBotKey(props.bot.id)}
-      className="group relative w-full !min-w-0 max-w-full cursor-pointer"
+      disabled={Boolean(props.disabledReason)}
+      className={cn(
+        "group relative w-full !min-w-0 max-w-full cursor-pointer",
+        props.disabledReason &&
+          "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
+      )}
     >
       <BotAvatar
         environmentId={props.environmentId}
@@ -95,6 +102,7 @@ export const BotListRow = memo(function BotListRow(props: {
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
+                disabled={Boolean(props.disabledReason)}
                 onClick={(event) => {
                   event.stopPropagation();
                   props.onToggleFavorite?.(props.bot.id);
@@ -120,6 +128,11 @@ export const BotListRow = memo(function BotListRow(props: {
         ) : props.bot.favorited ? (
           <StarIcon aria-hidden="true" className="size-3 fill-current text-warning" />
         ) : null}
+        {props.disabledReason ? (
+          <Badge variant="outline" size="sm">
+            <T>Unavailable</T>
+          </Badge>
+        ) : null}
         {props.bot.memoryMode === "ephemeral" ? (
           <span className="shrink-0 rounded border border-border/70 px-1 py-px text-3xs leading-none text-muted-foreground">
             <T>Ephemeral</T>
@@ -127,5 +140,15 @@ export const BotListRow = memo(function BotListRow(props: {
         ) : null}
       </div>
     </ComboboxItem>
+  );
+  if (!props.disabledReason) return row;
+  return (
+    <SharedTooltipTrigger
+      render={row}
+      label={props.disabledReason}
+      side="left"
+      align="center"
+      disabled={false}
+    />
   );
 });

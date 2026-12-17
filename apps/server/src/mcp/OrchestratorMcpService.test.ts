@@ -2071,9 +2071,10 @@ describe("OrchestratorMcpService provider resolution", () => {
               ]);
               return {
                 ...parent,
+                runs: parent.runs.map((run) => ({ ...run, botId: botCase ? "fixed" : null })),
                 thread: {
                   ...parent.thread,
-                  ...(botCase ? { botId: "fixed" } : {}),
+                  ...(botCase ? { botId: null } : {}),
                   interactionMode: "collaborate",
                   worktreePath: null,
                 },

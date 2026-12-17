@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import { EnvironmentId } from "@t3tools/contracts";
 import { mFallback, type Msg } from "gt-react";
 
 import {
   filterAvailableSettingsSearchItems,
+  getBotModeSearchAvailability,
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
@@ -277,5 +279,111 @@ describe("bot settings search", () => {
     expect(searchSettings("shared memory").map((item) => item.id)).toContain(
       "collaboration-project-memory",
     );
+  });
+});
+
+describe("Bot mode settings target availability", () => {
+  const environmentId = EnvironmentId.make("bot-env");
+  const environment = (
+    botMode: boolean,
+    botModeEnabled: boolean,
+    phase: "connected" | "offline" = "connected",
+    id: EnvironmentId = environmentId,
+  ) => ({
+    environmentId: id,
+    connection: { phase },
+    serverConfig: {
+      environment: { capabilities: { botMode } },
+      settings: { botModeEnabled },
+    },
+  });
+  const scope = { kind: "environment" as const, environmentIds: [environmentId] };
+
+  it("exposes Bot mode requirement flags on search targets", () => {
+    expect(getSettingsSearchTargetScope("collaboration-bots")).toMatchObject({
+      title: "Bots",
+      botModeOnly: true,
+    });
+    expect(getSettingsSearchTargetScope("collaboration-bot-chat-avatar-size")).toMatchObject({
+      title: "Chat avatar size",
+      botModeOnly: true,
+    });
+    expect(getSettingsSearchTargetScope("bot-mode-beta")).toMatchObject({
+      botModeSupportedOnly: true,
+    });
+  });
+
+  it("gates Bot management on enabled Bot mode and Labs on capability support", () => {
+    expect(
+      getBotModeSearchAvailability([environment(true, false)], "supported", scope),
+    ).toMatchObject({ eligibleEnvironmentIds: [environmentId], isTargetAvailable: true });
+    expect(
+      getBotModeSearchAvailability([environment(true, false)], "enabled", scope),
+    ).toMatchObject({ eligibleEnvironmentIds: [], isTargetAvailable: false });
+    expect(getBotModeSearchAvailability([environment(true, true)], "enabled", scope)).toMatchObject(
+      { eligibleEnvironmentIds: [environmentId], isTargetAvailable: true },
+    );
+    expect(
+      getBotModeSearchAvailability([environment(true, true, "offline")], "enabled", scope),
+    ).toMatchObject({ eligibleEnvironmentIds: [], isTargetAvailable: false });
+  });
+
+  it("hides Labs Bot mode links when any selected environment lacks the capability", () => {
+    const secondId = EnvironmentId.make("bot-env-2");
+    const mixedScope = {
+      kind: "environment" as const,
+      environmentIds: [environmentId, secondId],
+    };
+    const supported = environment(true, false);
+    const unsupported = environment(false, false, "connected", secondId);
+    expect(
+      getBotModeSearchAvailability([supported, unsupported], "supported", mixedScope),
+    ).toMatchObject({ isTargetAvailable: false });
+    expect(
+      getBotModeSearchAvailability(
+        [supported, environment(true, false, "connected", secondId)],
+        "supported",
+        mixedScope,
+      ),
+    ).toMatchObject({ isTargetAvailable: true });
+    expect(
+      getBotModeSearchAvailability(
+        [environment(true, true), environment(true, false, "connected", secondId)],
+        "enabled",
+        mixedScope,
+      ),
+    ).toMatchObject({ isTargetAvailable: false });
+  });
+
+  it("includes the chat avatar size setting only while Bot mode is enabled", () => {
+    const base = {
+      hasCloudPublicConfig: true,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: true,
+      hasThreadAutoSettlement: true,
+      hasPrimaryEnvironment: true,
+      managedTunnelActive: true,
+      hasPeerLinkHost: true,
+      hasFastWorktreeCheckoutEnvironment: true,
+      hasAgentFeedbackEnvironment: true,
+      hasTextGeneratorsEnvironment: true,
+      hasSecretProvidersEnvironment: true,
+      hasMcpGatewayEnvironment: true,
+      hasBotModeEnvironment: true,
+    };
+    expect(
+      filterAvailableSettingsSearchItems({
+        ...base,
+        hasBotModeEnabledEnvironment: false,
+      }).map((item) => item.id),
+    ).not.toContain("collaboration-bot-chat-avatar-size");
+    expect(
+      filterAvailableSettingsSearchItems({
+        ...base,
+        hasBotModeEnabledEnvironment: true,
+      }).map((item) => item.id),
+    ).toContain("collaboration-bot-chat-avatar-size");
   });
 });

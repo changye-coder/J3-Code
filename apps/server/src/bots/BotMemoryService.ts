@@ -116,8 +116,14 @@ const make = Effect.gen(function* () {
             if (--entry.users === 0) locks.delete(key);
           }),
       );
-  const seen = new Map<string, Versions>();
-  const remember = (session: string, versions: Versions) => {
+  type SessionMemory = {
+    readonly identityOrdinal: number;
+    readonly runOrdinal: number;
+    readonly versions: Partial<Versions>;
+    readonly acknowledged: Record<keyof Versions, number>;
+  };
+  const seen = new Map<string, SessionMemory>();
+  const remember = (session: string, versions: SessionMemory) => {
     seen.delete(session);
     seen.set(session, versions);
     if (seen.size > 4096) seen.delete(seen.keys().next().value ?? "");
@@ -431,23 +437,32 @@ const make = Effect.gen(function* () {
     stamp: string | null,
   ) => {
     const current = seen.get(session);
-    if (current) current[versionKey[scope]] = stamp;
+    const key = versionKey[scope];
+    if (current && current.versions[key] !== stamp) {
+      current.versions[key] = stamp;
+      current.acknowledged[key] = current.runOrdinal;
+    }
   };
   const prompt = Effect.fn("BotMemoryService.prompt")(function* (
     session: string,
     bot: CollaborationBotProfile,
     projectId: BotGetProfileContentInput["projectId"],
     fresh: boolean,
+    runOrdinal = 1,
   ) {
     const input = { botId: bot.id, ...(projectId === undefined ? {} : { projectId }) };
     const personal = bot.memoryMode === "persistent";
     const prior = seen.get(session);
     if (!fresh) {
       const current = yield* versions(input, personal);
-      remember(session, current);
       const changed = (Object.keys(versionKey) as OrchestratorMcpBotMemoryScope[]).filter(
-        (scope) => prior && prior[versionKey[scope]] !== current[versionKey[scope]],
+        (scope) => prior && prior.versions[versionKey[scope]] !== current[versionKey[scope]],
       );
+      if (prior) {
+        const acknowledged = { ...prior.acknowledged };
+        for (const scope of changed) acknowledged[versionKey[scope]] = runOrdinal;
+        remember(session, { ...prior, versions: current, acknowledged, runOrdinal });
+      }
       return changed.length
         ? "Memory changed: " +
             changed.map((scope) => scope + " at " + current[versionKey[scope]]).join(", ") +
@@ -457,9 +472,18 @@ const make = Effect.gen(function* () {
     const profile = yield* getProfileContent(input);
     const project = projectId === undefined ? undefined : yield* getProjectMemory({ projectId });
     remember(session, {
-      globalMemoryUpdatedAt: personal ? profile.globalMemoryUpdatedAt : null,
-      projectMemoryUpdatedAt: personal ? profile.projectMemoryUpdatedAt : null,
-      projectSharedUpdatedAt: project?.updatedAt ?? null,
+      identityOrdinal: runOrdinal,
+      runOrdinal,
+      acknowledged: {
+        globalMemoryUpdatedAt: runOrdinal,
+        projectMemoryUpdatedAt: runOrdinal,
+        projectSharedUpdatedAt: runOrdinal,
+      },
+      versions: {
+        globalMemoryUpdatedAt: personal ? profile.globalMemoryUpdatedAt : null,
+        projectMemoryUpdatedAt: personal ? profile.projectMemoryUpdatedAt : null,
+        projectSharedUpdatedAt: project?.updatedAt ?? null,
+      },
     });
     return [
       "<j3_bot_identity>",
@@ -487,6 +511,18 @@ const make = Effect.gen(function* () {
     snapshot,
     readAvatar,
     hasIdentity: (session: string) => seen.has(session),
+    clearSession: (session: string, retainedOrdinal = 0) => {
+      const entry = seen.get(session);
+      if (!entry) return;
+      if (entry.identityOrdinal > retainedOrdinal) {
+        seen.delete(session);
+        return;
+      }
+      // A discarded notice or tool result is no longer in the provider's history.
+      for (const key of Object.values(versionKey)) {
+        if (entry.acknowledged[key] > retainedOrdinal) delete entry.versions[key];
+      }
+    },
     restoreOnRefusal: (session: string) => {
       const prior = seen.get(session);
       return Effect.sync(() => {

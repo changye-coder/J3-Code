@@ -3803,9 +3803,13 @@ const make = Effect.gen(function* () {
       const bot =
         requestedBot === undefined ? undefined : botConfig?.collaboration.bots[requestedBot];
 
+      const parentRun =
+        ThreadManagementService.latestActiveRun(parent) ??
+        (yield* backgroundSubagentRun(scope, parent.thread.id));
+      const parentBotId = parentRun ? parentRun.botId : parent.thread.botId;
       if (
         requestedBot !== undefined &&
-        (!parent.thread.botId || !botConfig?.collaboration.bots[parent.thread.botId]?.enabled)
+        (!parentBotId || !botConfig?.collaboration.bots[parentBotId]?.enabled)
       )
         return yield* failure("invalid_request", "Only a Bot thread can delegate to another Bot.");
       if (requestedBot !== undefined && !bot?.enabled)
@@ -3825,9 +3829,6 @@ const make = Effect.gen(function* () {
           "invalid_request",
           "A fixed Bot only accepts effort overrides on its bound model.",
         );
-      const parentRun =
-        ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
       if (
         parentRun === undefined ||
         parentRun.rootNodeId === null ||

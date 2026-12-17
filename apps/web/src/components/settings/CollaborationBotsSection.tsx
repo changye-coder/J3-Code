@@ -353,7 +353,7 @@ function profileFromDraft(
   updatedAt: string,
 ): CollaborationBotProfile {
   return {
-    id: draft.id as BotId,
+    id: draft.id.trim() as BotId,
     name: draft.name.trim(),
     role: draft.role.trim(),
     roleKind: draft.roleKind,
@@ -655,6 +655,7 @@ function BotEditorDialog(props: {
     readonly workspaceRoot: string;
   }>;
   readonly sharedProjectId: ProjectId | null;
+  readonly managedPolicy?: ManagedPolicySummary | undefined;
   readonly canWrite: boolean;
   readonly onClose: () => void;
   readonly onSaved: () => void;
@@ -668,7 +669,14 @@ function BotEditorDialog(props: {
   const updateProfileContent = useAtomCommand(botMemoryEnvironment.updateProfileContent, {
     reportFailure: false,
   });
-  const editingBot = props.session.kind === "edit" ? props.bots[props.session.botId] : undefined;
+  const [createdBotId, setCreatedBotId] = useState<BotId | null>(null);
+  const sessionBotId = props.session.kind === "edit" ? props.session.botId : null;
+  const editingBotId = sessionBotId ?? createdBotId;
+  const editingBot = editingBotId === null ? undefined : props.bots[editingBotId];
+  const canEdit =
+    props.canWrite &&
+    (editingBotId === null ||
+      !isManagedSettingPath(props.managedPolicy, `collaboration.bots.${editingBotId}`));
   const createTemplateCopy =
     props.session.kind === "create" && props.session.template !== null
       ? localizedRoleTemplate(props.session.template, gt)
@@ -691,8 +699,8 @@ function BotEditorDialog(props: {
     memoryProjectId: props.sharedProjectId,
   }));
   type MemoryLoadState = "idle" | "loading" | "loaded" | "error";
-  const editing = props.session.kind === "edit";
-  const loadedBotId = editing ? props.session.botId : null;
+  const editing = editingBotId !== null;
+  const loadedBotId = sessionBotId;
   const [initialMemoryMode] = useState(() => initialDraft.memoryMode);
   const [soulLoadState, setSoulLoadState] = useState<MemoryLoadState>(
     editing ? "loading" : "loaded",
@@ -715,19 +723,26 @@ function BotEditorDialog(props: {
   const formId = useId();
   const profileRequestSeq = useRef(0);
   const projectRequestSeq = useRef(0);
+  const projectMemoryCacheRef = useRef(
+    new Map<ProjectId, { readonly value: string; readonly dirty: boolean }>(),
+  );
   const memoryProjectId =
     draft.memoryProjectId !== null &&
     props.projects.some((project) => project.id === draft.memoryProjectId)
       ? draft.memoryProjectId
       : (props.sharedProjectId ?? props.projects[0]?.id ?? null);
 
-  const loadProfileContent = useEffectEvent((botId: BotId, projectId: ProjectId | null) => {
-    const input = {
-      botId,
-      ...(projectId === null ? {} : { projectId }),
-    };
-    return getProfileContent({ environmentId: props.environmentId, input });
-  });
+  const requestProfileContent = (botId: BotId, projectId: ProjectId | null) =>
+    getProfileContent({
+      environmentId: props.environmentId,
+      input: {
+        botId,
+        ...(projectId === null ? {} : { projectId }),
+      },
+    });
+  const loadInitialProfileContent = useEffectEvent((botId: BotId, projectId: ProjectId | null) =>
+    requestProfileContent(botId, projectId),
+  );
 
   const [initialMemoryProjectId] = useState(() => memoryProjectId);
 
@@ -735,7 +750,7 @@ function BotEditorDialog(props: {
   useEffect(() => {
     if (loadedBotId === null) return;
     let cancelled = false;
-    void loadProfileContent(loadedBotId, initialMemoryProjectId).then((result) => {
+    void loadInitialProfileContent(loadedBotId, initialMemoryProjectId).then((result) => {
       if (cancelled) return;
       if (result._tag !== "Success") {
         setSoulLoadState("error");
@@ -761,6 +776,12 @@ function BotEditorDialog(props: {
       }));
       setSoulLoadState("loaded");
       if (initialMemoryMode === "persistent") {
+        if (initialMemoryProjectId !== null) {
+          projectMemoryCacheRef.current.set(initialMemoryProjectId, {
+            value: result.value.projectMemory,
+            dirty: false,
+          });
+        }
         setGlobalLoadState("loaded");
         setProjectLoadState("loaded");
       }
@@ -790,21 +811,23 @@ function BotEditorDialog(props: {
       const key = scope === "global" ? "globalMemory" : "projectMemory";
       return current[key] ? current : { ...current, [key]: true };
     });
+    if (scope === "project" && memoryProjectId !== null) {
+      projectMemoryCacheRef.current.set(memoryProjectId, { value, dirty: true });
+    }
   };
 
   const id = draft.id.trim();
-  const idProblem =
-    props.session.kind === "edit"
-      ? null
-      : id.length === 0
-        ? gt`Enter a Bot ID.`
-        : !BOT_ID_PATTERN.test(id)
-          ? gt`Use lowercase letters, numbers, - and _, starting with a letter or number.`
-          : id.length > BOT_ID_MAX_LENGTH
-            ? gt`Bot ID must be 48 characters or fewer.`
-            : Object.hasOwn(props.bots, id)
-              ? gt`A Bot with this ID already exists.`
-              : null;
+  const idProblem = editing
+    ? null
+    : id.length === 0
+      ? gt`Enter a Bot ID.`
+      : !BOT_ID_PATTERN.test(id)
+        ? gt`Use lowercase letters, numbers, - and _, starting with a letter or number.`
+        : id.length > BOT_ID_MAX_LENGTH
+          ? gt`Bot ID must be 48 characters or fewer.`
+          : Object.hasOwn(props.bots, id)
+            ? gt`A Bot with this ID already exists.`
+            : null;
   const nameProblem = draft.name.trim().length === 0 ? gt`Enter a name.` : null;
   const roleProblem = draft.role.trim().length === 0 ? gt`Enter a role.` : null;
   const modelProblem =
@@ -817,8 +840,7 @@ function BotEditorDialog(props: {
   const accentProblem = accentColorInvalid(draft.accentColor)
     ? gt`Accent color must be a hex color such as #3b82f6.`
     : null;
-  const atBotLimit =
-    props.session.kind === "create" && Object.keys(props.bots).length >= MAX_COLLABORATION_BOTS;
+  const atBotLimit = !editing && Object.keys(props.bots).length >= MAX_COLLABORATION_BOTS;
   const formProblem =
     idProblem ?? nameProblem ?? roleProblem ?? modelProblem ?? badgeProblem ?? accentProblem;
   const personalMemoryMode = draft.memoryMode === "persistent";
@@ -826,9 +848,9 @@ function BotEditorDialog(props: {
     soulLoadState === "loading" ||
     (personalMemoryMode && (globalLoadState === "loading" || projectLoadState === "loading"));
   const saveDisabled =
-    !props.canWrite || saving || memoryLoading || uploadBusy || formProblem !== null || atBotLimit;
-  const soulDisabled = !props.canWrite || saving || soulLoadState !== "loaded";
-  const personalLocked = draft.memoryMode === "ephemeral" || !props.canWrite || saving;
+    !canEdit || saving || memoryLoading || uploadBusy || formProblem !== null || atBotLimit;
+  const soulDisabled = !canEdit || saving || soulLoadState !== "loaded";
+  const personalLocked = draft.memoryMode === "ephemeral" || !canEdit || saving;
   const globalMemoryDisabled = personalLocked || globalLoadState !== "loaded";
   const projectMemoryDisabled = personalLocked || projectLoadState !== "loaded";
 
@@ -847,7 +869,7 @@ function BotEditorDialog(props: {
         : null;
 
   const handleAvatarFile = async (file: File | undefined) => {
-    if (!file || uploadBusy || !props.canWrite) return;
+    if (!file || uploadBusy || !canEdit) return;
     setUploadBusy(true);
     const result = await rasterizeBotAvatarFile(file).then(
       (dataUrl) => ({ ok: true as const, dataUrl }),
@@ -875,19 +897,16 @@ function BotEditorDialog(props: {
   };
 
   const loadPersonalMemory = (projectId: ProjectId | null) => {
-    if (props.session.kind !== "edit") return;
-    const botId = props.session.botId;
+    if (editingBotId === null) return;
+    const botId = editingBotId;
     const requestId = profileRequestSeq.current + 1;
     profileRequestSeq.current = requestId;
     projectRequestSeq.current += 1;
+    const preserveGlobal = memoryDirty.globalMemory;
+    const preserveProject = memoryDirty.projectMemory;
     setGlobalLoadState("loading");
     setProjectLoadState("loading");
-    setMemoryDirty((current) => ({
-      ...current,
-      globalMemory: false,
-      projectMemory: false,
-    }));
-    void loadProfileContent(botId, projectId).then((result) => {
+    void requestProfileContent(botId, projectId).then((result) => {
       if (profileRequestSeq.current !== requestId) return;
       if (result._tag !== "Success") {
         setGlobalLoadState("error");
@@ -895,13 +914,21 @@ function BotEditorDialog(props: {
         setError(gt`Could not load this Bot's SOUL and memory.`);
         return;
       }
+      if (!preserveProject && projectId !== null) {
+        projectMemoryCacheRef.current.set(projectId, {
+          value: result.value.projectMemory,
+          dirty: false,
+        });
+      }
       setError(null);
       setDraft((current) => ({
         ...current,
         memory: {
           ...current.memory,
-          globalMemory: result.value.globalMemory,
-          projectMemory: result.value.projectMemory,
+          globalMemory: preserveGlobal ? current.memory.globalMemory : result.value.globalMemory,
+          projectMemory: preserveProject
+            ? current.memory.projectMemory
+            : result.value.projectMemory,
         },
       }));
       setGlobalLoadState("loaded");
@@ -911,13 +938,31 @@ function BotEditorDialog(props: {
 
   const handleMemoryModeChange = (mode: BotMemoryMode) => {
     updateDraft({ memoryMode: mode });
-    if (mode === "persistent" && props.session.kind === "edit" && !personalMemoryMode) {
+    if (mode === "persistent" && editingBotId !== null && !personalMemoryMode) {
       loadPersonalMemory(memoryProjectId);
     }
   };
 
   const loadMemoryProject = (nextProjectId: ProjectId) => {
-    if (props.session.kind !== "edit") {
+    if (memoryProjectId !== null) {
+      projectMemoryCacheRef.current.set(memoryProjectId, {
+        value: draft.memory.projectMemory,
+        dirty: memoryDirty.projectMemory,
+      });
+    }
+    const cached = projectMemoryCacheRef.current.get(nextProjectId);
+    if (cached !== undefined) {
+      setDraft((current) => ({
+        ...current,
+        memoryProjectId: nextProjectId,
+        memory: { ...current.memory, projectMemory: cached.value },
+      }));
+      setMemoryDirty((current) => ({ ...current, projectMemory: cached.dirty }));
+      setProjectLoadState("loaded");
+      return;
+    }
+    if (editingBotId === null || !personalMemoryMode) {
+      projectMemoryCacheRef.current.set(nextProjectId, { value: "", dirty: false });
       setDraft((current) => ({
         ...current,
         memoryProjectId: nextProjectId,
@@ -927,11 +972,7 @@ function BotEditorDialog(props: {
       setProjectLoadState("loaded");
       return;
     }
-    if (!personalMemoryMode) {
-      setDraft((current) => ({ ...current, memoryProjectId: nextProjectId }));
-      return;
-    }
-    const botId = props.session.botId;
+    const botId = editingBotId;
     const requestId = projectRequestSeq.current + 1;
     projectRequestSeq.current = requestId;
     setDraft((current) => ({
@@ -941,19 +982,26 @@ function BotEditorDialog(props: {
     }));
     setMemoryDirty((current) => ({ ...current, projectMemory: false }));
     setProjectLoadState("loading");
-    void loadProfileContent(botId, nextProjectId).then((result) => {
+    void requestProfileContent(botId, nextProjectId).then((result) => {
       if (projectRequestSeq.current !== requestId) return;
       if (result._tag !== "Success") {
         setProjectLoadState("error");
         setError(gt`Could not load project memory for this Bot.`);
         return;
       }
+      projectMemoryCacheRef.current.set(nextProjectId, {
+        value: result.value.projectMemory,
+        dirty: false,
+      });
       setError(null);
-      setDraft((current) => ({
-        ...current,
-        memoryProjectId: nextProjectId,
-        memory: { ...current.memory, projectMemory: result.value.projectMemory },
-      }));
+      setDraft((current) =>
+        current.memoryProjectId === nextProjectId
+          ? {
+              ...current,
+              memory: { ...current.memory, projectMemory: result.value.projectMemory },
+            }
+          : current,
+      );
       setProjectLoadState("loaded");
       setMemoryDirty((current) =>
         current.projectMemory ? current : { ...current, projectMemory: false },
@@ -964,8 +1012,9 @@ function BotEditorDialog(props: {
   const save = async () => {
     if (saveDisabled) return;
     const botId = id as BotId;
+    const wasCreating = props.session.kind === "create";
     const profile = profileFromDraft(draft, editingBot, new Date().toISOString());
-    const memoryInput: {
+    const baseMemory: {
       botId: BotId;
       soul?: string;
       globalMemory?: string;
@@ -973,49 +1022,83 @@ function BotEditorDialog(props: {
       projectMemory?: string;
     } = { botId };
     if (memoryDirty.soul && soulLoadState === "loaded") {
-      memoryInput.soul = draft.memory.soul;
+      baseMemory.soul = draft.memory.soul;
     }
     if (
       draft.memoryMode === "persistent" &&
       memoryDirty.globalMemory &&
       globalLoadState === "loaded"
     ) {
-      memoryInput.globalMemory = draft.memory.globalMemory;
+      baseMemory.globalMemory = draft.memory.globalMemory;
     }
+    const dirtyProjects = new Map<ProjectId, string>();
     if (
       draft.memoryMode === "persistent" &&
       memoryDirty.projectMemory &&
       projectLoadState === "loaded" &&
       memoryProjectId !== null
     ) {
-      memoryInput.projectId = memoryProjectId;
-      memoryInput.projectMemory = draft.memory.projectMemory;
+      projectMemoryCacheRef.current.set(memoryProjectId, {
+        value: draft.memory.projectMemory,
+        dirty: true,
+      });
     }
-    const hasMemoryUpdate =
-      memoryInput.soul !== undefined ||
-      memoryInput.globalMemory !== undefined ||
-      memoryInput.projectMemory !== undefined;
+    if (draft.memoryMode === "persistent") {
+      for (const [projectId, entry] of projectMemoryCacheRef.current) {
+        if (entry.dirty) dirtyProjects.set(projectId, entry.value);
+      }
+    }
+    const memoryWrites: Array<typeof baseMemory> = [];
+    const projectEntries = [...dirtyProjects.entries()];
+    if (projectEntries.length === 0) {
+      if (baseMemory.soul !== undefined || baseMemory.globalMemory !== undefined) {
+        memoryWrites.push(baseMemory);
+      }
+    } else {
+      const [firstProjectId, firstProjectMemory] = projectEntries[0]!;
+      memoryWrites.push({
+        ...baseMemory,
+        projectId: firstProjectId,
+        projectMemory: firstProjectMemory,
+      });
+      for (const [projectId, projectMemory] of projectEntries.slice(1)) {
+        memoryWrites.push({ botId, projectId, projectMemory });
+      }
+    }
     setSaving(true);
     const persistMemory = async () => {
-      if (!hasMemoryUpdate) {
+      if (memoryWrites.length === 0) {
         setSaving(false);
         props.onSaved();
         return;
       }
-      const result = await updateProfileContent({
-        environmentId: props.environmentId,
-        input: memoryInput,
-      });
-      if (result._tag !== "Success") {
-        setSaving(false);
-        setError(gt`Bot saved, but SOUL and memory were not`);
-        return;
+      for (const write of memoryWrites) {
+        const result = await updateProfileContent({
+          environmentId: props.environmentId,
+          input: write,
+        });
+        if (result._tag !== "Success") {
+          setSaving(false);
+          setError(gt`Bot saved, but SOUL and memory were not`);
+          return;
+        }
+        if (write.soul !== undefined || write.globalMemory !== undefined) {
+          setMemoryDirty((current) => ({
+            ...current,
+            ...(write.soul === undefined ? {} : { soul: false }),
+            ...(write.globalMemory === undefined ? {} : { globalMemory: false }),
+          }));
+        }
+        if (write.projectId !== undefined && write.projectMemory !== undefined) {
+          projectMemoryCacheRef.current.set(write.projectId, {
+            value: write.projectMemory,
+            dirty: false,
+          });
+          if (write.projectId === memoryProjectId) {
+            setMemoryDirty((current) => ({ ...current, projectMemory: false }));
+          }
+        }
       }
-      setMemoryDirty((current) => ({
-        soul: memoryInput.soul === undefined ? current.soul : false,
-        globalMemory: memoryInput.globalMemory === undefined ? current.globalMemory : false,
-        projectMemory: memoryInput.projectMemory === undefined ? current.projectMemory : false,
-      }));
       setSaving(false);
       setError(null);
       props.onSaved();
@@ -1024,6 +1107,7 @@ function BotEditorDialog(props: {
       { collaboration: { bots: { [profile.id]: profile } } },
       {
         onSaved: () => {
+          if (wasCreating) setCreatedBotId(botId);
           void persistMemory();
         },
         onFailed: () => setSaving(false),
@@ -1057,7 +1141,7 @@ function BotEditorDialog(props: {
           modelOptionsByInstance={options}
           triggerAriaLabel={gt`Bot model`}
           {...(modelSelection ? {} : { triggerLabel: gt`Choose model` })}
-          disabled={!props.canWrite}
+          disabled={!canEdit}
           triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
           onInstanceModelChange={(instanceId, model) =>
             updateDraft({
@@ -1073,7 +1157,7 @@ function BotEditorDialog(props: {
             model={modelSelection.model}
             modelOptions={modelSelection.options}
             allowPromptInjectedEffort={false}
-            disabled={!props.canWrite}
+            disabled={!canEdit}
             triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
             onModelOptionsChange={(options) =>
               updateDraft({
@@ -1093,9 +1177,7 @@ function BotEditorDialog(props: {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {props.session.kind === "edit" ? <T>Edit Bot</T> : <T>New Bot</T>}
-        </DialogTitle>
+        <DialogTitle>{editing ? <T>Edit Bot</T> : <T>New Bot</T>}</DialogTitle>
         <DialogDescription>
           <T>
             Bots act as AI teammates. Their SOUL, avatar, and model travel with every thread they
@@ -1138,13 +1220,14 @@ function BotEditorDialog(props: {
                 aria-label={gt`Bot name`}
                 value={draft.name}
                 maxLength={32}
+                disabled={!canEdit}
                 onChange={(event) => {
                   const name = event.target.value;
                   setDraft((current) => ({
                     ...current,
                     name,
                     id:
-                      current.idTouched || props.session.kind === "edit"
+                      current.idTouched || editing
                         ? current.id
                         : name.trim().length > 0
                           ? uniqueBotId(name, props.bots)
@@ -1165,10 +1248,10 @@ function BotEditorDialog(props: {
                 aria-label={gt`Bot ID`}
                 value={draft.id}
                 maxLength={BOT_ID_MAX_LENGTH}
-                readOnly={props.session.kind === "edit"}
-                disabled={props.session.kind === "edit"}
+                readOnly={editing}
+                disabled={editing || !canEdit}
                 onChange={(event) => {
-                  if (props.session.kind === "edit") return;
+                  if (editing) return;
                   updateDraft({ id: event.target.value, idTouched: true });
                 }}
               />
@@ -1185,6 +1268,7 @@ function BotEditorDialog(props: {
                 aria-label={gt`Bot role`}
                 value={draft.role}
                 maxLength={48}
+                disabled={!canEdit}
                 onChange={(event) => updateDraft({ role: event.target.value })}
               />
               {roleProblem ? (
@@ -1197,7 +1281,7 @@ function BotEditorDialog(props: {
               </Label>
               <Select
                 value={draft.roleKind}
-                disabled={!props.canWrite}
+                disabled={!canEdit}
                 onValueChange={(value) => {
                   if (value !== null) updateDraft({ roleKind: value as BotRoleKind });
                 }}
@@ -1227,7 +1311,7 @@ function BotEditorDialog(props: {
               </Label>
               <Select
                 value={draft.modelBinding}
-                disabled={!props.canWrite}
+                disabled={!canEdit}
                 onValueChange={(value) => {
                   if (value === null) return;
                   const binding = value as BotModelBinding;
@@ -1267,7 +1351,7 @@ function BotEditorDialog(props: {
               </Label>
               <Select
                 value={draft.memoryMode}
-                disabled={!props.canWrite}
+                disabled={!canEdit}
                 onValueChange={(value) => {
                   if (value !== null) handleMemoryModeChange(value as BotMemoryMode);
                 }}
@@ -1323,7 +1407,7 @@ function BotEditorDialog(props: {
               </Label>
               <Select
                 value={draft.avatarMode}
-                disabled={!props.canWrite}
+                disabled={!canEdit}
                 onValueChange={(value) => {
                   if (value === null) return;
                   const mode = value as BotAvatarMode;
@@ -1366,7 +1450,7 @@ function BotEditorDialog(props: {
                       type="button"
                       aria-label={`${gt`Avatar preset`} ${presetId}`}
                       aria-pressed={selected}
-                      disabled={!props.canWrite}
+                      disabled={!canEdit}
                       className={
                         selected
                           ? "rounded-full ring-2 ring-primary ring-offset-2 ring-offset-background"
@@ -1393,7 +1477,7 @@ function BotEditorDialog(props: {
                   aria-label={gt`Upload custom avatar`}
                   accept="image/png,image/jpeg,image/webp"
                   className="hidden"
-                  disabled={!props.canWrite || uploadBusy}
+                  disabled={!canEdit || uploadBusy}
                   onChange={(event) => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = "";
@@ -1403,7 +1487,7 @@ function BotEditorDialog(props: {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!props.canWrite || uploadBusy}
+                  disabled={!canEdit || uploadBusy}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <UploadIcon />
@@ -1413,7 +1497,7 @@ function BotEditorDialog(props: {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={!props.canWrite || uploadBusy}
+                    disabled={!canEdit || uploadBusy}
                     onClick={() => updateDraft({ customAvatarDataUrl: undefined })}
                   >
                     <XIcon />
@@ -1436,7 +1520,7 @@ function BotEditorDialog(props: {
                   value={draft.badgeText}
                   maxLength={16}
                   placeholder={gt`Optional, 1-2 characters`}
-                  disabled={!props.canWrite}
+                  disabled={!canEdit}
                   onChange={(event) => updateDraft({ badgeText: event.target.value })}
                 />
                 {badgeProblem ? (
@@ -1453,7 +1537,7 @@ function BotEditorDialog(props: {
                   value={draft.accentColor}
                   maxLength={7}
                   placeholder="#3b82f6"
-                  disabled={!props.canWrite}
+                  disabled={!canEdit}
                   onChange={(event) => updateDraft({ accentColor: event.target.value })}
                 />
                 {accentProblem ? (
@@ -1470,7 +1554,7 @@ function BotEditorDialog(props: {
             max={6}
             maxLength={48}
             placeholder={gt`e.g. architecture`}
-            disabled={!props.canWrite}
+            disabled={!canEdit}
             inputLabel={gt`New specialty`}
             addLabel={gt`Add specialty`}
             onInputChange={(value) => updateDraft({ specialtyInput: value })}
@@ -1499,7 +1583,7 @@ function BotEditorDialog(props: {
             max={8}
             maxLength={64}
             placeholder={gt`Skill name`}
-            disabled={!props.canWrite}
+            disabled={!canEdit}
             inputLabel={gt`New mounted skill`}
             addLabel={gt`Add skill`}
             onInputChange={(value) => updateDraft({ skillInput: value })}
@@ -1531,7 +1615,7 @@ function BotEditorDialog(props: {
                 <Button
                   size="xs"
                   variant="ghost"
-                  disabled={soulDisabled}
+                  disabled={soulDisabled || temperamentPresetId === null}
                   onClick={() => {
                     if (temperamentPresetId === null) return;
                     const hint = BOT_MODEL_TEMPERAMENT_HINTS[temperamentPresetId];
@@ -1660,7 +1744,7 @@ function BotEditorDialog(props: {
                 </T>
               </p>
             ) : null}
-            {!props.canWrite ? (
+            {!canEdit ? (
               <p className="text-xs text-muted-foreground">
                 <T>You do not have permission to edit this Bot.</T>
               </p>
@@ -1976,18 +2060,19 @@ export function CollaborationBotsSection(props: {
         <DialogPopup className="max-w-3xl">
           {session === null ? null : (
             <BotEditorDialog
-              key={
+              key={`${props.environmentId}:${
                 session.kind === "edit"
                   ? `edit:${session.botId}`
                   : `create:${session.template?.id ?? "blank"}`
-              }
+              }`}
               environmentId={props.environmentId}
               session={session}
               bots={props.bots}
               entries={props.entries}
               projects={projects}
               sharedProjectId={effectiveSharedProjectId}
-              canWrite={canWriteSection}
+              managedPolicy={props.managedPolicy}
+              canWrite={session.kind === "edit" ? canWriteBot(session.botId) : canWriteSection}
               onClose={() => setSession(null)}
               onSaved={() => setSession(null)}
             />

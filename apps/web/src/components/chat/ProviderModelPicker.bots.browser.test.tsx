@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
@@ -93,6 +93,13 @@ function BotPicker(props: {
   readonly docked?: boolean;
   readonly effortColumn?: React.ReactNode;
   readonly triggerSuffix?: React.ReactNode;
+  readonly lockedProvider?: ProviderDriverKind | null;
+  readonly onModelSelect?: (instanceId: ProviderInstanceId, model: string) => void;
+  readonly modelOptions?: ReadonlyMap<
+    ProviderInstanceId,
+    ReadonlyArray<{ readonly slug: string; readonly name: string }>
+  >;
+  readonly instanceEntries?: ReturnType<typeof deriveProviderInstanceEntries>;
 }) {
   const [activeBotId, setActiveBotId] = useState<BotId | null>(props.initialActiveBotId ?? null);
   const [bots, setBots] = useState<ReadonlyArray<CollaborationBotProfile>>(props.bots ?? []);
@@ -122,11 +129,13 @@ function BotPicker(props: {
         environmentId={null}
         activeInstanceId={instanceId}
         model="gpt-5.4"
-        lockedProvider={null}
-        instanceEntries={providerEntries}
-        modelOptionsByInstance={modelOptionsByInstance}
+        lockedProvider={props.lockedProvider ?? null}
+        instanceEntries={props.instanceEntries ?? providerEntries}
+        modelOptionsByInstance={props.modelOptions ?? modelOptionsByInstance}
         triggerAriaLabel="Choose model"
-        onInstanceModelChange={() => {}}
+        onInstanceModelChange={(selectedInstanceId, model) =>
+          props.onModelSelect?.(selectedInstanceId, model)
+        }
         botPicker={botPicker}
         {...(props.docked
           ? {
@@ -263,5 +272,123 @@ it("toggles a Bot favorite from its star without selecting it and updates Favori
   await favoritedReviewer.getByRole("button", { name: "Remove from favorites" }).click();
   await vi.waitFor(() => expect(onToggleFavoriteBot).toHaveBeenCalledWith("reviewer-bot", false));
   await expect.element(page.getByRole("option", { name: /Reviewer/ })).not.toBeInTheDocument();
+  expect(onBotSelect).not.toHaveBeenCalled();
+});
+
+it("searches all models from a Bot tab and all enabled Bots from Favorites", async () => {
+  await using _screen = await render(
+    <BotPicker bots={[leadBot, reviewerBot]} initialActiveBotId="lead-bot" />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const search = page.getByPlaceholder("Search models...");
+  await search.fill("gpt-6");
+  await expect.element(page.getByRole("option", { name: /GPT-6/ })).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Favorites" }).click();
+  await search.fill("independent");
+  await expect.element(page.getByRole("option", { name: /Reviewer/ })).toBeVisible();
+});
+
+it("disables fixed Bots whose model is unavailable or incompatible with the locked provider", async () => {
+  const onBotSelect = vi.fn();
+  const missingModelBot = bot({
+    id: "missing-bot",
+    name: "Missing Model Bot",
+    modelSelection: { instanceId, model: "gpt-missing" },
+  });
+  await using _screen = await render(
+    <BotPicker bots={[missingModelBot]} onBotSelect={onBotSelect} />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Bots" }).click();
+  const unavailable = page.getByRole("option", { name: /Missing Model Bot/ });
+  await expect.element(unavailable).toBeVisible();
+  expect(unavailable.element().textContent).toContain("Unavailable");
+  expect(unavailable.element().getAttribute("aria-disabled")).toBe("true");
+  unavailable.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  expect(onBotSelect).not.toHaveBeenCalled();
+});
+
+it("disables fixed Bots whose provider conflicts with the locked provider", async () => {
+  const onBotSelect = vi.fn();
+  await using _screen = await render(
+    <BotPicker
+      bots={[leadBot]}
+      initialActiveBotId="lead-bot"
+      onBotSelect={onBotSelect}
+      lockedProvider={ProviderDriverKind.make("cursor")}
+    />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const incompatible = page.getByRole("option", { name: /Lead/ });
+  await expect.element(incompatible).toBeVisible();
+  expect(incompatible.element().textContent).toContain("Unavailable");
+  expect(incompatible.element().getAttribute("aria-disabled")).toBe("true");
+  incompatible.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  expect(onBotSelect).not.toHaveBeenCalled();
+});
+
+it("switches from an active Bot to its same underlying plain model with ArrowRight", async () => {
+  const onModelSelect = vi.fn();
+  const namedModelOptions = new Map([
+    [
+      instanceId,
+      [
+        { slug: "gpt-5.4", name: "Sol Prime" },
+        { slug: "gpt-6", name: "GPT-6" },
+      ],
+    ],
+  ]);
+  await using _screen = await render(
+    <BotPicker
+      bots={[leadBot]}
+      initialActiveBotId="lead-bot"
+      docked
+      modelOptions={namedModelOptions}
+      onModelSelect={onModelSelect}
+    />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const search = page.getByPlaceholder("Search models...");
+  await search.fill("Sol Prime");
+  await expect.element(page.getByRole("option", { name: /Sol Prime/ })).toBeVisible();
+  await userEvent.keyboard("{End}");
+  await userEvent.keyboard("{ArrowRight}");
+  await vi.waitFor(() => expect(onModelSelect).toHaveBeenCalledWith(instanceId, "gpt-5.4"));
+});
+
+it("disables fixed Bots bound to a disabled provider with a cached catalog", async () => {
+  const onBotSelect = vi.fn();
+  const disabledEntries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: false,
+      installed: true,
+      version: null,
+      status: "disabled",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null }],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  await using _screen = await render(
+    <BotPicker
+      bots={[leadBot]}
+      initialActiveBotId="lead-bot"
+      instanceEntries={disabledEntries}
+      onBotSelect={onBotSelect}
+    />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const unavailable = page.getByRole("option", { name: /Lead/ });
+  await expect.element(unavailable).toBeVisible();
+  expect(unavailable.element().textContent).toContain("Unavailable");
+  expect(unavailable.element().getAttribute("aria-disabled")).toBe("true");
+  unavailable.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
   expect(onBotSelect).not.toHaveBeenCalled();
 });

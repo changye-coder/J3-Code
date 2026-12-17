@@ -355,7 +355,12 @@ function resolveBotIdentityDisplay(input: {
   };
 }
 
-function hasBotIdentity(identity: CollaboratorIdentity): boolean {
+export function hasCollaboratorBotIdentity(
+  identity: Pick<
+    CollaboratorIdentity,
+    "botId" | "avatarPresetId" | "avatarUrl" | "badgeText" | "accentColor"
+  >,
+): boolean {
   return (
     (identity.botId ?? null) !== null ||
     (identity.avatarPresetId ?? null) !== null ||
@@ -1253,7 +1258,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
   const badgeEntries = [
     { id: COORDINATOR_NODE_ID, identity: coordinator.identity },
     ...members.map((member) => ({ id: member.key, identity: member.identity })),
-  ].filter(({ identity }) => hasBotIdentity(identity));
+  ].filter(({ identity }) => hasCollaboratorBotIdentity(identity));
   const badgeById = new Map(
     resolveBotAutoBadges(
       badgeEntries.map(({ id, identity }) => ({
@@ -1398,7 +1403,19 @@ function resolveTurnCoordinatorIdentity(input: {
       ? null
       : (input.runsById.get(input.record.runId)?.botSnapshot ?? null);
   const snapshot = input.record.coordinatorBotSnapshot ?? runSnapshot;
-  if (snapshot === null) return input.base;
+  if (snapshot === null) {
+    const hadBotIdentity = hasCollaboratorBotIdentity(input.base);
+    return {
+      ...input.base,
+      label: hadBotIdentity ? mFallback(msg("Coordinator")) : input.base.label,
+      role: hadBotIdentity ? "coordinator" : input.base.role,
+      avatarUrl: null,
+      botId: null,
+      avatarPresetId: null,
+      badgeText: null,
+      accentColor: null,
+    };
+  }
   const display = resolveBotIdentityDisplay({
     botId: null,
     snapshot,
@@ -1412,7 +1429,7 @@ function resolveTurnCoordinatorIdentity(input: {
     label: display.label ?? input.base.label,
     role: display.role ?? input.base.role,
     avatarUrl: display.avatarUrl,
-    botId: null,
+    botId: input.run?.botId ?? null,
     avatarPresetId: display.avatarPresetId,
     badgeText: display.badgeText,
     accentColor: display.accentColor,

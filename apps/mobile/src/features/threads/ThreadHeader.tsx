@@ -115,6 +115,14 @@ export function ThreadHeader(props: {
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
   }
+  const activeBot =
+    thread !== undefined && serverConfig?.settings.botModeEnabled === true && thread.botId != null
+      ? serverConfig.settings.collaboration.bots[thread.botId]
+      : undefined;
+  const headerSubtitle =
+    activeBot?.enabled === true
+      ? [props.subtitle, activeBot.name].filter(Boolean).join(" · ")
+      : props.subtitle;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
@@ -159,7 +167,7 @@ export function ThreadHeader(props: {
     <AppBar
       title={props.title}
       titleMenu={{ items: titleMenu, paneWidth: panes.contentPaneWidth }}
-      subtitle={props.subtitle}
+      subtitle={headerSubtitle}
       subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}
       backInSplitView={

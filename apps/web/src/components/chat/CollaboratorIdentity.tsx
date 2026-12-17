@@ -1,4 +1,7 @@
-import type { CollaboratorIdentity as CollaboratorIdentityModel } from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import {
+  hasCollaboratorBotIdentity,
+  type CollaboratorIdentity as CollaboratorIdentityModel,
+} from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type {
   EnvironmentId,
   OrchestrationV2RemoteTaskChild,
@@ -80,7 +83,7 @@ export function CollaboratorAvatar(props: {
           : null;
     return (
       <BotAvatar
-        environmentId={props.environmentId}
+        environmentId={props.remote?.environmentId ?? props.environmentId}
         presetId={props.identity.avatarPresetId ?? null}
         customAvatarUrl={avatarUrl ?? null}
         badgeText={props.identity.badgeText ?? null}
@@ -142,7 +145,7 @@ export function CollaboratorIdentity(props: {
 }) {
   const gt = useGT();
   const displayLabel =
-    props.identity.kind === "coordinator" && (props.identity.botId ?? null) === null
+    props.identity.kind === "coordinator" && !hasCollaboratorBotIdentity(props.identity)
       ? gt`Coordinator`
       : props.identity.label;
   const roleLabel =

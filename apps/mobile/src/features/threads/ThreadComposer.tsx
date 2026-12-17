@@ -785,10 +785,48 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
+  const activeBotProfile =
+    props.serverConfig?.settings.botModeEnabled === true && props.selectedThread.botId != null
+      ? props.serverConfig.settings.collaboration.bots[props.selectedThread.botId]
+      : undefined;
+  const activeBot = activeBotProfile?.enabled === true ? activeBotProfile : undefined;
+  const activeBotProviderEntry =
+    activeBot?.modelSelection !== null && activeBot?.modelSelection !== undefined
+      ? props.serverConfig?.providers.find(
+          (provider) => provider.instanceId === activeBot.modelSelection?.instanceId,
+        )
+      : selectedProviderStatus;
+  const activeBotDriver =
+    activeBotProviderEntry?.driver ??
+    (activeBot?.modelSelection !== null && activeBot?.modelSelection !== undefined
+      ? props.serverConfig?.settings.providerInstances[activeBot.modelSelection.instanceId]?.driver
+      : undefined);
+  const activeBotProvider = activeBotProviderEntry
+    ? {
+        driver: activeBotProviderEntry.driver,
+        iconUrl: activeBotProviderEntry.iconUrl,
+        displayName: activeBotProviderEntry.displayName,
+        accentColor: activeBotProviderEntry.accentColor,
+      }
+    : null;
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
+        environmentId={props.environmentId}
+        activeBot={
+          activeBot
+            ? {
+                name: activeBot.name,
+                role: activeBot.role,
+                avatar: activeBot.avatar,
+                badgeText: activeBot.avatar.badgeText ?? null,
+                model: activeBot.modelSelection?.model ?? currentModelSelection.model,
+                driver: activeBotDriver,
+                provider: activeBotProvider,
+              }
+            : null
+        }
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
         selection={currentModelSelection}

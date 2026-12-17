@@ -8,6 +8,7 @@ import type {
 import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { Image, type ImageSource } from "expo-image";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { cn } from "../lib/cn";
@@ -68,13 +69,67 @@ export function BotAvatar(props: {
     driver: props.driver ?? null,
   });
   const customRaw = resolution.source === "custom" ? resolution.dataUrl : null;
-  const resolvedCustomUrl = useBotAvatarUrl(props.environmentId, customRaw);
+  const avatarUrl = useBotAvatarUrl(props.environmentId, customRaw);
+  const resolvedCustomUrl = avatarUrl.url;
+  const presetResolution =
+    resolution.source === "preset" || resolution.source === "model" ? resolution : null;
+  const presetSource = presetResolution
+    ? (BOT_AVATAR_PRESET_SOURCES[presetResolution.presetId] as ImageSource | number)
+    : null;
+  const imageCacheKey =
+    resolvedCustomUrl !== null
+      ? (resolvedCustomUrl.split("?", 1)[0] ?? resolvedCustomUrl)
+      : undefined;
   const source: ImageSource | number | null =
     resolvedCustomUrl !== null
-      ? { uri: resolvedCustomUrl }
-      : resolution.source === "preset" || resolution.source === "model"
-        ? (BOT_AVATAR_PRESET_SOURCES[resolution.presetId] as ImageSource | number)
+      ? {
+          uri: resolvedCustomUrl,
+          ...(imageCacheKey === undefined ? {} : { cacheKey: imageCacheKey }),
+        }
+      : presetSource;
+  const baseImageKey =
+    customRaw !== null
+      ? (avatarUrl.sourceKey ?? `custom-pending:${props.environmentId ?? "none"}:${customRaw}`)
+      : presetResolution !== null
+        ? `preset:${presetResolution.presetId}`
         : null;
+  const [trackedImageSource, setTrackedImageSource] = useState<{
+    readonly key: string | null;
+    readonly epoch: number;
+  }>(() => ({ key: baseImageKey, epoch: 0 }));
+  const trackedSource =
+    trackedImageSource.key === baseImageKey
+      ? trackedImageSource
+      : { key: baseImageKey, epoch: trackedImageSource.epoch + 1 };
+  if (trackedSource !== trackedImageSource) setTrackedImageSource(trackedSource);
+  const imageResetKey = baseImageKey === null ? null : `${trackedSource.epoch}:${baseImageKey}`;
+  const [imageRetry, setImageRetry] = useState<{
+    readonly sourceKey: string | null;
+    readonly status: "initial" | "retrying" | "retried" | "failed";
+    readonly attempt: number;
+  }>({ sourceKey: null, status: "initial", attempt: 0 });
+  const retryMatches = imageRetry.sourceKey === imageResetKey;
+  const retryStatus = retryMatches ? imageRetry.status : "initial";
+  const retryAttempt = retryMatches ? imageRetry.attempt : 0;
+  const showImage = source !== null && retryStatus !== "failed";
+  const handleImageError = () => {
+    if (source === null || imageResetKey === null || retryStatus === "retrying") return;
+    if (avatarUrl.retryable && retryStatus === "initial") {
+      const sourceKey = imageResetKey;
+      setImageRetry({ sourceKey, status: "retrying", attempt: retryAttempt });
+      void avatarUrl.retry().then((next) => {
+        setImageRetry((current) =>
+          current.sourceKey !== sourceKey || current.status !== "retrying"
+            ? current
+            : next === null
+              ? { sourceKey, status: "failed", attempt: current.attempt }
+              : { sourceKey, status: "retried", attempt: current.attempt + 1 },
+        );
+      });
+      return;
+    }
+    setImageRetry({ sourceKey: imageResetKey, status: "failed", attempt: retryAttempt });
+  };
   const badge = (
     props.badgeText ??
     props.avatar?.badgeText ??
@@ -88,12 +143,14 @@ export function BotAvatar(props: {
       className={cn("relative items-center justify-center rounded-full bg-subtle", props.className)}
       style={{ width: size, height: size }}
     >
-      {source !== null ? (
+      {showImage ? (
         <Image
+          key={`${imageResetKey ?? "none"}:${avatarUrl.attempt}:${retryAttempt}`}
           accessibilityIgnoresInvertColors
           cachePolicy="memory-disk"
           contentFit="cover"
           source={source}
+          onError={handleImageError}
           style={{ width: size, height: size, borderRadius: size / 2 }}
         />
       ) : props.provider ? (

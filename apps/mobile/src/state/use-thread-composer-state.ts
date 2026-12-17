@@ -94,6 +94,7 @@ import { threadAllowsProviderSwitch } from "./thread-provider-switching";
 import { appAtomRegistry } from "./atom-registry";
 import { pendingThreadCreationMessage } from "./pending-thread-creation";
 import type { SideChatMessage } from "../features/threads/useStartSideChat";
+import { isValidFixedBotQueuedEditSelection } from "../features/threads/thread-settings-sheet-state";
 import {
   composerAttachmentUploadBlockReason,
   composerAttachmentUploadsAtom,
@@ -602,6 +603,28 @@ export function useThreadComposerState(input: {
       return;
     }
     const editModelSelection = draft.modelSelection ?? thread.modelSelection;
+    const editConfig = selectedEnvironmentRuntime?.serverConfig;
+    const editBot =
+      thread.botId != null && editConfig?.settings.botModeEnabled === true
+        ? editConfig.settings.collaboration.bots[thread.botId]
+        : undefined;
+    if (
+      editBot?.enabled === true &&
+      editBot.modelBinding === "fixed" &&
+      editBot.modelSelection !== null &&
+      !isValidFixedBotQueuedEditSelection({
+        fixedSelection: editBot.modelSelection,
+        threadSelection: thread.modelSelection,
+        draftSelection: editModelSelection,
+        providers: editConfig?.providers ?? [],
+      })
+    ) {
+      Dialog.alert(
+        m(msg("Could not save the queued message")),
+        m(msg("A fixed Bot requires its bound provider and model.")),
+      );
+      return;
+    }
     const editProvider = selectedEnvironmentRuntime?.serverConfig?.providers.find(
       (entry) => entry.instanceId === editModelSelection.instanceId,
     );

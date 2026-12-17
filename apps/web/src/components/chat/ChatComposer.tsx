@@ -996,7 +996,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const handleMultipleModelSelectionsChangeStable = useStableCallback(
     (next: React.SetStateAction<ReadonlyArray<ModelSelection> | null>) => {
       cancelHeldSend();
+      const resolved = typeof next === "function" ? next(multipleModelSelections) : next;
       setMultipleModelSelections(next);
+      if (resolved !== null) {
+        const store = useComposerDraftStore.getState();
+        if (store.getComposerDraft(composerDraftTarget)?.botId != null) {
+          store.setBotId(composerDraftTarget, null);
+        }
+      }
     },
   );
   const nonPersistedComposerImageIds = attachmentDraft.nonPersistedImageIds;

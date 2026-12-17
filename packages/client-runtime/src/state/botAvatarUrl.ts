@@ -27,10 +27,14 @@ export function resolveBotAvatarUrlWithTicket(
   httpBaseUrl: string,
   relativePath: string,
   mediaTicket: string | null,
+  ticketRequired = false,
 ): string | null {
   const resolved = resolvePath(httpBaseUrl, relativePath);
-  if (resolved === null || !isBotAvatarServerPath(relativePath) || mediaTicket === null) {
+  if (resolved === null || !isBotAvatarServerPath(relativePath)) {
     return resolved;
+  }
+  if (mediaTicket === null) {
+    return ticketRequired ? null : resolved;
   }
   try {
     const url = new URL(resolved);
@@ -48,15 +52,20 @@ export function createBotAvatarUrlReader<R, E>(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<Option.Option<PreparedConnection>>;
 }) {
+  const ticketInvalidationAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(Atom.withLabel(`bot-avatar-media-ticket-invalidation:${environmentId}`)),
+  );
   const ticketAtom = Atom.family((environmentId: EnvironmentId) =>
     input.runtime
       .atom((get) => {
+        const invalidation = get(ticketInvalidationAtom(environmentId));
         const prepared = Option.getOrNull(get(input.preparedConnectionAtom(environmentId)));
         if (prepared === null || prepared.httpAuthorization === null) return Effect.succeed(null);
         return mintMediaTicket(prepared).pipe(
           Effect.map((ticket) => ({
             ticket: Redacted.value(ticket.ticket),
             expiresAtMillis: DateTime.toEpochMillis(ticket.expiresAt),
+            invalidation,
           })),
         );
       })
@@ -67,10 +76,12 @@ export function createBotAvatarUrlReader<R, E>(input: {
     function* (environmentId: EnvironmentId) {
       const atom = ticketAtom(environmentId);
       const current = input.registry.get(atom);
+      const invalidation = input.registry.get(ticketInvalidationAtom(environmentId));
       const now = yield* Clock.currentTimeMillis;
       const reusable =
         AsyncResult.isSuccess(current) &&
         current.value !== null &&
+        current.value.invalidation === invalidation &&
         current.value.expiresAtMillis - now > TICKET_REFRESH_MARGIN_MS;
       if (!reusable && !current.waiting) input.registry.refresh(atom);
       const access = yield* AtomRegistry.getResult(input.registry, atom, {
@@ -83,6 +94,13 @@ export function createBotAvatarUrlReader<R, E>(input: {
   );
 
   return {
+    /** Drops the cached media ticket so the next resolution mints a fresh one. */
+    invalidateBotAvatarTicket(environmentId: EnvironmentId): void {
+      const invalidation = ticketInvalidationAtom(environmentId);
+      input.registry.set(invalidation, input.registry.get(invalidation) + 1);
+      const ticket = ticketAtom(environmentId);
+      if (!input.registry.get(ticket).waiting) input.registry.refresh(ticket);
+    },
     resolveBotAvatarUrl(
       environmentId: EnvironmentId,
       relativePath: string,
@@ -96,9 +114,17 @@ export function createBotAvatarUrlReader<R, E>(input: {
       }
       return Effect.runPromise(
         readTicket(environmentId).pipe(
-          Effect.map((ticket) =>
-            resolveBotAvatarUrlWithTicket(prepared.httpBaseUrl, relativePath, ticket),
-          ),
+          Effect.map((ticket) => {
+            // Failover may have replaced the route while the ticket was minted.
+            const current = Option.getOrNull(
+              input.registry.get(input.preparedConnectionAtom(environmentId)),
+            );
+            if (current === null) return null;
+            if (current.httpAuthorization === null) {
+              return resolvePath(current.httpBaseUrl, relativePath);
+            }
+            return resolveBotAvatarUrlWithTicket(current.httpBaseUrl, relativePath, ticket, true);
+          }),
         ),
       );
     },

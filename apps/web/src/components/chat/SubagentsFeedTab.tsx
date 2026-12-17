@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import {
   filterCollaborationFeed,
+  hasCollaboratorBotIdentity,
   type CollaborationFeedDirectiveItem,
   type CollaborationFeedFilter,
   type CollaborationFeedReportItem,
@@ -182,7 +183,7 @@ function DirectiveCard(props: {
             className="size-5"
           />
           <span className="shrink-0 text-muted-foreground">
-            {item.from.botId == null ? <T>Coordinator</T> : item.from.label}
+            {hasCollaboratorBotIdentity(item.from) ? item.from.label : <T>Coordinator</T>}
           </span>
           <ArrowRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           {openProps !== null ? (
@@ -371,7 +372,7 @@ function ReportCard(props: {
           ) : null}
           <ArrowRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-muted-foreground">
-            {item.to.botId == null ? <T>Coordinator</T> : item.to.label}
+            {hasCollaboratorBotIdentity(item.to) ? item.to.label : <T>Coordinator</T>}
           </span>
         </div>
         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">

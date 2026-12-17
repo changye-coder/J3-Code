@@ -88,11 +88,7 @@ export function selectThreadBot(
     ref.draftKey ?? threadKey,
     getQueuedRunEdit(threadKey),
   );
-  if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
-  if (draftKey !== threadKey) {
-    if (nextSelection) updateComposerDraftSettings(draftKey, { modelSelection: nextSelection });
-    return;
-  }
+  if (draftKey !== threadKey) return;
   if (!readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) return;
   if (nextSelection) updateComposerDraftSettings(draftKey, { modelSelection: nextSelection });
   void runAtomCommand(

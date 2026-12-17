@@ -9,7 +9,7 @@ import type {
 import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { BotIcon } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { BOT_AVATAR_PRESET_URLS } from "~/assets/botAvatars";
 import { cn } from "~/lib/utils";
@@ -154,7 +154,8 @@ export function BotAvatar(props: BotAvatarProps) {
   const customSource =
     explicitCustomUrl ??
     (explicitPresetId === null && resolution.source === "custom" ? resolution.dataUrl : null);
-  const resolvedCustomSrc = useBotAvatarUrl(props.environmentId, customSource);
+  const avatarUrl = useBotAvatarUrl(props.environmentId, customSource);
+  const resolvedCustomSrc = avatarUrl.url;
   const imageSrc =
     customSource !== null
       ? resolvedCustomSrc
@@ -175,6 +176,47 @@ export function BotAvatar(props: BotAvatarProps) {
     : undefined;
   const provider = props.provider ?? null;
   const dotClass = props.statusDot ? STATUS_DOT_CLASSES[props.statusDot] : null;
+  const baseImageKey =
+    customSource !== null
+      ? (avatarUrl.sourceKey ?? `custom-pending:${props.environmentId ?? "none"}:${customSource}`)
+      : imageSrc;
+  const [trackedImageSource, setTrackedImageSource] = useState<{
+    readonly key: string | null;
+    readonly epoch: number;
+  }>(() => ({ key: baseImageKey, epoch: 0 }));
+  const trackedSource =
+    trackedImageSource.key === baseImageKey
+      ? trackedImageSource
+      : { key: baseImageKey, epoch: trackedImageSource.epoch + 1 };
+  if (trackedSource !== trackedImageSource) setTrackedImageSource(trackedSource);
+  const imageResetKey = baseImageKey === null ? null : `${trackedSource.epoch}:${baseImageKey}`;
+  const [imageRetry, setImageRetry] = useState<{
+    readonly sourceKey: string | null;
+    readonly status: "initial" | "retrying" | "retried" | "failed";
+    readonly attempt: number;
+  }>({ sourceKey: null, status: "initial", attempt: 0 });
+  const retryMatches = imageRetry.sourceKey === imageResetKey;
+  const retryStatus = retryMatches ? imageRetry.status : "initial";
+  const retryAttempt = retryMatches ? imageRetry.attempt : 0;
+  const showImage = imageSrc !== null && retryStatus !== "failed";
+  const handleImageError = () => {
+    if (imageSrc === null || imageResetKey === null || retryStatus === "retrying") return;
+    if (avatarUrl.retryable && retryStatus === "initial") {
+      const sourceKey = imageResetKey;
+      setImageRetry({ sourceKey, status: "retrying", attempt: retryAttempt });
+      void avatarUrl.retry().then((next) => {
+        setImageRetry((current) =>
+          current.sourceKey !== sourceKey || current.status !== "retrying"
+            ? current
+            : next === null
+              ? { sourceKey, status: "failed", attempt: current.attempt }
+              : { sourceKey, status: "retried", attempt: current.attempt + 1 },
+        );
+      });
+      return;
+    }
+    setImageRetry({ sourceKey: imageResetKey, status: "failed", attempt: retryAttempt });
+  };
 
   return (
     <span
@@ -186,13 +228,15 @@ export function BotAvatar(props: BotAvatarProps) {
         props.className,
       )}
     >
-      {imageSrc !== null ? (
+      {showImage ? (
         <img
+          key={`${imageSrc}:${avatarUrl.attempt}:${retryAttempt}`}
           src={imageSrc}
           alt=""
           aria-hidden="true"
           decoding="async"
           draggable={false}
+          onError={handleImageError}
           className={cn(
             "size-full rounded-full object-cover ring-1 ring-border/60",
             props.imageClassName,

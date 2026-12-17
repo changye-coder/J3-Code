@@ -1,11 +1,22 @@
-import * as Layer from "effect/Layer";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { ProviderDriverKind } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { OrchestrationEffectWorkerV2 } from "./EffectWorker.ts";
+import { EventSinkV2 } from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
@@ -153,6 +164,12 @@ it.effect(
           dispatchMode: { type: "start_immediately" },
         });
         const parent = (yield* service.getThreadProjection(threadId)).runs[0]!;
+        yield* service.dispatch({
+          type: "thread.metadata.update",
+          threadId,
+          commandId: CommandId.make("unbind"),
+          botId: null,
+        });
         for (const botId of ["beta", undefined]) {
           const task = botId ?? "ordinary";
           yield* service.dispatch({
@@ -272,7 +289,58 @@ it.effect(
           id: "reasoningEffort",
           value: "high",
         });
+        yield* service.dispatch({
+          ...message,
+          commandId: CommandId.make("queue"),
+          messageId: MessageId.make("queued"),
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const queued = (yield* service.getThreadProjection(threadId)).runs.find(
+          (r) => r.status === "queued",
+        )!;
+        const edit = {
+          type: "queued-run.edit",
+          threadId,
+          commandId: CommandId.make("edit"),
+          runId: queued.id,
+          text: "edited",
+        } as const;
+        const invalid = yield* service
+          .dispatch({ ...edit, modelSelection: other })
+          .pipe(Effect.flip);
+        expect(String(invalid.cause)).toContain("fixed Bot");
+        const effort = { ...modelSelection, options: [{ id: "reasoningEffort", value: "low" }] };
+        yield* service.dispatch({
+          ...edit,
+          commandId: CommandId.make("effort"),
+          modelSelection: effort,
+        });
+        expect(
+          (yield* service.getThreadProjection(threadId)).runs.find((r) => r.id === queued.id)
+            ?.modelSelection,
+        ).toEqual(effort);
         yield* service.dispatch({ ...metadata, commandId: CommandId.make("beta"), botId: "beta" });
+        yield* service.dispatch({
+          ...edit,
+          commandId: CommandId.make("other-edit"),
+          modelSelection: other,
+        });
+        yield* service.dispatch({ ...metadata, commandId: CommandId.make("alpha-again") });
+        const promoted = yield* service
+          .dispatch({
+            type: "queued-message.promote-to-steer",
+            commandId: CommandId.make("promote"),
+            threadId,
+            queuedRunId: queued.id,
+            targetRunId: run.id,
+          })
+          .pipe(Effect.flip);
+        expect(String(promoted.cause)).toContain("fixed Bot");
+        yield* service.dispatch({
+          ...metadata,
+          commandId: CommandId.make("beta-again"),
+          botId: "beta",
+        });
         const rejected = yield* service
           .dispatch({
             ...message,
@@ -303,15 +371,24 @@ it.effect(
     Effect.gen(function* () {
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const preferred = { ...modelSelection, model: "preferred" };
+      const fallback = { instanceId: ProviderInstanceId.make("backup"), model: "fallback" };
       let preferredAvailable = true;
       const layer = ProviderReplayHarness.layerWithRegistry(
         { name: "bot-auto" },
-        ProviderAdapterRegistry.layerSingle(
+        ProviderAdapterRegistry.layerFromAdapters([
           makeCapturingCodexAdapter(turns, { response: "Answer", modelSelection: preferred }),
-        ),
+          makeCapturingCodexAdapter(
+            turns,
+            { response: "Backup", modelSelection: fallback },
+            fallback.instanceId,
+          ),
+        ]),
         {
           settings: {
             botModeEnabled: true,
+            providerInstances: {
+              [fallback.instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+            },
             collaboration: { bots: { alpha: { ...profile("alpha"), modelSelection: preferred } } },
           },
         },
@@ -323,7 +400,7 @@ it.effect(
               ...registry,
               getProviders: Effect.sync(() => [
                 {
-                  instanceId: modelSelection.instanceId,
+                  instanceId: preferredAvailable ? modelSelection.instanceId : fallback.instanceId,
                   driver: ProviderDriverKind.make("codex"),
                   enabled: true,
                   installed: true,
@@ -353,7 +430,14 @@ it.effect(
         expect((yield* service.getThreadProjection(threadId)).thread.modelSelection).toEqual(
           preferred,
         );
-        for (const [index, text] of ["/help", "Question", "Follow up"].entries()) {
+        for (const [index, text] of [
+          "/help",
+          "Question",
+          "Follow up",
+          "Scheduled",
+          "Rerouted",
+        ].entries()) {
+          if (index === 3) preferredAvailable = false;
           yield* service.dispatch({
             type: "message.dispatch",
             threadId,
@@ -361,6 +445,9 @@ it.effect(
             createdBy: "user",
             creationSource: "web",
             messageId: MessageId.make("m-" + index),
+            ...(index === 3
+              ? { freshContext: true, scheduledTaskId: ScheduledTaskId.make("task-check") }
+              : {}),
             text,
             attachments: [],
             dispatchMode: { type: "start_immediately" },
@@ -376,12 +463,17 @@ it.effect(
             Effect.flatMap(Effect.fromOption),
           );
           expect(p.runs.at(-1)?.status).toBe("completed");
-          expect(p.runs.at(-1)?.modelSelection).toEqual(preferred);
-          expect((yield* Ref.get(turns))[index]!.text.includes("<j3_bot_identity>")).toBe(
-            index === 1,
-          );
+          expect(p.runs.at(-1)?.modelSelection).toEqual(preferredAvailable ? preferred : fallback);
+          const prompt = (yield* Ref.get(turns))[index]!.text;
+          expect(prompt.includes("<j3_bot_identity>")).toBe(index === 1 || index >= 3);
+          if (index === 3)
+            expect(p.thread.activeProviderThreadId).toBe(p.runs.at(-1)?.providerThreadId);
+          if (index === 4) {
+            expect(prompt).toContain("Context handoff");
+            expect(prompt).toContain("Question");
+            expect(prompt).toContain("Follow up");
+          }
         }
-        preferredAvailable = false;
         yield* service.dispatch({
           type: "thread.model-selection.set",
           commandId: CommandId.make("reroute"),
@@ -391,6 +483,225 @@ it.effect(
         expect((yield* service.getThreadProjection(threadId)).thread.modelSelection.model).toBe(
           "fallback",
         );
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "forking into another Bot or no Bot transfers visible history without native identity",
+  () =>
+    Effect.gen(function* () {
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const layer = ProviderReplayHarness.layerWithRegistry(
+        { name: "bot-fork" },
+        ProviderAdapterRegistry.layerSingle(
+          makeCapturingCodexAdapter(turns, { response: "Answer", modelSelection }),
+        ),
+        {
+          runEffectWorker: false,
+          settings: {
+            botModeEnabled: true,
+            collaboration: { bots: { alpha: profile("alpha"), beta: profile("beta") } },
+          },
+        },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* OrchestrationEffectWorkerV2;
+        const settings = yield* ProviderReplayHarness.ReplaySettings;
+        const ask = Effect.fn("test.ask")(function* (
+          id: ThreadId,
+          text: string,
+          disableBeforeStart = false,
+        ) {
+          yield* service.dispatch({
+            type: "message.dispatch",
+            threadId: id,
+            commandId: CommandId.make("ask-" + id),
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("m-" + id),
+            text,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          if (disableBeforeStart) {
+            const planned = yield* service.getThreadProjection(id);
+            expect(planned.providerThreads.at(-1)?.forkedFrom).not.toBeNull();
+            yield* settings.updateSettings({
+              collaboration: {
+                bots: {
+                  alpha: {
+                    ...(yield* settings.getSettings).collaboration.bots.alpha!,
+                    enabled: false,
+                  },
+                },
+              },
+            });
+          }
+          yield* worker.drain();
+          const p = yield* service.streamStoredEventsFrom({ threadId: id }).pipe(
+            Stream.mapEffect(() => service.getThreadProjection(id)),
+            Stream.filter((p) =>
+              p.runs.some((run) => ["completed", "failed", "interrupted"].includes(run.status)),
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          expect(p.runs.at(-1)?.status).toBe("completed");
+          return p;
+        });
+        yield* service.dispatch({ ...create, botId: "alpha" });
+        const source = yield* ask(threadId, "Visible question");
+        for (const botId of ["beta", null, "alpha"]) {
+          const targetThreadId = ThreadId.make("fork-" + botId);
+          yield* service.dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(targetThreadId),
+            sourceThreadId: threadId,
+            targetThreadId,
+            sourcePoint: { type: "run", runId: source.runs[0]!.id },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* service.dispatch({
+            type: "thread.metadata.update",
+            threadId: targetThreadId,
+            commandId: CommandId.make("switch-" + targetThreadId),
+            botId,
+          });
+          const p = yield* ask(targetThreadId, "Follow up", botId === "alpha");
+          expect(p.contextTransfers.find((t) => t.type === "fork")?.resolution?.strategy).toBe(
+            "portable_context",
+          );
+          expect(p.providerThreads.at(-1)?.forkedFrom).toBeNull();
+          const input = (yield* Ref.get(turns)).at(-1)!.text;
+          expect(input).toContain("Visible question");
+          expect(input).not.toContain("alpha (Reviewer)");
+          expect(input.includes("<j3_bot_identity>")).toBe(botId === "beta");
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect.each([
+  { status: "failed", inherited: false },
+  { status: "interrupted", inherited: false },
+  { status: "interrupted", inherited: true },
+] as const)(
+  "resolves queued selection after a $status Bot run without a provider turn (inherited=$inherited)",
+  ({ status, inherited }) =>
+    Effect.gen(function* () {
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const layer = ProviderReplayHarness.layerWithRegistry(
+        { name: "bot-queue" },
+        ProviderAdapterRegistry.layerSingle(
+          makeCapturingCodexAdapter(turns, { response: "Answer", modelSelection }),
+        ),
+        {
+          runEffectWorker: false,
+          settings: {
+            botModeEnabled: true,
+            collaboration: {
+              bots: {
+                alpha: profile("alpha"),
+                beta: { ...profile("beta"), modelBinding: "fixed", modelSelection },
+              },
+            },
+          },
+        },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* Orchestrator.OrchestratorV2;
+        yield* service.dispatch({ ...create, botId: "alpha" });
+        const message = {
+          type: "message.dispatch",
+          threadId,
+          commandId: CommandId.make("start"),
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make("first"),
+          text: "Start",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        } as const;
+        yield* service.dispatch(message);
+        const first = (yield* service.getThreadProjection(threadId)).runs[0]!;
+        const botId = status === "failed" ? null : "beta";
+        yield* service.dispatch({
+          type: "thread.metadata.update",
+          threadId,
+          botId,
+          commandId: CommandId.make("bind"),
+        });
+        const selected = { ...modelSelection, options: [{ id: "reasoningEffort", value: "high" }] };
+        yield* service.dispatch({
+          ...message,
+          commandId: CommandId.make("queue"),
+          messageId: MessageId.make("next"),
+          ...(inherited ? {} : { modelSelection: selected }),
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const pending = yield* service.getThreadProjection(threadId);
+        expect(pending.providerTurns).toHaveLength(0);
+        const queued = pending.runs.find((run) => run.status === "queued")!;
+        if (inherited) {
+          const settings = yield* ProviderReplayHarness.ReplaySettings;
+          const bots = (yield* settings.getSettings).collaboration.bots;
+          const rebind = (model: string) =>
+            settings.updateSettings({
+              collaboration: {
+                bots: {
+                  ...bots,
+                  beta: { ...bots.beta!, modelSelection: { ...modelSelection, model } },
+                },
+              },
+            });
+          yield* rebind("edited");
+          const edit = {
+            type: "queued-run.edit",
+            threadId,
+            runId: queued.id,
+            text: "Updated",
+          } as const;
+          const invalid = yield* service
+            .dispatch({ ...edit, commandId: CommandId.make("invalid"), modelSelection })
+            .pipe(Effect.flip);
+          expect(String(invalid.cause)).toContain("fixed Bot");
+          yield* service.dispatch({ ...edit, commandId: CommandId.make("edit") });
+          yield* rebind("rebound");
+        }
+        const now = yield* DateTime.now;
+        yield* (yield* EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make("terminal"),
+              type: "run.updated",
+              threadId,
+              runId: first.id,
+              occurredAt: now,
+              payload: { ...first, status, startedAt: now, completedAt: now },
+            },
+          ],
+        });
+        expect(
+          (yield* service.getThreadProjection(threadId)).runs.find((run) => run.id === first.id)
+            ?.status,
+        ).toBe(status);
+        yield* service.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("deliver"),
+          threadId,
+        });
+        const next = (yield* service.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === queued.id,
+        )!;
+        expect(next.status).toBe("starting");
+        expect(next.providerThreadId).not.toBe(first.providerThreadId);
+        expect(next.modelSelection).toEqual(
+          inherited ? { ...modelSelection, model: "rebound" } : selected,
+        );
+        expect(next.botId).toBe(botId);
       }).pipe(Effect.provide(layer));
     }),
 );

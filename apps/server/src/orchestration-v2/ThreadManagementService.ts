@@ -829,7 +829,7 @@ const make = Effect.gen(function* () {
                   instanceId: (command.modelSelection ?? projection.thread.modelSelection)
                     .instanceId,
                   autoBotId:
-                    projection.thread.lineage.parentThreadId === null &&
+                    !isDelegatedAppThread(projection.thread) &&
                     (command.modelSelection !== undefined || command.botId != null)
                       ? command.botId === undefined
                         ? projection.thread.botId
@@ -845,10 +845,9 @@ const make = Effect.gen(function* () {
               projectId: projection.thread.projectId,
               commandId: command.commandId,
               instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
-              autoBotId:
-                projection.thread.lineage.parentThreadId === null
-                  ? projection.thread.botId
-                  : undefined,
+              autoBotId: !isDelegatedAppThread(projection.thread)
+                ? projection.thread.botId
+                : undefined,
             }),
           ),
         );

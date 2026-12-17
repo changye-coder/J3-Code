@@ -623,3 +623,109 @@ it.effect("item, timeline and transcript reads carry a running command's live ou
     }),
   );
 });
+
+it.effect(
+  "permits auto routing in side chats but enforces disabled providers for remote delegated Bots",
+  () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const parent = ThreadId.make("source");
+      const remote = ThreadId.make("remote");
+      const fork = ThreadId.make("side");
+      const disabled = { ...modelSelection, instanceId: ProviderInstanceId.make("disabled") };
+      const create = {
+        type: "thread.create",
+        threadId: parent,
+        commandId: CommandId.make("source"),
+        projectId: ProjectId.make("project"),
+        title: "Source",
+        createdBy: "user",
+        creationSource: "web",
+        modelSelection,
+        botId: "auto",
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      } as const;
+      yield* threads.dispatch(create);
+      yield* threads.dispatch({
+        ...create,
+        threadId: remote,
+        commandId: CommandId.make("remote"),
+        linkOrigin: { sessionId: "origin", label: "peer", access: "full-access" },
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("peer"),
+          threadId: parent,
+          title: "Peer",
+        },
+      });
+      yield* threads.dispatch({
+        type: "thread.fork",
+        sourceThreadId: parent,
+        targetThreadId: fork,
+        commandId: CommandId.make("side"),
+        sideChat: true,
+        sourcePoint: { type: "latest_stable" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      for (const threadId of [remote, fork]) {
+        for (const command of [
+          {
+            type: "thread.metadata.update",
+            threadId,
+            commandId: CommandId.make("update-" + threadId),
+            modelSelection: disabled,
+          },
+          {
+            type: "message.dispatch",
+            threadId,
+            commandId: CommandId.make("send-" + threadId),
+            messageId: MessageId.make("msg-" + threadId),
+            modelSelection: disabled,
+            text: "Hello",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          },
+        ] as const) {
+          if (threadId === remote)
+            expect(yield* threads.dispatch(command).pipe(Effect.flip)).toBeInstanceOf(
+              ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
+            );
+          else yield* threads.dispatch(command);
+        }
+      }
+      expect(
+        (yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(fork)).runs[0]
+          ?.modelSelection,
+      ).toEqual(modelSelection);
+    }).pipe(
+      Effect.provide(
+        makeLayer({
+          settings: {
+            botModeEnabled: true,
+            collaboration: {
+              bots: {
+                auto: {
+                  id: "auto",
+                  name: "Auto",
+                  role: "Reviewer",
+                  modelBinding: "auto",
+                  modelSelection,
+                  updatedAt: "2026-01-01T00:00:00Z",
+                },
+              },
+            },
+            projectSettingsOverrides: {
+              [ProjectId.make("project")]: {
+                providerInstances: { [ProviderInstanceId.make("disabled")]: { enabled: false } },
+              },
+            },
+          },
+        }),
+      ),
+    ),
+);

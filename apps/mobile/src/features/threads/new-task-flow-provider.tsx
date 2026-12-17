@@ -75,7 +75,11 @@ import {
 } from "../../state/use-model-option-memory";
 import { useBranches, usePaginatedBranches } from "../../state/queries";
 import { vcsEnvironment } from "../../state/vcs";
-import { isBotSelectableInSettings } from "../../lib/newTaskBot";
+import {
+  isBotSelectableForNewTask,
+  reconcileFixedBotModelSelection,
+  selectableModelOptionForBotSelection,
+} from "../../lib/newTaskBot";
 import { type QueuedThreadMessage } from "../../state/thread-outbox";
 import {
   setPendingConnectionError,
@@ -535,8 +539,9 @@ export function NewTaskFlowProvider(
     selectedEnvironmentServerConfig?.providers.find(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
-  const selectedBotId = isBotSelectableInSettings(
+  const selectedBotId = isBotSelectableForNewTask(
     selectedEnvironmentServerConfig?.settings,
+    modelOptions,
     selectedProjectDraft.botId,
   )
     ? selectedProjectDraft.botId
@@ -580,11 +585,38 @@ export function NewTaskFlowProvider(
 
   const setSelectedBotId = (botId: BotId | null) => {
     if (!selectedProjectDraftKey) return;
-    const valid =
-      botId !== null && isBotSelectableInSettings(selectedEnvironmentServerConfig?.settings, botId)
-        ? botId
-        : null;
-    updateComposerDraftSettings(selectedProjectDraftKey, { botId: valid });
+    const settings = selectedEnvironmentServerConfig?.settings;
+    if (botId === null || !isBotSelectableForNewTask(settings, modelOptions, botId)) {
+      updateComposerDraftSettings(selectedProjectDraftKey, { botId: null });
+      return;
+    }
+    const bot = settings?.collaboration.bots[botId];
+    if (bot?.modelBinding === "fixed" && bot.modelSelection) {
+      const option = selectableModelOptionForBotSelection(modelOptions, bot.modelSelection);
+      if (!option) {
+        updateComposerDraftSettings(selectedProjectDraftKey, { botId: null });
+        return;
+      }
+      const selection = normalizeSelectionOptions(
+        {
+          instanceId: option.selection.instanceId,
+          model: option.selection.model,
+          ...(bot.modelSelection.options === undefined
+            ? {}
+            : { options: bot.modelSelection.options }),
+        },
+        option.providerDriver,
+        option.capabilities,
+      );
+      rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+      updateComposerDraftSettings(selectedProjectDraftKey, {
+        botId,
+        modelSelection: selection,
+      });
+      setStickyComposerModelSelection(selection);
+      return;
+    }
+    updateComposerDraftSettings(selectedProjectDraftKey, { botId });
   };
 
   const providerGroups = groupByProvider(modelOptions);
@@ -884,12 +916,28 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
-    const selectedBotId = isBotSelectableInSettings(
+    const selectedBotId = isBotSelectableForNewTask(
       selectedEnvironmentServerConfig?.settings,
+      modelOptions,
       draft.botId,
     )
       ? draft.botId
       : null;
+    let effectiveModelSelection = draftModelSelection;
+    if (selectedBotId !== null) {
+      const bot = selectedEnvironmentServerConfig?.settings.collaboration.bots[selectedBotId];
+      if (bot?.modelBinding === "fixed" && bot.modelSelection) {
+        const option = selectableModelOptionForBotSelection(modelOptions, bot.modelSelection);
+        if (option) {
+          effectiveModelSelection = reconcileFixedBotModelSelection({
+            fixedSelection: bot.modelSelection,
+            draftSelection: draft.modelSelection ?? draftModelSelection,
+            providerDriver: option.providerDriver,
+            capabilities: option.capabilities,
+          });
+        }
+      }
+    }
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -898,7 +946,7 @@ export function NewTaskFlowProvider(
       text,
       attachments: draft.attachments,
       context: draft.context,
-      modelSelection: draftModelSelection,
+      modelSelection: effectiveModelSelection,
       runtimeMode: resolveNewThreadRuntimeMode(
         draft.runtimeMode,
         defaultRuntimeMode,

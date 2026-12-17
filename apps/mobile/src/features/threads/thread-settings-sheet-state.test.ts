@@ -12,7 +12,9 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
+  botPickerUnavailableReason,
   canCommitPendingModel,
+  isValidFixedBotQueuedEditSelection,
   favoriteCatalogModels,
   filterBotPickerEntries,
   pendingModelAfterPress,
@@ -145,5 +147,148 @@ describe("filterBotPickerEntries", () => {
       "lead",
       "engineer",
     ]);
+  });
+});
+
+describe("botPickerUnavailableReason", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const other = ProviderInstanceId.make("claude");
+  const groups = [
+    {
+      providerKey: "codex",
+      providerLabel: "Codex",
+      models: [
+        modelOption("gpt-5.4"),
+        { ...modelOption("old-model"), isUnavailable: true },
+        { ...modelOption("hidden-model"), isHidden: true },
+      ],
+    },
+  ];
+  const selection = (instanceId: ProviderInstanceId, model: string) => ({
+    instanceId,
+    model,
+  });
+
+  it("allows auto-dispatch and compatible fixed Bots", () => {
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "auto",
+        modelSelection: selection(other, "anything"),
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBeNull();
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "fixed",
+        modelSelection: selection(codex, "gpt-5.4"),
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBeNull();
+  });
+
+  it("marks fixed Bots incompatible with the locked provider or with unavailable models", () => {
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "fixed",
+        modelSelection: selection(other, "gpt-5.4"),
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBe("provider_locked");
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "fixed",
+        modelSelection: selection(codex, "missing-model"),
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBe("model_unavailable");
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "fixed",
+        modelSelection: selection(codex, "old-model"),
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBe("model_unavailable");
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "fixed",
+        modelSelection: selection(codex, "hidden-model"),
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBe("model_unavailable");
+    expect(
+      botPickerUnavailableReason({
+        modelBinding: "fixed",
+        modelSelection: null,
+        lockedProviderInstanceId: codex,
+        providerGroups: groups,
+      }),
+    ).toBe("model_unavailable");
+  });
+});
+
+describe("isValidFixedBotQueuedEditSelection", () => {
+  const codexA = ProviderInstanceId.make("codex-a");
+  const codexB = ProviderInstanceId.make("codex-b");
+  const claude = ProviderInstanceId.make("claude");
+  const fixedSelection = { instanceId: codexA, model: "gpt-5.4" };
+  const providers = [
+    { instanceId: codexA, driver: "codex" },
+    { instanceId: codexB, driver: "codex" },
+    { instanceId: claude, driver: "claude" },
+  ];
+
+  it("allows the fixed instance and a same-model pooled thread instance", () => {
+    expect(
+      isValidFixedBotQueuedEditSelection({
+        fixedSelection,
+        threadSelection: { instanceId: codexA, model: "gpt-5.4" },
+        draftSelection: { instanceId: codexA, model: "gpt-5.4" },
+        providers,
+      }),
+    ).toBe(true);
+    expect(
+      isValidFixedBotQueuedEditSelection({
+        fixedSelection,
+        threadSelection: { instanceId: codexB, model: "gpt-5.4" },
+        draftSelection: { instanceId: codexB, model: "gpt-5.4" },
+        providers,
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects other instances, drivers, and models", () => {
+    expect(
+      isValidFixedBotQueuedEditSelection({
+        fixedSelection,
+        threadSelection: { instanceId: codexA, model: "gpt-5.4" },
+        draftSelection: { instanceId: codexB, model: "gpt-5.4" },
+        providers,
+      }),
+    ).toBe(false);
+    expect(
+      isValidFixedBotQueuedEditSelection({
+        fixedSelection,
+        threadSelection: { instanceId: codexB, model: "gpt-5.4" },
+        draftSelection: { instanceId: codexB, model: "gpt-5.4" },
+        providers: [
+          { instanceId: codexA, driver: "codex" },
+          { instanceId: codexB, driver: "claude" },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      isValidFixedBotQueuedEditSelection({
+        fixedSelection,
+        threadSelection: { instanceId: codexB, model: "gpt-5.4" },
+        draftSelection: { instanceId: codexB, model: "gpt-6" },
+        providers,
+      }),
+    ).toBe(false);
   });
 });

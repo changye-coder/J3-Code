@@ -379,6 +379,11 @@ function BotEditor(props: {
   readonly config: ServerConfig | null;
   readonly bot: CollaborationBotProfile;
   readonly projectId: ProjectId | null;
+  readonly projects: ReadonlyArray<{
+    readonly id: ProjectId;
+    readonly title: string;
+    readonly workspaceRoot: string;
+  }>;
   readonly canWrite: boolean;
   readonly onCancel: () => void;
   readonly onSaveBot: (profile: CollaborationBotProfile) => Promise<boolean>;
@@ -404,6 +409,15 @@ function BotEditor(props: {
   const [projectMemory, setProjectMemory] = useState("");
   const [memoryScope, setMemoryScope] = useState<MemoryScope>("global");
   const [initialMemoryMode] = useState(() => bot.memoryMode);
+  const [initialProjectId] = useState<ProjectId | null>(() =>
+    props.projectId !== null && props.projects.some((project) => project.id === props.projectId)
+      ? props.projectId
+      : (props.projects[0]?.id ?? null),
+  );
+  const [memoryProjectId, setMemoryProjectId] = useState<ProjectId | null>(initialProjectId);
+  const projectMemoryCacheRef = useRef(
+    new Map<ProjectId, { readonly value: string; readonly dirty: boolean }>(),
+  );
   const [soulLoadState, setSoulLoadState] = useState<"idle" | "loading" | "loaded" | "error">(
     "loading",
   );
@@ -425,20 +439,22 @@ function BotEditor(props: {
     props.config?.settings.collaboration.defaultPlanner ??
     props.config?.settings.collaboration.defaultWorker?.modelSelection ??
     null;
-  const loadProfileContent = useEffectEvent(() =>
+  const requestProfileContent = (projectId: ProjectId | null) =>
     getProfileContent({
       environmentId: props.target.environmentId,
       input: {
         botId: bot.id,
-        ...(props.projectId === null ? {} : { projectId: props.projectId }),
+        ...(projectId === null ? {} : { projectId }),
       },
-    }),
+    });
+  const loadInitialProfileContent = useEffectEvent((projectId: ProjectId | null) =>
+    requestProfileContent(projectId),
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the Bot's saved SOUL and personal memory when the editor opens
   useEffect(() => {
     let cancelled = false;
-    void loadProfileContent().then((result) => {
+    void loadInitialProfileContent(initialProjectId).then((result) => {
       if (cancelled) return;
       if (result._tag !== "Success") {
         setSoulLoadState("error");
@@ -452,6 +468,12 @@ function BotEditor(props: {
       setSoul(result.value.soul);
       setSoulLoadState("loaded");
       if (initialMemoryMode === "persistent") {
+        if (initialProjectId !== null) {
+          projectMemoryCacheRef.current.set(initialProjectId, {
+            value: result.value.projectMemory,
+            dirty: false,
+          });
+        }
         setGlobalMemory(result.value.globalMemory);
         setProjectMemory(result.value.projectMemory);
         setGlobalLoadState("loaded");
@@ -461,7 +483,7 @@ function BotEditor(props: {
     return () => {
       cancelled = true;
     };
-  }, [initialMemoryMode, gt]);
+  }, [initialMemoryMode, initialProjectId, gt]);
 
   const updateSoul = (value: string) => {
     setSoul(value);
@@ -480,19 +502,19 @@ function BotEditor(props: {
     setMemoryDirty((current) =>
       current.projectMemory ? current : { ...current, projectMemory: true },
     );
+    if (memoryProjectId !== null) {
+      projectMemoryCacheRef.current.set(memoryProjectId, { value, dirty: true });
+    }
   };
 
   const loadPersonalMemory = () => {
     const requestId = profileRequestSeq.current + 1;
     profileRequestSeq.current = requestId;
+    const preserveGlobal = memoryDirty.globalMemory;
+    const preserveProject = memoryDirty.projectMemory;
     setGlobalLoadState("loading");
     setProjectLoadState("loading");
-    setMemoryDirty((current) => ({
-      ...current,
-      globalMemory: false,
-      projectMemory: false,
-    }));
-    void loadProfileContent().then((result) => {
+    void requestProfileContent(memoryProjectId).then((result) => {
       if (profileRequestSeq.current !== requestId) return;
       if (result._tag !== "Success") {
         setGlobalLoadState("error");
@@ -500,10 +522,59 @@ function BotEditor(props: {
         setError(gt`Could not load this Bot's SOUL and memory.`);
         return;
       }
+      if (!preserveProject && memoryProjectId !== null) {
+        projectMemoryCacheRef.current.set(memoryProjectId, {
+          value: result.value.projectMemory,
+          dirty: false,
+        });
+      }
       setError(null);
-      setGlobalMemory(result.value.globalMemory);
-      setProjectMemory(result.value.projectMemory);
+      if (!preserveGlobal) setGlobalMemory(result.value.globalMemory);
+      if (!preserveProject) setProjectMemory(result.value.projectMemory);
       setGlobalLoadState("loaded");
+      setProjectLoadState("loaded");
+    });
+  };
+
+  const selectMemoryProject = (nextProjectId: ProjectId) => {
+    if (nextProjectId === memoryProjectId) return;
+    if (memoryProjectId !== null) {
+      projectMemoryCacheRef.current.set(memoryProjectId, {
+        value: projectMemory,
+        dirty: memoryDirty.projectMemory,
+      });
+    }
+    setMemoryProjectId(nextProjectId);
+    const cached = projectMemoryCacheRef.current.get(nextProjectId);
+    if (cached !== undefined) {
+      setProjectMemory(cached.value);
+      setMemoryDirty((current) => ({ ...current, projectMemory: cached.dirty }));
+      setProjectLoadState("loaded");
+      return;
+    }
+    setProjectMemory("");
+    setMemoryDirty((current) => ({ ...current, projectMemory: false }));
+    if (!personalMode) {
+      projectMemoryCacheRef.current.set(nextProjectId, { value: "", dirty: false });
+      setProjectLoadState("loaded");
+      return;
+    }
+    const requestId = profileRequestSeq.current + 1;
+    profileRequestSeq.current = requestId;
+    setProjectLoadState("loading");
+    void requestProfileContent(nextProjectId).then((result) => {
+      if (profileRequestSeq.current !== requestId) return;
+      if (result._tag !== "Success") {
+        setProjectLoadState("error");
+        setError(gt`Could not load project memory for this Bot.`);
+        return;
+      }
+      projectMemoryCacheRef.current.set(nextProjectId, {
+        value: result.value.projectMemory,
+        dirty: false,
+      });
+      setError(null);
+      setProjectMemory(result.value.projectMemory);
       setProjectLoadState("loaded");
     });
   };
@@ -523,7 +594,8 @@ function BotEditor(props: {
   const soulDisabled = !props.canWrite || saving || soulLoadState !== "loaded";
   const personalLocked = memoryMode === "ephemeral" || !props.canWrite || saving;
   const globalMemoryDisabled = personalLocked || globalLoadState !== "loaded";
-  const projectMemoryDisabled = personalLocked || projectLoadState !== "loaded";
+  const projectMemoryDisabled =
+    personalLocked || projectLoadState !== "loaded" || memoryProjectId === null;
   const trimmedBadge = badgeText.trim();
   const badgeProblem =
     trimmedBadge.length > 0 && [...trimmedBadge].length > 2
@@ -572,7 +644,7 @@ function BotEditor(props: {
       setSaving(false);
       return;
     }
-    const memoryInput: {
+    const baseMemory: {
       botId: BotId;
       soul?: string;
       globalMemory?: string;
@@ -580,43 +652,77 @@ function BotEditor(props: {
       projectMemory?: string;
     } = { botId: bot.id };
     if (memoryDirty.soul && soulLoadState === "loaded") {
-      memoryInput.soul = soul;
+      baseMemory.soul = soul;
     }
     if (memoryMode === "persistent" && memoryDirty.globalMemory && globalLoadState === "loaded") {
-      memoryInput.globalMemory = globalMemory;
+      baseMemory.globalMemory = globalMemory;
     }
+    const dirtyProjects = new Map<ProjectId, string>();
     if (
       memoryMode === "persistent" &&
       memoryDirty.projectMemory &&
       projectLoadState === "loaded" &&
-      props.projectId !== null
+      memoryProjectId !== null
     ) {
-      memoryInput.projectId = props.projectId;
-      memoryInput.projectMemory = projectMemory;
+      projectMemoryCacheRef.current.set(memoryProjectId, {
+        value: projectMemory,
+        dirty: true,
+      });
     }
-    const hasMemoryUpdate =
-      memoryInput.soul !== undefined ||
-      memoryInput.globalMemory !== undefined ||
-      memoryInput.projectMemory !== undefined;
-    if (!hasMemoryUpdate) {
+    if (memoryMode === "persistent") {
+      for (const [projectId, entry] of projectMemoryCacheRef.current) {
+        if (entry.dirty) dirtyProjects.set(projectId, entry.value);
+      }
+    }
+    const memoryWrites: Array<typeof baseMemory> = [];
+    const projectEntries = [...dirtyProjects.entries()];
+    if (projectEntries.length === 0) {
+      if (baseMemory.soul !== undefined || baseMemory.globalMemory !== undefined) {
+        memoryWrites.push(baseMemory);
+      }
+    } else {
+      const [firstProjectId, firstProjectMemory] = projectEntries[0]!;
+      memoryWrites.push({
+        ...baseMemory,
+        projectId: firstProjectId,
+        projectMemory: firstProjectMemory,
+      });
+      for (const [projectId, projectMemory] of projectEntries.slice(1)) {
+        memoryWrites.push({ botId: bot.id, projectId, projectMemory });
+      }
+    }
+    if (memoryWrites.length === 0) {
       setSaving(false);
       props.onCancel();
       return;
     }
-    const result = await updateProfileContent({
-      environmentId: props.target.environmentId,
-      input: memoryInput,
-    });
-    if (result._tag !== "Success") {
-      setSaving(false);
-      setError(gt`Bot saved, but SOUL and memory were not.`);
-      return;
+    for (const write of memoryWrites) {
+      const result = await updateProfileContent({
+        environmentId: props.target.environmentId,
+        input: write,
+      });
+      if (result._tag !== "Success") {
+        setSaving(false);
+        setError(gt`Bot saved, but SOUL and memory were not.`);
+        return;
+      }
+      if (write.soul !== undefined || write.globalMemory !== undefined) {
+        setMemoryDirty((current) => ({
+          ...current,
+          ...(write.soul === undefined ? {} : { soul: false }),
+          ...(write.globalMemory === undefined ? {} : { globalMemory: false }),
+        }));
+      }
+      if (write.projectId !== undefined && write.projectMemory !== undefined) {
+        projectMemoryCacheRef.current.set(write.projectId, {
+          value: write.projectMemory,
+          dirty: false,
+        });
+        if (write.projectId === memoryProjectId) {
+          setMemoryDirty((current) => ({ ...current, projectMemory: false }));
+        }
+      }
     }
-    setMemoryDirty((current) => ({
-      soul: memoryInput.soul === undefined ? current.soul : false,
-      globalMemory: memoryInput.globalMemory === undefined ? current.globalMemory : false,
-      projectMemory: memoryInput.projectMemory === undefined ? current.projectMemory : false,
-    }));
     setSaving(false);
     setError(null);
     props.onCancel();
@@ -803,7 +909,7 @@ function BotEditor(props: {
                 label={gt`Project`}
                 size="small"
                 selected={memoryScope === "project"}
-                disabled={personalLocked}
+                disabled={personalLocked || props.projects.length === 0}
                 onPress={() => setMemoryScope("project")}
               />
             </View>
@@ -817,6 +923,30 @@ function BotEditor(props: {
               }
             />
           </View>
+          {props.projects.length === 0 ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              <T>Add a project to edit project memory.</T>
+            </Text>
+          ) : null}
+          {memoryScope === "project" && props.projects.length > 0 ? (
+            <View className="gap-1.5">
+              <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
+                <T>Project</T>
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {props.projects.map((project) => (
+                  <Chip
+                    key={project.id}
+                    label={projectTitle(project)}
+                    size="small"
+                    selected={memoryProjectId === project.id}
+                    disabled={personalLocked || projectLoadState === "loading"}
+                    onPress={() => selectMemoryProject(project.id)}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
           <View className="flex-row items-center justify-between gap-2">
             <Text textRole="footnote" className="text-foreground-muted">
               {memoryScope === "global" ? (
@@ -938,6 +1068,7 @@ export function EnvironmentCollaborationBots(props: {
         config={config}
         bot={editingBot}
         projectId={fixedProjectId}
+        projects={projects}
         canWrite={canWriteBot(editingBot.id)}
         onCancel={() => setEditingBotId(null)}
         onSaveBot={(profile) => writeBots({ [profile.id]: profile })}

@@ -1,6 +1,10 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { UnifiedSettings } from "@t3tools/contracts";
-import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
+import {
+  createModelSelection,
+  modelSelectionsEqual,
+  normalizeSelectionOptions,
+} from "@t3tools/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
@@ -303,8 +307,15 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       scheduleComposerFocus();
       return;
     }
+    const normalizedTargetSelection = normalizeSelectionOptions(
+      createModelSelection(targetInstanceId, targetResolved, targetSelection.options),
+      entry?.driver,
+      entry?.models.find((candidate) => candidate.slug === targetResolved)?.capabilities,
+    );
     const sameModel =
       targetInstanceId === shownSelection.instanceId && targetResolved === shownSelection.model;
+    const sameSelection =
+      sameModel && modelSelectionsEqual(shownSelection, normalizedTargetSelection);
     let nextModelSelection: ModelSelection = shownSelection;
     if (!sameModel) {
       if (
@@ -333,11 +344,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           return;
         }
       }
-      nextModelSelection = normalizeSelectionOptions(
-        createModelSelection(targetInstanceId, targetResolved, targetSelection.options),
-        entry?.driver,
-        entry?.models.find((candidate) => candidate.slug === targetResolved)?.capabilities,
-      );
+      nextModelSelection = normalizedTargetSelection;
       const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
         hasStartedSession: activeRuntime !== null,
         supportsProviderSwitchingViaHandoff,
@@ -354,8 +361,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         scheduleComposerFocus();
         return;
       }
+    } else if (!sameSelection) {
+      nextModelSelection = normalizedTargetSelection;
     }
-    if (!sameModel) {
+    if (!sameSelection) {
       setComposerDraftModelSelection(composerDraftTarget, nextModelSelection, {
         explicit: true,
         replaceOptions: true,
@@ -364,7 +373,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     }
     if (isLocalDraftThread) {
       setComposerDraftBotId(composerDraftTarget, bot.id);
-    } else if (!sameModel) {
+    } else if (!sameSelection) {
       void applyThreadBotPick(composerDraftTarget, bot.id, { includeModelSelection: true });
     } else {
       void applyThreadBotPick(composerDraftTarget, bot.id);

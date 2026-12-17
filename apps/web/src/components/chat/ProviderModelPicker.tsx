@@ -269,26 +269,32 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const shortcutLabel = props.keybindings
     ? shortcutLabelForCommand(props.keybindings, "modelPicker.toggle")
     : null;
-  const selectedEntries = props.selectedModels?.map((selection) => {
-    const entry = props.instanceEntries.find(
-      (candidate) => candidate.instanceId === selection.instanceId,
-    );
-    const model = resolveModelPickerSelectedModel({
-      driverKind: entry?.driverKind,
-      model: selection.model,
-      options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
-    });
-    return {
-      ...selection,
-      entry,
-      label: model
-        ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
-        : selection.model,
-      fullLabel: model
-        ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
-        : selection.model,
-    };
-  });
+  const selectedEntries =
+    activeBot !== null
+      ? undefined
+      : props.selectedModels?.map((selection) => {
+          const entry = props.instanceEntries.find(
+            (candidate) => candidate.instanceId === selection.instanceId,
+          );
+          const model = resolveModelPickerSelectedModel({
+            driverKind: entry?.driverKind,
+            model: selection.model,
+            options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
+          });
+          return {
+            ...selection,
+            entry,
+            label: model
+              ? withUnavailable(
+                  getTriggerDisplayModelName(model, entry?.driverKind),
+                  model.isUnavailable,
+                )
+              : selection.model,
+            fullLabel: model
+              ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
+              : selection.model,
+          };
+        });
   const multipleLabel = selectedEntries
     ? selectedEntries.length === 0
       ? gt`Choose models`

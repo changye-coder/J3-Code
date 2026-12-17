@@ -11,6 +11,7 @@ import {
   type ProviderReplayTranscript,
   type ResponseStreamingMode,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -277,6 +278,11 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   return layerWithRegistry(scenario, layerRegistry, options);
 }
 
+export class ReplaySettings extends Context.Service<
+  ReplaySettings,
+  typeof ServerSettings.ServerSettingsService.Service
+>()("t3/orchestration-v2/testkit/ProviderReplayHarness/ReplaySettings") {}
+
 export function layerWithRegistry<Error>(
   scenario: Pick<OrchestratorV2ProviderReplayScenario, "name" | "runtimePolicyOverride">,
   registryLayer: Layer.Layer<
@@ -404,10 +410,11 @@ export function layerWithRegistry<Error>(
         ),
         layerMcpProviderSessions,
         McpSessionRegistryTestkit.layer,
-        layerServerSettings,
         layerServerConfig,
       ),
     ),
+    Layer.provideMerge(Layer.effect(ReplaySettings, ServerSettings.ServerSettingsService)),
+    Layer.provide(layerServerSettings),
     Layer.provide(options.databaseLayer ?? SqlitePersistence.layerMemory),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );

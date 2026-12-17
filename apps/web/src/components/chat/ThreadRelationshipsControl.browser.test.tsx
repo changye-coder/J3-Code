@@ -1475,6 +1475,63 @@ it("shows Bot avatars and auto-numbered badges from snapshots while Labs is OFF"
   expect([...reviewerNode.querySelectorAll("text")].map((node) => node.textContent)).toContain("2");
 });
 
+it("renders historical Bot coordinator labels in Feed without attributing plain turns to the current Bot", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  state.projection = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      title: "Historical Bot thread",
+      botId: "current-bot",
+      botSnapshot: { name: "Current Lead", role: "Project lead", avatarPresetId: "claude" },
+    },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "completed",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: t1,
+      },
+    ],
+    subagents: [
+      {
+        ...botSubagent({
+          id: "agent-historical-coordinator",
+          childThreadId: ThreadId.make("worker-history-bot"),
+          providerInstanceId: projection.thread.providerInstanceId,
+          startedAt: t0,
+          completedAt: t1,
+        }),
+        coordinatorBotSnapshot: {
+          name: "Historical Lead",
+          role: "Project lead",
+          avatarPresetId: "gemini",
+        },
+      },
+      botSubagent({
+        id: "agent-plain-coordinator",
+        childThreadId: ThreadId.make("worker-history-plain"),
+        providerInstanceId: projection.thread.providerInstanceId,
+        startedAt: t0,
+        completedAt: t1,
+      }),
+    ],
+  };
+  state.serverSettings = { botModeEnabled: false, collaboration: { bots: {} } };
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+  await screen.getByRole("button", { name: "Feed" }).click();
+  await expect.element(screen.getByText("Historical Lead").first()).toBeVisible();
+  await expect.element(screen.getByText("Coordinator").first()).toBeVisible();
+  expect(screen.getByText("Current Lead").elements()).toHaveLength(0);
+});
+
 it("uses live Bot profiles when Labs is ON and a thread has no snapshot", async () => {
   setup();
   const envId = EnvironmentId.make("local");

@@ -1590,6 +1590,7 @@ it.effect("requires orchestration read access before returning private immutable
           }),
           Layer.mock(BotMemoryService.BotMemoryService, {
             hasIdentity: () => false,
+            clearSession: () => {},
             restoreOnRefusal: () => Effect.void,
             markSeen: () => {},
             readAvatar: () =>

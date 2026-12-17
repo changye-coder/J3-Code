@@ -3,7 +3,10 @@ import {
   sideThreadOpenIntentOf,
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
-import type { CollaborationFlow } from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import {
+  hasCollaboratorBotIdentity,
+  type CollaborationFlow,
+} from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type {
   EnvironmentId,
   OrchestrationV2TurnItemStatus,
@@ -77,7 +80,7 @@ function FlowNode(props: {
   const { node, x, y, width, height } = props.entry;
   const avatarClipId = `${avatarId}-avatar-${node.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
   const rawLabel =
-    node.identity.kind === "coordinator" && (node.identity.botId ?? null) === null
+    node.identity.kind === "coordinator" && !hasCollaboratorBotIdentity(node.identity)
       ? gt`Coordinator`
       : node.identity.label;
   const remoteChild = node.childThreadId === null ? node.remoteChild : null;
@@ -132,7 +135,7 @@ function FlowNode(props: {
   const resolvedDriver = node.identity.driverKind ?? provider?.driver ?? null;
   const providerIconUrl = provider?.iconUrl ?? null;
   const rawAvatarUrl = node.identity.avatarUrl?.trim() || null;
-  const resolvedAvatarUrl = useBotAvatarUrl(
+  const { url: resolvedAvatarUrl } = useBotAvatarUrl(
     remoteChild?.environmentId ?? props.threadRef.environmentId,
     rawAvatarUrl,
   );

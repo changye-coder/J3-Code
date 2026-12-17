@@ -133,11 +133,32 @@ it.effect("keeps the identity prefix stable and reports only unseen changes once
     const updated = yield* service.updateProfileContent({ ...profile, globalMemory: "changed" });
     service.markSeen("a", "bot_global", updated.globalMemoryUpdatedAt);
     expect(yield* service.prompt("a", bot, projectId, false)).toBe("");
-    const note = yield* service.prompt("b", bot, projectId, false);
+    const note = yield* service.prompt("b", bot, projectId, false, 2);
     expect(note).toContain("bot_global at " + updated.globalMemoryUpdatedAt);
     expect(note).toContain("t3_bot_memory_read (via tool_search/tool_call if deferred)");
     expect(note).not.toMatch(/j3_bot_identity|\n|project_shared/);
-    expect(yield* service.prompt("b", bot, projectId, false)).toBe("");
+    expect(yield* service.prompt("b", bot, projectId, false, 3)).toBe("");
+    service.clearSession("b", 2);
+    expect(yield* service.prompt("b", bot, projectId, false, 3)).toBe("");
+    service.clearSession("b", 1);
+    expect(service.hasIdentity("b")).toBe(true);
+    expect(yield* service.prompt("b", bot, projectId, false, 4)).toBe(note);
+    expect(yield* service.prompt("b", bot, projectId, false, 5)).toBe("");
+    const local = yield* service.updateProfileContent({ ...profile, projectMemory: "revised" });
+    service.markSeen("b", "bot_project", local.projectMemoryUpdatedAt);
+    service.clearSession("b", 4);
+    const afterTool = yield* service.prompt("b", bot, projectId, false, 6);
+    expect(afterTool).toContain("bot_project at " + local.projectMemoryUpdatedAt);
+    expect(afterTool).not.toMatch(/bot_global|project_shared|j3_bot_identity/);
+    yield* service.prompt("after-slash", bot, projectId, true, 2);
+    yield* service.prompt("after-slash", bot, projectId, false, 3);
+    service.clearSession("after-slash", 2);
+    expect(service.hasIdentity("after-slash")).toBe(true);
+    service.clearSession("after-slash", 1);
+    expect(service.hasIdentity("after-slash")).toBe(false);
+    service.clearSession("a");
+    expect(service.hasIdentity("a")).toBe(false);
+    expect(service.hasIdentity("b")).toBe(true);
   }).pipe(Effect.provide(layer)),
 );
 

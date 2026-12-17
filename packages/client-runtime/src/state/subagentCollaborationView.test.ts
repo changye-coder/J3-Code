@@ -1454,7 +1454,7 @@ describe("collaboration bot identity projection", () => {
 });
 
 describe("collaboration feed historical coordinator identity", () => {
-  it("uses coordinatorBotSnapshot, then the matching run snapshot, then the thread Bot", () => {
+  it("uses coordinatorBotSnapshot or the matching run snapshot and never the current thread Bot", () => {
     const coordinatorSnapshot = {
       name: "Historical Lead",
       role: "Project lead",
@@ -1477,6 +1477,7 @@ describe("collaboration feed historical coordinator identity", () => {
       runs: [
         {
           ...makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z"),
+          botId: "historical-bot",
           botSnapshot: runSnapshot,
         },
         makeRun("run-2", 2, "completed", "2026-06-20T00:10:00.000Z"),
@@ -1512,7 +1513,7 @@ describe("collaboration feed historical coordinator identity", () => {
       avatarPresetId: "claude",
       badgeText: "前",
       accentColor: "#123456",
-      botId: null,
+      botId: "historical-bot",
     });
     expect(report("agent-direct-snapshot")?.to).toMatchObject({
       label: "Historical Lead",
@@ -1522,14 +1523,31 @@ describe("collaboration feed historical coordinator identity", () => {
       label: "Run Lead",
       role: "Worker",
       avatarPresetId: "gemini",
+      botId: "historical-bot",
     });
     expect(report("agent-run-snapshot")?.to).toMatchObject({
       label: "Run Lead",
       avatarPresetId: "gemini",
     });
     expect(directive("agent-thread-fallback")?.from).toMatchObject({
+      label: "Coordinator",
+      role: "coordinator",
+      model: "gpt-5.4",
+      avatarUrl: null,
+      botId: null,
+      avatarPresetId: null,
+      badgeText: null,
+      accentColor: null,
+    });
+    expect(directive("agent-thread-fallback")?.from).not.toMatchObject({
       label: "Current Lead",
-      avatarPresetId: "deepseek",
+    });
+    expect(report("agent-thread-fallback")?.to).toMatchObject({
+      label: "Coordinator",
+      role: "coordinator",
+      botId: null,
+      avatarPresetId: null,
+      avatarUrl: null,
     });
   });
 });

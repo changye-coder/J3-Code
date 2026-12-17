@@ -5,6 +5,7 @@ import {
   AuthSettingsWriteScope,
   isManagedSettingPath,
   type BotId,
+  type CollaborationBotProfile,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -556,12 +557,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     searchInputRef.current?.focus({ preventScroll: true });
   };
 
-  const handleBotSelect = (botId: string) => {
-    const bot = enabledBots.find((candidate) => candidate.id === botId);
-    if (bot === undefined) return;
-    props.botPicker?.onBotSelect(bot.id);
-  };
-
   const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites" | "bots") => {
     setSelectedInstanceId(instanceId);
     // Focusing the search on touch raises the on-screen keyboard on every provider tap.
@@ -634,6 +629,32 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     if (entry.driverKind !== lockedProvider) return false;
     if (!lockedContinuationGroupKey) return true;
     return entry.continuationGroupKey === lockedContinuationGroupKey;
+  };
+  const botDisabledReason = (bot: CollaborationBotProfile): string | null => {
+    if (bot.modelBinding !== "fixed" || bot.modelSelection === null) return null;
+    const selection = bot.modelSelection;
+    const entry = entryByInstanceId.get(selection.instanceId);
+    if (entry === undefined || !isProviderInstancePickerReady(entry)) {
+      return gt`This Bot's model is unavailable.`;
+    }
+    if (!matchesLockedProvider(entry)) {
+      return gt`${{ provider: entry.displayName }} is unavailable in this thread. Start a new thread to switch providers.`;
+    }
+    const options = modelOptionsByInstance.get(selection.instanceId) ?? [];
+    const option = resolveModelPickerSelectedModel({
+      driverKind: entry.driverKind,
+      model: selection.model,
+      options,
+    });
+    if (option === undefined || option.isUnavailable === true) {
+      return gt`This Bot's model is unavailable.`;
+    }
+    return getModelDisabledReason?.(selection.instanceId, selection.model) ?? null;
+  };
+  const handleBotSelect = (botId: string) => {
+    const bot = enabledBots.find((candidate) => candidate.id === botId);
+    if (bot === undefined || botDisabledReason(bot) !== null) return;
+    props.botPicker?.onBotSelect(bot.id);
   };
 
   const selectableUnavailableInstanceIds = (() => {
@@ -772,10 +793,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const filteredModels = (() => {
     let result = flatModels;
 
-    if (selectedInstanceId === "bots") {
-      return [];
-    }
-
     if (searchQuery.trim()) {
       const candidates =
         lockedProvider !== null ? result.filter((m) => matchesLockedProvider(m)) : result;
@@ -788,6 +805,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         providerDisplayName: model.instanceDisplayName,
         isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
       }));
+    }
+
+    if (selectedInstanceId === "bots") {
+      return [];
     }
 
     if (lockedProvider !== null) {
@@ -831,11 +852,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         .toLowerCase();
       return tokens.every((token) => haystack.includes(token));
     };
-    if (selectedInstanceId === "favorites") {
-      const favoritesOnly = enabledBots.filter((bot) => bot.favorited);
-      return tokens.length > 0 ? favoritesOnly.filter(matches) : favoritesOnly;
-    }
     if (tokens.length > 0) return enabledBots.filter(matches);
+    if (selectedInstanceId === "favorites") return enabledBots.filter((bot) => bot.favorited);
     if (selectedInstanceId === "bots") return enabledBots;
     return [];
   })();
@@ -1238,16 +1256,28 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     ? parseBotPickerBotKey(highlightedModelKeyRef.current)
                     : null;
                   if (highlightedBotId !== null) {
-                    if (highlightedBotId !== activeBotId) handleBotSelect(highlightedBotId);
-                    else props.onFocusEffort();
+                    const highlightedBot =
+                      highlightedBotId === activeBotId
+                        ? undefined
+                        : enabledBots.find((candidate) => candidate.id === highlightedBotId);
+                    if (
+                      highlightedBot !== undefined &&
+                      botDisabledReason(highlightedBot) === null
+                    ) {
+                      handleBotSelect(highlightedBotId);
+                      return;
+                    }
+                    props.onFocusEffort();
                     return;
                   }
                   const highlighted = highlightedModelKeyRef.current
                     ? parseModelPickerModelKey(highlightedModelKeyRef.current)
                     : null;
+                  const activeIsPlainModel =
+                    activeBotId === null && highlightedModelKeyRef.current === activeModelKey;
                   const pickedNew =
                     highlighted !== null &&
-                    highlightedModelKeyRef.current !== activeModelKey &&
+                    !activeIsPlainModel &&
                     handleModelSelect(highlighted.slug, highlighted.instanceId) !== null;
                   if (!pickedNew) props.onFocusEffort();
                   return;
@@ -1306,6 +1336,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                       onToggleFavorite={toggleFavoriteBot}
                       instanceEntries={instanceEntries}
                       modelOptionsByInstance={modelOptionsByInstance}
+                      disabledReason={botDisabledReason(bot)}
                     />
                   );
                 }

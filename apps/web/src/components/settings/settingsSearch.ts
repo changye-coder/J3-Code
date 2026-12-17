@@ -15,6 +15,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
+import { shouldShowBotModeRow } from "./botModeRowLogic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
@@ -1889,6 +1890,49 @@ interface AutoSettlementSearchEnvironment {
   readonly environmentId: EnvironmentId;
   readonly connection: { readonly phase: EnvironmentConnectionPhase };
   readonly serverConfig: object | null;
+}
+
+export function getBotModeSearchAvailability(
+  environments: readonly AutoSettlementSearchEnvironment[],
+  requirement: "enabled" | "supported",
+  scope?: Pick<ResolvedSettingsScope, "kind" | "environmentIds">,
+) {
+  type BotModeConfig = {
+    readonly environment?: { readonly capabilities?: { readonly botMode?: boolean } };
+    readonly settings?: { readonly botModeEnabled?: boolean };
+  };
+  const configOf = (environment: AutoSettlementSearchEnvironment): BotModeConfig | null =>
+    environment.serverConfig as BotModeConfig | null;
+  const isConnected = (environment: AutoSettlementSearchEnvironment) =>
+    environment.connection.phase === "connected" && environment.serverConfig !== null;
+  const supportsBotMode = (environment: AutoSettlementSearchEnvironment) =>
+    isConnected(environment) && configOf(environment)?.environment?.capabilities?.botMode === true;
+  const isEnabled = (environment: AutoSettlementSearchEnvironment) =>
+    supportsBotMode(environment) && configOf(environment)?.settings?.botModeEnabled === true;
+  const matchesRequirement = requirement === "supported" ? supportsBotMode : isEnabled;
+  const eligible = environments.filter(matchesRequirement);
+  const eligibleEnvironmentIds = eligible.map((environment) => environment.environmentId);
+  const selectedConnected = environments.filter(
+    (environment) =>
+      isConnected(environment) &&
+      scope?.environmentIds.includes(environment.environmentId) === true,
+  );
+  const isTargetAvailable =
+    scope !== undefined &&
+    scope.kind !== "unavailable" &&
+    (requirement === "supported"
+      ? shouldShowBotModeRow({
+          scopeKind: scope.kind,
+          connectedEnvironments: selectedConnected.map((environment) => ({
+            serverConfig: configOf(environment) as {
+              readonly environment: {
+                readonly capabilities: { readonly botMode?: boolean | undefined };
+              };
+            } | null,
+          })),
+        })
+      : selectedConnected.length > 0 && selectedConnected.every(isEnabled));
+  return { eligibleEnvironmentIds, isTargetAvailable };
 }
 
 export function getThreadAutoSettlementSearchAvailability(

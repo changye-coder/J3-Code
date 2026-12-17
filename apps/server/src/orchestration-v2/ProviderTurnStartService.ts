@@ -1791,12 +1791,16 @@ export const layer: Layer.Layer<
         });
       }
       const botId = run.botId === undefined ? projection.thread.botId : run.botId;
-      const botSettings = botId == null ? undefined : yield* serverSettings.getSettings;
-      const bot =
-        botSettings?.botModeEnabled && botId != null
-          ? botSettings.collaboration.bots[botId]
-          : undefined;
-      const activeBot = bot?.enabled ? bot : undefined;
+      const resolveActiveBot =
+        botId == null
+          ? Effect.undefined
+          : serverSettings.getSettings.pipe(
+              Effect.map((settings) => {
+                const bot = settings.collaboration.bots[botId];
+                return settings.botModeEnabled && bot?.enabled ? bot : undefined;
+              }),
+            );
+      let activeBot = yield* resolveActiveBot;
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -2283,8 +2287,19 @@ export const layer: Layer.Layer<
           const sourceBusy = sourceProjection.runs.some(
             (candidate) => candidate.ordinal > sourceRun.ordinal && isActiveRun(candidate),
           );
+          const sourceMessage = (yield* projectionStore.getThreadRecords(
+            nativeForkTransfer.sourceThreadId,
+            ["messages"],
+            { messageIds: [sourceRun.userMessageId] },
+          )).messages.find((message) => message.id === sourceRun.userMessageId);
+          // A deferred fork can outlive the Bot that authorized native history at dispatch.
+          activeBot = yield* resolveActiveBot;
+          const sourceBotId =
+            sourceRun.botId === undefined ? sourceProviderTurn?.botId : sourceRun.botId;
+          const identityChanged = (sourceBotId ?? null) !== (activeBot?.id ?? null);
           let nativeForkFailure: string | undefined;
           if (
+            !identityChanged &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(
@@ -2303,11 +2318,6 @@ export const layer: Layer.Layer<
                 )
                 .map((attempt) => attempt.id),
             );
-            const sourceMessage = (yield* projectionStore.getThreadRecords(
-              nativeForkTransfer.sourceThreadId,
-              ["messages"],
-              { messageIds: [sourceRun.userMessageId] },
-            )).messages.find((message) => message.id === sourceRun.userMessageId);
             const forked = yield* Effect.result(
               session.forkThread({
                 sourceProviderThread,
@@ -2348,7 +2358,7 @@ export const layer: Layer.Layer<
               ])),
             };
           }
-          const nativeForkFailed = nativeForkFailure !== undefined;
+          const requireFreshSession = identityChanged || nativeForkFailure !== undefined;
           const sourceItems = yield* ContextHandoffService.readForkHistoryItems(
             projectionStore,
             sourceProjection,
@@ -2380,11 +2390,11 @@ export const layer: Layer.Layer<
               modelSelection: run.modelSelection,
               runtimePolicy: resolvedRuntimePolicy,
               providerSessionId,
-              existingProviderThread: nativeForkFailed
+              existingProviderThread: requireFreshSession
                 ? { ...providerThread, nativeThreadRef: null, forkedFrom: null }
                 : { ...providerThread, forkedFrom: null },
               // The failed fork may have left the adapter's session half-switched.
-              ...(nativeForkFailed ? { forceNewNativeThread: true } : {}),
+              ...(requireFreshSession ? { forceNewNativeThread: true } : {}),
             }),
           );
           if (loaded === undefined) return undefined;
@@ -3103,7 +3113,13 @@ export const layer: Layer.Layer<
             compact || slashCommand || !activeBot || !botMemory
               ? ""
               : yield* botMemory
-                  .prompt(targetThread.id, activeBot, projection.thread.projectId, freshIdentity)
+                  .prompt(
+                    targetThread.id,
+                    activeBot,
+                    projection.thread.projectId,
+                    freshIdentity,
+                    run.ordinal,
+                  )
                   .pipe(
                     Effect.mapError(
                       (cause) =>

@@ -260,6 +260,7 @@ function botThread(id: string, botId: string | null) {
 function BotMenu(props: {
   readonly thread: EnvironmentThreadShell;
   readonly settings?: UnifiedSettings;
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) {
   const { onProviderModelSelectStable, onBotSelectStable } = useComposerSelection({
     environmentId,
@@ -269,7 +270,7 @@ function BotMenu(props: {
     activeRuntime: null,
     activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
     settings: props.settings ?? botSettings,
-    providerStatuses: providers,
+    providerStatuses: props.providers ?? providers,
     lockedProvider: null,
     supportsProviderSwitchingViaHandoff: true,
     multipleModelSelections: null,
@@ -332,6 +333,73 @@ it("selecting an auto-dispatch Bot keeps the current model and only binds the Bo
   };
   expect(call.input).toMatchObject({ threadId: thread.id, botId: "helper-bot" });
   expect(call.input).not.toHaveProperty("modelSelection");
+});
+
+it("applies a fixed Bot's options when its bound model matches the current model", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const reasoningProviders: ReadonlyArray<ServerProvider> = providers.map((provider) => ({
+    ...provider,
+    models: provider.models.map((model) => ({
+      ...model,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            type: "select" as const,
+            options: [
+              { id: "medium", label: "Medium", isDefault: true },
+              { id: "high", label: "High" },
+            ],
+            currentValue: "medium",
+          },
+        ],
+      },
+    })),
+  }));
+  const thread = {
+    ...botThread("thread-bot-same-model-options", null),
+    modelSelection: createModelSelection(cursor, "auto-smart", [
+      { id: "reasoningEffort", value: "medium" },
+    ]),
+  } as EnvironmentThreadShell;
+  const settings: UnifiedSettings = {
+    ...botSettings,
+    collaboration: {
+      ...botSettings.collaboration,
+      bots: {
+        ...botSettings.collaboration.bots,
+        "lead-bot": botProfile({
+          id: "lead-bot",
+          modelSelection: {
+            instanceId: cursor,
+            model: "auto-smart",
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+        }),
+      },
+    },
+  };
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <BotMenu thread={thread} settings={settings} providers={reasoningProviders} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Select lead Bot" }).click();
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  expect(setModelSelection.mock.calls[0]?.[0]).toMatchObject({
+    environmentId,
+    input: {
+      threadId: thread.id,
+      botId: "lead-bot",
+      modelSelection: {
+        instanceId: cursor,
+        model: "auto-smart",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    },
+  });
 });
 
 it("picking a plain model while a Bot is active clears the Bot binding", async () => {

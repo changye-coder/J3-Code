@@ -138,7 +138,11 @@ import {
   pendingModelAfterPress,
   searchCatalogModels,
   providerSectionIsCollapsed,
+  botPickerUnavailableReason,
+  isValidFixedBotQueuedEditSelection,
+  type BotPickerUnavailableReason,
 } from "./thread-settings-sheet-state";
+import { selectableModelOptionForBotSelection } from "../../lib/newTaskBot";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -317,6 +321,7 @@ export interface ThreadSettingsBotPickerEntry {
   readonly driver: string | null;
   readonly modelLabel: string | undefined;
   readonly provider: MobileBotAvatarProvider | null;
+  readonly unavailableReason?: BotPickerUnavailableReason | null;
 }
 
 type ThreadSettingsSessionProps = {
@@ -326,6 +331,7 @@ type ThreadSettingsSessionProps = {
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
+  readonly lockedModelSelection?: ModelSelection | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
   readonly reportedModelSelection?: ModelSelection | null;
@@ -404,12 +410,15 @@ function ThreadSettingsSessionProvider(
   const pendingFavorites = useRef(
     new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
   );
-  const isApplied = (option: ModelOption) =>
+  const selectedBotId = props.selectedBotId ?? null;
+  const matchesSelectedModel = (option: ModelOption) =>
     option.selection.instanceId === props.selectedModel?.instanceId &&
     option.selection.model === props.selectedModel.model;
+  const isApplied = (option: ModelOption) => selectedBotId === null && matchesSelectedModel(option);
   const needsHiddenSelection =
-    props.selectedModel && !props.providerGroups.some((group) => group.models.some(isApplied));
-  const providerGroups =
+    props.selectedModel &&
+    !props.providerGroups.some((group) => group.models.some(matchesSelectedModel));
+  const rawProviderGroups =
     needsHiddenSelection && config
       ? groupByProvider(
           buildModelOptions(
@@ -418,9 +427,21 @@ function ThreadSettingsSessionProvider(
             props.lockedProviderInstanceId,
             props.projectId,
             true,
-          ).filter((model) => !model.isHidden || isApplied(model)),
+          ).filter((model) => !model.isHidden || matchesSelectedModel(model)),
         )
       : props.providerGroups;
+  const lockedModelSelection = props.lockedModelSelection ?? null;
+  const providerGroups = lockedModelSelection
+    ? rawProviderGroups.map((group) => ({
+        ...group,
+        models: group.models.map((model) =>
+          model.selection.instanceId === lockedModelSelection.instanceId &&
+          model.selection.model === lockedModelSelection.model
+            ? model
+            : { ...model, isUnavailable: true },
+        ),
+      }))
+    : rawProviderGroups;
   const legacyFavorites = AsyncResult.isSuccess(preferences)
     ? (preferences.value.modelFavorites ?? EMPTY_MODEL_FAVORITES)
     : EMPTY_MODEL_FAVORITES;
@@ -459,7 +480,6 @@ function ThreadSettingsSessionProvider(
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
-  const selectedBotId = props.selectedBotId ?? null;
   const providerByInstance = new Map(
     catalogProviders.map((provider) => [String(provider.instanceId), provider]),
   );
@@ -526,6 +546,12 @@ function ThreadSettingsSessionProvider(
             accentColor: provider.accentColor,
           }
         : null,
+      unavailableReason: botPickerUnavailableReason({
+        modelBinding: bot.modelBinding,
+        modelSelection: bot.modelSelection,
+        lockedProviderInstanceId: props.lockedProviderInstanceId,
+        providerGroups: rawProviderGroups,
+      }),
     };
   });
   const botsModeEnabled =
@@ -635,7 +661,9 @@ function ThreadSettingsSessionProvider(
     () => new Set(),
   );
   const appliedModel =
-    providerGroups.flatMap((group) => group.models).find((option) => isApplied(option)) ?? null;
+    providerGroups
+      .flatMap((group) => group.models)
+      .find((option) => matchesSelectedModel(option)) ?? null;
   const displayedDescriptors =
     props.optionDescriptors ??
     resolveProviderOptionDescriptors({
@@ -726,7 +754,7 @@ function ThreadSettingsSessionProvider(
   };
 
   const pressBot = (bot: ThreadSettingsBotPickerEntry) => {
-    if (!props.onSelectBot) return;
+    if (!props.onSelectBot || bot.unavailableReason) return;
     void Haptics.selectionAsync();
     props.onSelectBot(bot);
     if (!props.onDone) props.onClose();
@@ -876,12 +904,20 @@ function ThreadSettingsBotListRow(props: { readonly bot: ThreadSettingsBotPicker
   const gt = useGT();
   const session = useThreadSettingsSession();
   const selected = session.selectedBotId === props.bot.id;
+  const disabled = Boolean(props.bot.unavailableReason);
   const canToggleFavorite = session.canToggleBotFavorite(props.bot.id);
+  const unavailableLabel =
+    props.bot.unavailableReason === "provider_locked"
+      ? gt`Unavailable in this thread`
+      : props.bot.unavailableReason === "model_unavailable"
+        ? gt`Model unavailable`
+        : null;
   const subtitle = [
     props.bot.role,
     props.bot.modelBinding === "fixed"
       ? (props.bot.modelLabel ?? gt`Fixed model`)
       : gt`Auto dispatch`,
+    unavailableLabel,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -895,8 +931,12 @@ function ThreadSettingsBotListRow(props: { readonly bot: ThreadSettingsBotPicker
       <Pressable
         accessibilityRole="radio"
         accessibilityLabel={[props.bot.name, subtitle].filter(Boolean).join(", ")}
-        accessibilityState={{ checked: selected }}
-        className="min-h-[56px] min-w-0 flex-1 flex-row items-center gap-3 pr-2 active:opacity-70"
+        accessibilityState={{ checked: selected, disabled }}
+        disabled={disabled}
+        className={cn(
+          "min-h-[56px] min-w-0 flex-1 flex-row items-center gap-3 pr-2 active:opacity-70",
+          disabled && "opacity-50",
+        )}
         onPress={() => session.pressBot(props.bot)}
       >
         <BotAvatar
@@ -1659,6 +1699,7 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
+  const isQueuedEdit = queuedRunEdit !== null && draftKey !== threadKey;
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1668,7 +1709,29 @@ export function ExistingThreadSettingsRouteScreen({
     selectedEnvironmentRuntime?.serverConfig ?? null,
     selectedThreadCwd,
   );
-  const modelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
+  const rawModelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
+  const activeThreadBot =
+    selectedThread.botId != null && serverConfig?.settings.botModeEnabled === true
+      ? serverConfig.settings.collaboration.bots[selectedThread.botId]
+      : undefined;
+  const queuedEditFixedSelection =
+    activeThreadBot?.enabled === true && activeThreadBot.modelBinding === "fixed"
+      ? activeThreadBot.modelSelection
+      : null;
+  const queuedEditLockSelection =
+    isQueuedEdit && activeThreadBot?.enabled === true
+      ? queuedEditFixedSelection !== null
+        ? isValidFixedBotQueuedEditSelection({
+            fixedSelection: queuedEditFixedSelection,
+            threadSelection: selectedThread.modelSelection,
+            draftSelection: rawModelSelection,
+            providers: serverConfig?.providers ?? [],
+          })
+          ? rawModelSelection
+          : queuedEditFixedSelection
+        : rawModelSelection
+      : null;
+  const modelSelection = queuedEditLockSelection ?? rawModelSelection;
   const lockedProviderInstanceId = threadAllowsProviderSwitch({
     thread: selectedThread,
     projection: structure?.projection,
@@ -1691,29 +1754,48 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
+      {...(queuedEditLockSelection ? { lockedModelSelection: queuedEditLockSelection } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
       selectedBotId={selectedThread.botId ?? null}
-      onSelectBot={(bot) => {
-        if (bot.modelSelection) {
-          rememberModelOptions(
-            bot.modelSelection.instanceId,
-            bot.modelSelection.model,
-            bot.modelSelection.options ?? [],
-          );
-          selectThreadBot(route.params, bot.id, bot.modelSelection);
-        } else {
-          selectThreadBot(route.params, bot.id);
-        }
-      }}
+      {...(isQueuedEdit
+        ? {}
+        : {
+            onSelectBot: (bot: ThreadSettingsBotPickerEntry) => {
+              if (bot.modelSelection) {
+                rememberModelOptions(
+                  bot.modelSelection.instanceId,
+                  bot.modelSelection.model,
+                  bot.modelSelection.options ?? [],
+                );
+                selectThreadBot(route.params, bot.id, bot.modelSelection);
+              } else {
+                selectThreadBot(route.params, bot.id);
+              }
+            },
+          })}
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) => {
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
         rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+        if (isQueuedEdit) {
+          if (
+            queuedEditLockSelection &&
+            (selection.instanceId !== queuedEditLockSelection.instanceId ||
+              selection.model !== queuedEditLockSelection.model)
+          ) {
+            return;
+          }
+          updateModelSelection(selection);
+          return;
+        }
+        if (selectedThread.botId != null) {
+          selectThreadBot(route.params, null, selection);
+          return;
+        }
         updateModelSelection(selection);
-        if (selectedThread.botId != null) selectThreadBot(route.params, null);
       }}
       restoreSelection={withRememberedModelOptions}
       onUpdateOptionSelections={(options) => {
@@ -1728,6 +1810,7 @@ export function ExistingThreadSettingsRouteScreen({
 }
 
 export function NewTaskThreadSettingsRouteScreen() {
+  const gt = useGT();
   const flow = useNewTaskFlow();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
 
@@ -1741,10 +1824,18 @@ export function NewTaskThreadSettingsRouteScreen() {
       selectedBotId={flow.selectedBotId}
       onSelectBot={(bot) => {
         if (bot.modelBinding === "fixed" && bot.modelSelection) {
-          flow.setSelectedModelKey(
-            `${bot.modelSelection.instanceId}:${bot.modelSelection.model}`,
-            bot.modelSelection.options,
+          const option = selectableModelOptionForBotSelection(
+            flow.modelOptions,
+            bot.modelSelection,
           );
+          if (!option) {
+            Dialog.alert(
+              gt`Model unavailable`,
+              gt`Set up this provider on web or desktop, or select another model.`,
+            );
+            return;
+          }
+          flow.setSelectedModelKey(option.key, bot.modelSelection.options);
         }
         flow.setSelectedBotId(bot.id);
       }}

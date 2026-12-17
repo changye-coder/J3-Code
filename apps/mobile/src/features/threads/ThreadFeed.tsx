@@ -17,7 +17,11 @@ import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
-import { BotAvatar, botAvatarPixelSizeForChat } from "../../components/BotAvatar";
+import {
+  BotAvatar,
+  botAvatarPixelSizeForChat,
+  type MobileBotAvatarProvider,
+} from "../../components/BotAvatar";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -105,6 +109,7 @@ import {
   type RunId,
   type ScheduledTaskId,
   type ScopedThreadRef,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -375,6 +380,7 @@ import {
 } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
@@ -483,6 +489,8 @@ export interface ThreadFeedProps {
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
   readonly environmentId: EnvironmentId;
   readonly botChatAvatarSize?: BotChatAvatarSize | undefined;
+  readonly botProvider?: MobileBotAvatarProvider | null | undefined;
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
   readonly threadId: ThreadId;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
   readonly detailRef: ScopedThreadRef | null;
@@ -2189,12 +2197,22 @@ function RunFoldButton({
   );
 }
 
+function mobileBotAvatarProvider(provider: ServerProvider): MobileBotAvatarProvider {
+  return {
+    driver: provider.driver,
+    iconUrl: provider.iconUrl,
+    displayName: provider.displayName,
+    accentColor: provider.accentColor,
+  };
+}
+
 function renderFeedEntry(
   info: { item: ThreadFeedRow; index: number },
   props: Pick<
     ThreadFeedProps,
     | "environmentId"
     | "botChatAvatarSize"
+    | "botProvider"
     | "onOpenAgents"
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
@@ -2219,6 +2237,7 @@ function renderFeedEntry(
     readonly unsettledTurnId: RunId | null;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly failedRunIds: ReadonlySet<RunId>;
+    readonly botProviderByRun: ReadonlyMap<RunId, MobileBotAvatarProvider | null>;
     readonly onCancelPendingWorkRowCopy: () => void;
     readonly onCopyWorkRow: (request: WorkRowCopyRequest) => void;
     readonly onToggleWorkGroup: (groupId: string, anchorKey: string) => void;
@@ -2557,6 +2576,10 @@ function renderFeedEntry(
       !assistantTurnStillInProgress &&
       !message.streaming;
     const botSnapshot = message.role === "assistant" ? (message.botSnapshot ?? null) : null;
+    const botProvider =
+      message.runId !== null && props.botProviderByRun.has(message.runId)
+        ? (props.botProviderByRun.get(message.runId) ?? null)
+        : props.botProvider;
 
     if (isUser && props.workflowOpening?.messageId === message.id) {
       return (
@@ -2985,6 +3008,7 @@ function renderFeedEntry(
             <BotAvatar
               environmentId={props.environmentId}
               snapshot={botSnapshot}
+              provider={botProvider}
               size={botAvatarPixelSizeForChat(props.botChatAvatarSize ?? "md")}
             />
             <Text
@@ -3613,6 +3637,22 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
   const workflowOpening = useWorkflowOpening(props.detailRef);
+  const threadStructure = useQuietThreadStructure(props.detailRef);
+  const botProviderByRun = useMemo(() => {
+    const providersByInstance = new Map(
+      (props.providers ?? []).map((provider) => [provider.instanceId, provider] as const),
+    );
+    const map = new Map<RunId, MobileBotAvatarProvider | null>();
+    for (const run of threadStructure?.projection.runs ?? []) {
+      const instanceId = run.modelSelection.instanceId ?? run.providerInstanceId;
+      const provider =
+        instanceId === null || instanceId === undefined
+          ? undefined
+          : providersByInstance.get(instanceId);
+      map.set(run.id, provider === undefined ? null : mobileBotAvatarProvider(provider));
+    }
+    return map;
+  }, [props.providers, threadStructure]);
   const guestShare = useThreadGuestShare(props.detailRef);
   const deviceType = useDeviceType();
   const duoColumns = useNativeWorkspaceColumnsSupported() && isDuoDevice(deviceType);
@@ -5167,6 +5207,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             formatMessageTime,
             environmentId: props.environmentId,
             botChatAvatarSize: props.botChatAvatarSize,
+            botProvider: props.botProvider,
+            botProviderByRun,
             dispatchingMessageId: props.dispatchingMessageId,
             pendingFoldMessageId,
             setupFoldRowId,

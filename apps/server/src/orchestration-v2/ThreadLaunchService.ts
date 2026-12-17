@@ -1574,7 +1574,7 @@ const make = Effect.gen(function* () {
         projectId: input.projectId,
         commandId: input.commandId,
         instanceId: input.modelSelection.instanceId,
-        ...(input.botId ? { autoBotId: input.botId } : {}),
+        ...(input.botId && input.delegatedFrom == null ? { autoBotId: input.botId } : {}),
       });
       // Recover ids from accepted launch receipts before allocating; retries have no client id and new ids collide with receipts.
       const reusableLaunchReceipt =
