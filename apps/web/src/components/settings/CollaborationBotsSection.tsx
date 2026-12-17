@@ -944,7 +944,7 @@ function BotEditorDialog(props: {
   };
 
   const loadMemoryProject = (nextProjectId: ProjectId) => {
-    if (memoryProjectId !== null) {
+    if (memoryProjectId !== null && (projectLoadState === "loaded" || memoryDirty.projectMemory)) {
       projectMemoryCacheRef.current.set(memoryProjectId, {
         value: draft.memory.projectMemory,
         dirty: memoryDirty.projectMemory,

@@ -84,6 +84,8 @@ const WAYLAND_COLOR_MANAGER_FEATURE = "WaylandWpColorManagerV1";
 // Chromium 152 copies a whole font file into shared memory for every variable-font instance
 // it serves (Noto CJK collections are 30-55 MiB each); the legacy font path shares the file.
 const FONT_DATA_SERVICE_FEATURE = "FontDataServiceLinux";
+// Windows native occlusion tracking can leave a tray-hidden frameless window unpainted on show.
+const WINDOWS_NATIVE_OCCLUSION_FEATURE = "CalculateNativeWinOcclusion";
 
 const featureListNames = (value: string | null): ReadonlyArray<string> =>
   (value ?? "").split(",").flatMap((entry) => entry.trim().match(/^\*?([^<:]+)/)?.[1] ?? []);
@@ -146,6 +148,24 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
   return [...(input.disableFeatures === null ? [] : [input.disableFeatures]), ...additions].join(
     ",",
   );
+}
+
+export function resolveWindowsDisableFeaturesSwitch(input: {
+  readonly enableFeatures: string | null;
+  readonly disableFeatures: string | null;
+}): string | null {
+  const enabled = featureListNames(input.enableFeatures);
+  const disabled = featureListNames(input.disableFeatures);
+  if (
+    enabled.includes(WINDOWS_NATIVE_OCCLUSION_FEATURE) ||
+    disabled.includes(WINDOWS_NATIVE_OCCLUSION_FEATURE)
+  ) {
+    return null;
+  }
+  return [
+    ...(input.disableFeatures === null ? [] : [input.disableFeatures]),
+    WINDOWS_NATIVE_OCCLUSION_FEATURE,
+  ].join(",");
 }
 
 export function resolveEarlyLinuxElectronOptions(

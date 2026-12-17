@@ -6,6 +6,7 @@ import {
   restoreEarlyLinuxDeviceScaleFactor,
   resolveEarlyLinuxPasswordStorePreference,
   resolveLinuxDisableFeaturesSwitch,
+  resolveWindowsDisableFeaturesSwitch,
 } from "./DesktopEarlyElectronStartup.ts";
 
 describe("DesktopEarlyElectronStartup", () => {
@@ -83,6 +84,33 @@ describe("DesktopEarlyElectronStartup", () => {
       );
       assert.equal(
         resolveLinuxDisableFeaturesSwitch({ ...session, enableFeatures: "FontDataServiceLinux" }),
+        null,
+      );
+    });
+  });
+
+  describe("resolveWindowsDisableFeaturesSwitch", () => {
+    it("disables CalculateNativeWinOcclusion while preserving existing disable-features and explicit enables", () => {
+      assert.equal(
+        resolveWindowsDisableFeaturesSwitch({ enableFeatures: null, disableFeatures: null }),
+        "CalculateNativeWinOcclusion",
+      );
+      assert.equal(
+        resolveWindowsDisableFeaturesSwitch({ enableFeatures: null, disableFeatures: "Foo" }),
+        "Foo,CalculateNativeWinOcclusion",
+      );
+      assert.equal(
+        resolveWindowsDisableFeaturesSwitch({
+          enableFeatures: null,
+          disableFeatures: "Foo,CalculateNativeWinOcclusion",
+        }),
+        null,
+      );
+      assert.equal(
+        resolveWindowsDisableFeaturesSwitch({
+          enableFeatures: "CalculateNativeWinOcclusion",
+          disableFeatures: null,
+        }),
         null,
       );
     });

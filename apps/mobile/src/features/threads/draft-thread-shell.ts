@@ -1,5 +1,6 @@
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type {
+  BotId,
   CollaborationConfirmationPolicy,
   EnvironmentId,
   ThreadId,
@@ -22,6 +23,7 @@ export function draftThreadShell(
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
     readonly collaborationPolicy?: CollaborationConfirmationPolicy | null;
+    readonly botId?: BotId | null;
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
@@ -40,6 +42,7 @@ export function draftThreadShell(
     ...(input.collaborationPolicy == null
       ? {}
       : { collaborationPolicy: input.collaborationPolicy }),
+    ...(input.botId == null ? {} : { botId: input.botId }),
     branch: input.branch,
     pullRequests: [],
     worktreePath: input.worktreePath,

@@ -1125,6 +1125,7 @@ export function NewTaskDraftScreen(props: {
       runtimeMode: flow.runtimeMode,
       interactionMode: flow.interactionMode,
       collaborationPolicy: flow.collaborationPolicy,
+      botId: flow.selectedBotId,
       branch: flow.selectedBranchName,
       worktreePath: flow.selectedWorktreePath,
       createdAt: creationMetadata.createdAt,
