@@ -595,6 +595,77 @@ describe("UsageService", () => {
     }),
   );
 
+  it.effect("counts Codex rollouts moved into archived_sessions exactly once", () =>
+    Effect.gen(function* () {
+      const { home, settings } = yield* setup;
+      const sessions = NodePath.join(home, "codex", "sessions");
+      const archivedSessions = NodePath.join(home, "codex", "archived_sessions");
+      const activePath = NodePath.join(sessions, "2026", "08", "01", "active.jsonl");
+      const movedPath = NodePath.join(archivedSessions, "active.jsonl");
+      const archivedOnlyPath = NodePath.join(archivedSessions, "archived-only.jsonl");
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(NodePath.dirname(activePath), { recursive: true });
+        await NodeFSP.mkdir(archivedSessions, { recursive: true });
+        await NodeFSP.writeFile(
+          activePath,
+          [
+            { type: "session_meta", payload: { id: "codex-moved-session" } },
+            { type: "turn_context", payload: { model: "gpt-5.6-sol" } },
+            {
+              type: "event_msg",
+              timestamp: "2026-08-01T10:00:00Z",
+              payload: {
+                type: "token_count",
+                info: {
+                  last_token_usage: { input_tokens: 100, output_tokens: 11 },
+                  total_token_usage: { input_tokens: 100, output_tokens: 11 },
+                },
+              },
+            },
+          ]
+            .map((line) => encodeUnknownJsonString(line))
+            .join("\n") + "\n",
+        );
+        await NodeFSP.writeFile(
+          archivedOnlyPath,
+          [
+            { type: "session_meta", payload: { id: "codex-archived-only-session" } },
+            { type: "turn_context", payload: { model: "gpt-5.6-sol" } },
+            {
+              type: "token_usage_record",
+              timestamp: "2026-08-01T11:00:00Z",
+              payload: {
+                response_id: "resp-archived-only",
+                usage: { input_tokens: 200, output_tokens: 19 },
+              },
+            },
+          ]
+            .map((line) => encodeUnknownJsonString(line))
+            .join("\n") + "\n",
+        );
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const beforeMove = yield* service.readSummary(WINDOW);
+        assert.strictEqual(totalOutputTokens(beforeMove), 30);
+
+        // Archiving moves a previously scanned rollout from sessions/ into archived_sessions/.
+        yield* Effect.promise(() => NodeFSP.rename(activePath, movedPath));
+        const afterMove = yield* service.readSummary(WINDOW);
+        assert.strictEqual(totalOutputTokens(afterMove), 30);
+        assert.strictEqual(
+          afterMove.buckets
+            .filter((bucket) => bucket.provider === "codex")
+            .reduce((sum, bucket) => sum + bucket.totals.outputTokens, 0),
+          30,
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "usage-archived-codex", home, settings })),
+      );
+    }),
+  );
+
   it.effect(
     "repairs initial Codex prices after unchanged-file retries, persists evidence and corrections, and honors later native tiers",
     () =>
