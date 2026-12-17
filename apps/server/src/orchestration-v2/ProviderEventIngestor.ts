@@ -613,7 +613,9 @@ export const layer: Layer.Layer<
                   threadId: offered.id,
                   payload:
                     existing === null
-                      ? offered
+                      ? offered.botId != null && offered.lineage.relationshipToParent === "subagent"
+                        ? { ...offered, botId: null, botSnapshot: null }
+                        : offered
                       : {
                           ...existing,
                           title: offered.title,

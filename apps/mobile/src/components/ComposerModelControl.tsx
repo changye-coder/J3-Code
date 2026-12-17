@@ -1,4 +1,9 @@
-import type { ModelSelection, ProviderDriverKind } from "@t3tools/contracts";
+import type {
+  BotAvatarConfig,
+  EnvironmentId,
+  ModelSelection,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,
@@ -6,11 +11,22 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
+import { BotAvatar, type MobileBotAvatarProvider } from "./BotAvatar";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
 
 export function ComposerModelControl(props: {
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly activeBot?: {
+    readonly name: string;
+    readonly role: string;
+    readonly avatar: BotAvatarConfig;
+    readonly badgeText?: string | null | undefined;
+    readonly model?: string | null | undefined;
+    readonly driver?: string | null | undefined;
+    readonly provider?: MobileBotAvatarProvider | null | undefined;
+  } | null;
   readonly modelOption: ModelOption | null;
   readonly selection: ModelSelection | null;
   readonly provider: ProviderDriverKind | undefined;
@@ -42,21 +58,26 @@ export function ComposerModelControl(props: {
       ).label
     : "";
   const badge = props.modelOption?.providerBadge;
-  const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
-  const providerNameLabel = badge
-    ? providerInstanceNameLabel({
-        provider: props.modelOption?.providerDriver,
-        iconUrl: props.modelOption?.providerIconUrl,
-        displayName: badge.displayName,
-        showBadge: badge.showBadge,
-      })
-    : null;
-  const shortLabel = props.modelOption?.shortName ?? label;
+  const activeBot = props.activeBot ?? null;
+  const modelLabel = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
+  const label = activeBot ? activeBot.name : modelLabel;
+  const providerNameLabel =
+    activeBot === null && badge
+      ? providerInstanceNameLabel({
+          provider: props.modelOption?.providerDriver,
+          iconUrl: props.modelOption?.providerIconUrl,
+          displayName: badge.displayName,
+          showBadge: badge.showBadge,
+        })
+      : null;
+  const shortLabel = props.modelOption?.shortName ?? modelLabel;
   return (
     <ComposerInlineControl
       accessibilityLabel={[
         gt`Model and reasoning settings`,
-        label,
+        activeBot?.name ?? label,
+        activeBot?.role ?? null,
+        activeBot === null ? label : null,
         badge?.showBadge ? badge.displayName : null,
         summary,
       ]
@@ -66,7 +87,17 @@ export function ComposerModelControl(props: {
       disabled={props.disabled}
       emphasized
       renderIcon={(size) =>
-        badge?.showBadge ? (
+        activeBot !== null ? (
+          <BotAvatar
+            environmentId={props.environmentId}
+            avatar={activeBot.avatar}
+            badgeText={activeBot.badgeText}
+            model={activeBot.model}
+            driver={activeBot.driver}
+            provider={activeBot.provider}
+            size={Math.max(16, size)}
+          />
+        ) : badge?.showBadge ? (
           <ProviderInstanceIcon
             iconUrl={props.modelOption?.providerIconUrl}
             provider={props.modelOption?.providerDriver}
@@ -84,7 +115,7 @@ export function ComposerModelControl(props: {
           />
         )
       }
-      label={providerNameLabel ?? shortLabel}
+      label={activeBot !== null ? activeBot.name : (providerNameLabel ?? shortLabel)}
       labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
       iconOnly={props.iconOnly}
       suffixWidth={providerNameLabel ? 96 : undefined}

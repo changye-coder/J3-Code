@@ -1,5 +1,6 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type BotId,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -21,6 +22,9 @@ import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { BotAvatar } from "../BotAvatar";
+import { botAvatarProviderFromEntry, resolveBotProfileBadges } from "../botDisplay";
+import type { BotPickerConfig } from "./botPickerTypes";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
@@ -130,6 +134,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  botPicker?: BotPickerConfig | undefined;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -161,6 +166,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
+  const enabledBots = props.botPicker?.bots.filter((bot) => bot.enabled) ?? [];
+  const showBots = props.botPicker !== undefined && enabledBots.length > 0;
+  const requestedBotId = showBots ? (props.botPicker?.activeBotId ?? null) : null;
+  const activeBot =
+    requestedBotId === null ? null : (enabledBots.find((bot) => bot.id === requestedBotId) ?? null);
+  const botBadges = showBots
+    ? resolveBotProfileBadges(enabledBots, props.instanceEntries)
+    : new Map<string, string | null>();
+  const activeBotEntry =
+    activeBot?.modelSelection === null || activeBot?.modelSelection === undefined
+      ? activeEntry
+      : (props.instanceEntries.find(
+          (entry) => entry.instanceId === activeBot.modelSelection?.instanceId,
+        ) ?? activeEntry);
 
   const activeInstanceId = props.activeInstanceId;
   const selectedInstanceOptions = props.modelOptionsByInstance.get(activeInstanceId) ?? [];
@@ -174,16 +193,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
       ? undefined
       : selectedInstanceOptions[0]);
-  const triggerTitle = selectedModel
+  const modelTriggerTitle = selectedModel
     ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
     : props.model === ANTIGRAVITY_DEFAULT_MODEL
       ? gt`Choose model`
       : props.model || gt`Choose model`;
+  const triggerTitle = activeBot ? activeBot.name : modelTriggerTitle;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt`${{ model }} (Unavailable)` : model;
-  const triggerLabel = selectedModel
+  const modelTriggerLabel = selectedModel
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
-    : triggerTitle;
+    : modelTriggerTitle;
+  const triggerLabel = activeBot ? activeBot.name : modelTriggerLabel;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
@@ -234,30 +255,46 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     // The column renders the new model's levels on commit.
     window.requestAnimationFrame(() => focusEffort("levels"));
   };
+  const handleBotSelect = (botId: BotId) => {
+    if (props.disabled || !showBots) return;
+    props.botPicker?.onBotSelect(botId);
+    if (!docked) {
+      setIsMenuOpen(false);
+      return;
+    }
+    // The column renders the Bot's bound model levels (or the auto-dispatch notice) on commit.
+    window.requestAnimationFrame(() => focusEffort("levels"));
+  };
 
   const shortcutLabel = props.keybindings
     ? shortcutLabelForCommand(props.keybindings, "modelPicker.toggle")
     : null;
-  const selectedEntries = props.selectedModels?.map((selection) => {
-    const entry = props.instanceEntries.find(
-      (candidate) => candidate.instanceId === selection.instanceId,
-    );
-    const model = resolveModelPickerSelectedModel({
-      driverKind: entry?.driverKind,
-      model: selection.model,
-      options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
-    });
-    return {
-      ...selection,
-      entry,
-      label: model
-        ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
-        : selection.model,
-      fullLabel: model
-        ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
-        : selection.model,
-    };
-  });
+  const selectedEntries =
+    activeBot !== null
+      ? undefined
+      : props.selectedModels?.map((selection) => {
+          const entry = props.instanceEntries.find(
+            (candidate) => candidate.instanceId === selection.instanceId,
+          );
+          const model = resolveModelPickerSelectedModel({
+            driverKind: entry?.driverKind,
+            model: selection.model,
+            options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
+          });
+          return {
+            ...selection,
+            entry,
+            label: model
+              ? withUnavailable(
+                  getTriggerDisplayModelName(model, entry?.driverKind),
+                  model.isUnavailable,
+                )
+              : selection.model,
+            fullLabel: model
+              ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
+              : selection.model,
+          };
+        });
   const multipleLabel = selectedEntries
     ? selectedEntries.length === 0
       ? gt`Choose models`
@@ -284,11 +321,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
-  const triggerTooltipContent = [
-    props.triggerLabel ?? allModelNames ?? triggerLabel,
-    props.triggerDetail,
-    shortcutLabel,
-  ]
+  const triggerTooltipContent = (
+    activeBot
+      ? [activeBot.name, activeBot.role, props.triggerDetail, shortcutLabel]
+      : [props.triggerLabel ?? allModelNames ?? triggerLabel, props.triggerDetail, shortcutLabel]
+  )
     .filter(Boolean)
     .join(" · ");
 
@@ -339,6 +376,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           : (props.getModelDisabledReason?.(instanceId, model) ?? null)
       }
       onInstanceModelChange={handleInstanceModelChange}
+      {...(showBots && props.botPicker
+        ? {
+            botPicker: {
+              ...props.botPicker,
+              activeBotId: activeBot?.id ?? null,
+              onBotSelect: handleBotSelect,
+            },
+          }
+        : {})}
       {...(docked
         ? {
             docked,
@@ -432,6 +478,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </span>
               ) : null}
             </span>
+          ) : activeBot && props.triggerLabel === undefined ? (
+            <span data-chat-provider-model-picker-icon className="contents">
+              <BotAvatar
+                environmentId={props.environmentId}
+                avatar={activeBot.avatar}
+                badgeText={botBadges.get(activeBot.id) ?? activeBot.avatar.badgeText ?? null}
+                model={activeBot.modelSelection?.model ?? props.model}
+                driverKind={activeBotEntry?.driverKind}
+                provider={
+                  activeBotEntry === null ? null : botAvatarProviderFromEntry(activeBotEntry)
+                }
+                size={size === "xs" ? "xs" : "sm"}
+              />
+            </span>
           ) : activeEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
@@ -462,6 +522,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
+          {activeBot &&
+          props.triggerLabel === undefined &&
+          props.triggerSuffix != null &&
+          props.triggerSuffix !== false ? (
+            <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+              ·
+            </span>
+          ) : null}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
@@ -492,7 +560,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+          <DockedPickerContext value={{ modelLabel: activeBot ? activeBot.name : triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
@@ -509,6 +577,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     searchInputRef.current?.focus();
                   }}
                 >
+                  {activeBot?.modelBinding === "auto" ? (
+                    <div className="shrink-0 border-b border-border/70 px-3 py-2 text-muted-foreground text-xs leading-snug">
+                      {gt`Auto-dispatch picks the best available model for each task.`}
+                    </div>
+                  ) : null}
                   {props.effortColumn}
                 </div>
               </div>

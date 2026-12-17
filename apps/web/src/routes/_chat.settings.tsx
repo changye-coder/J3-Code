@@ -24,6 +24,7 @@ import {
   validateSettingsRouteSearch,
 } from "../components/settings/settingsScopeNavigation";
 import {
+  getBotModeSearchAvailability,
   getSettingsSearchTargetScope,
   getThreadAutoSettlementSearchAvailability,
   isSettingsSearchScopeAvailable,
@@ -73,8 +74,14 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
           ),
       }
     : null;
+  const botModeAvailability = searchTarget?.botModeOnly
+    ? getBotModeSearchAvailability(environments, "enabled", scope)
+    : searchTarget?.botModeSupportedOnly
+      ? getBotModeSearchAvailability(environments, "supported", scope)
+      : null;
   const targetAvailability =
     agentFeedbackAvailability ??
+    botModeAvailability ??
     (searchTarget?.requiresThreadAutoSettlement
       ? getThreadAutoSettlementSearchAvailability(environments, scope)
       : null);

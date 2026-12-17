@@ -175,6 +175,7 @@ export interface McpInvocationScope {
   readonly workflows?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
+  readonly botMode?: boolean;
   /**
    * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -221,6 +222,11 @@ export const hiddenFromSubagents = (): boolean => {
   return scope?.thread?.subagent !== true;
 };
 
+export const botThreadOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.botMode === true && scope.thread !== undefined;
+};
 /**
  * `McpSchema.EnabledWhen` for tools that act as the calling thread: a client
  * from outside has none. Discovery only; `McpToolAccess` still refuses the

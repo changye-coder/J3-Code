@@ -1,6 +1,12 @@
 import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
+  type BotAvatarConfig,
+  type BotAvatarPresetId,
+  type BotDisplaySnapshot,
+  type BotId,
+  type CollaborationBotProfile,
+  type CollaborationBots,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2RemoteTaskChild,
@@ -14,6 +20,7 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { resolveBotAutoBadges, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
@@ -48,6 +55,10 @@ export interface CollaboratorIdentity {
   readonly model: string | null;
   readonly effort: string | null;
   readonly avatarUrl?: string | null;
+  readonly botId?: BotId | null;
+  readonly avatarPresetId?: BotAvatarPresetId | null;
+  readonly badgeText?: string | null;
+  readonly accentColor?: string | null;
   readonly teammateId?: string | null;
 }
 
@@ -62,7 +73,7 @@ export interface CollaborationMessageInput {
 export interface CollaborationProjectionInput {
   readonly thread: Pick<
     OrchestrationV2ThreadProjection["thread"],
-    "id" | "title" | "providerInstanceId" | "modelSelection"
+    "id" | "title" | "providerInstanceId" | "modelSelection" | "botId" | "botSnapshot"
   >;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
@@ -76,6 +87,8 @@ export interface CollaborationViewInput {
   readonly archivedByItemKey?: ArchivedSubagentsByItemKey | undefined;
   readonly reopenedRemoteTaskIds?: ReadonlySet<NodeId> | undefined;
   readonly isThreadHidden?: ((threadId: ThreadId) => boolean) | undefined;
+  /** Live Bot profiles from server settings; snapshots stay authoritative for history. */
+  readonly bots?: CollaborationBots | undefined;
   readonly resolve?: M | undefined;
   readonly nowMs: number;
 }
@@ -269,6 +282,113 @@ function nonEmpty(value: string | null | undefined): string | null {
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : null;
 }
 
+interface BotIdentityDisplay {
+  readonly label: string | null;
+  readonly role: string | null;
+  readonly botId: BotId | null;
+  readonly avatarPresetId: BotAvatarPresetId | null;
+  readonly avatarUrl: string | null;
+  readonly badgeText: string | null;
+  readonly accentColor: string | null;
+}
+
+function botAvatarConfigFromSnapshot(snapshot: BotDisplaySnapshot): BotAvatarConfig {
+  return {
+    mode:
+      snapshot.avatarPresetId !== undefined
+        ? "preset"
+        : snapshot.customAvatarUrl !== undefined
+          ? "custom"
+          : "model",
+    ...(snapshot.avatarPresetId === undefined ? {} : { presetId: snapshot.avatarPresetId }),
+    ...(snapshot.customAvatarUrl === undefined ? {} : { customDataUrl: snapshot.customAvatarUrl }),
+    ...(snapshot.badgeText === undefined ? {} : { badgeText: snapshot.badgeText }),
+    ...(snapshot.accentColor === undefined ? {} : { accentColor: snapshot.accentColor }),
+  };
+}
+
+function lookupBot(
+  bots: CollaborationBots | undefined,
+  botId: BotId | null,
+): CollaborationBotProfile | undefined {
+  return bots !== undefined && botId !== null && Object.hasOwn(bots, botId)
+    ? bots[botId]
+    : undefined;
+}
+
+function resolveBotIdentityDisplay(input: {
+  readonly botId: BotId | null;
+  readonly snapshot: BotDisplaySnapshot | null;
+  readonly bot: CollaborationBotProfile | undefined;
+  readonly model: string | null;
+  readonly driver: string | null;
+}): BotIdentityDisplay | null {
+  const { botId, snapshot, bot } = input;
+  if (botId === null && snapshot === null && bot === undefined) return null;
+  const snapshotHasAvatar =
+    snapshot !== null &&
+    (snapshot.avatarPresetId !== undefined || snapshot.customAvatarUrl !== undefined);
+  const avatarBase = snapshotHasAvatar
+    ? botAvatarConfigFromSnapshot(snapshot)
+    : (bot?.avatar ??
+      (snapshot !== null ? botAvatarConfigFromSnapshot(snapshot) : { mode: "model" as const }));
+  const badgeText = snapshot?.badgeText ?? bot?.avatar.badgeText;
+  const accentColor = snapshot?.accentColor ?? bot?.avatar.accentColor;
+  const avatar: BotAvatarConfig = {
+    ...avatarBase,
+    ...(badgeText === undefined ? {} : { badgeText }),
+    ...(accentColor === undefined ? {} : { accentColor }),
+  };
+  const resolution = resolveBotAvatarPreset(avatar, {
+    model: input.model,
+    driver: input.driver,
+  });
+  return {
+    label: snapshot?.name ?? bot?.name ?? null,
+    role: snapshot?.role ?? bot?.role ?? null,
+    botId: botId ?? bot?.id ?? null,
+    avatarPresetId:
+      resolution.source === "preset" || resolution.source === "model" ? resolution.presetId : null,
+    avatarUrl: resolution.source === "custom" ? resolution.dataUrl : null,
+    badgeText: badgeText ?? null,
+    accentColor: accentColor ?? null,
+  };
+}
+
+export function hasCollaboratorBotIdentity(
+  identity: Pick<
+    CollaboratorIdentity,
+    "botId" | "avatarPresetId" | "avatarUrl" | "badgeText" | "accentColor"
+  >,
+): boolean {
+  return (
+    (identity.botId ?? null) !== null ||
+    (identity.avatarPresetId ?? null) !== null ||
+    (identity.avatarUrl ?? null) !== null ||
+    (identity.badgeText ?? null) !== null ||
+    (identity.accentColor ?? null) !== null
+  );
+}
+
+function identityAvatarConfig(identity: CollaboratorIdentity): BotAvatarConfig {
+  const badgeText = identity.badgeText ?? undefined;
+  if (identity.avatarUrl !== null && identity.avatarUrl !== undefined) {
+    return {
+      mode: "custom",
+      customDataUrl: identity.avatarUrl,
+      ...(badgeText === undefined ? {} : { badgeText }),
+    };
+  }
+  if (identity.avatarPresetId !== null && identity.avatarPresetId !== undefined) {
+    return {
+      mode: "preset",
+      presetId: identity.avatarPresetId,
+      ...(badgeText === undefined ? {} : { badgeText }),
+    };
+  }
+  return { mode: "model", ...(badgeText === undefined ? {} : { badgeText }) };
+}
+
 function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
   return value === null || value === undefined ? null : DateTime.formatIso(value);
 }
@@ -374,18 +494,32 @@ function buildCoordinator(input: CollaborationViewInput): CollaborationCoordinat
   const { thread } = input.projection;
   const status = coordinatorStatus(input.projection.runs);
   const selection = thread.modelSelection;
+  const model = nonEmpty(selection.model);
+  const botId = thread.botId ?? null;
+  const snapshot = thread.botSnapshot ?? null;
+  const bot = resolveBotIdentityDisplay({
+    botId,
+    snapshot,
+    bot: lookupBot(input.bots, botId),
+    model,
+    driver: null,
+  });
   return {
     id: "coordinator",
     threadId: thread.id,
     identity: {
       kind: "coordinator",
-      label: mFallback(msg("Coordinator")),
-      role: "coordinator",
+      label: bot?.label ?? mFallback(msg("Coordinator")),
+      role: bot?.role ?? "coordinator",
       providerInstanceId: selection.instanceId ?? thread.providerInstanceId ?? null,
       driverKind: null,
-      model: nonEmpty(selection.model),
+      model,
       effort: readSelectedEffortValue(selection),
-      avatarUrl: null,
+      avatarUrl: bot?.avatarUrl ?? null,
+      botId: bot?.botId ?? null,
+      avatarPresetId: bot?.avatarPresetId ?? null,
+      badgeText: bot?.badgeText ?? null,
+      accentColor: bot?.accentColor ?? null,
       teammateId: null,
     },
     status,
@@ -623,6 +757,7 @@ function buildSubagentIdentity(input: {
   readonly shell: OrchestrationV2ThreadShell | null;
   readonly row: ThreadSubagentOverviewRow | undefined;
   readonly selectionShell?: OrchestrationV2ThreadShell | null;
+  readonly bots?: CollaborationBots | undefined;
 }): CollaboratorIdentity {
   const { record, shell, row } = input;
   const selectionShell = input.selectionShell === undefined ? shell : input.selectionShell;
@@ -633,20 +768,34 @@ function buildSubagentIdentity(input: {
     nonEmpty(selection?.model) ??
     null;
   const effort = readSelectedEffortValue(selection ?? undefined);
+  const driverKind = record?.driver ?? null;
+  const botId = record?.botId ?? shell?.botId ?? null;
+  const snapshot = record?.botSnapshot ?? shell?.botSnapshot ?? null;
+  const bot = resolveBotIdentityDisplay({
+    botId,
+    snapshot,
+    bot: lookupBot(input.bots, botId),
+    model,
+    driver: driverKind,
+  });
   return {
     kind: "subagent",
-    label: resolveMemberLabel({ record, shell, row }),
-    role: nonEmpty(record?.specialty) ?? "subagent",
+    label: bot?.label ?? resolveMemberLabel({ record, shell, row }),
+    role: bot?.role ?? nonEmpty(record?.specialty) ?? "subagent",
     providerInstanceId:
       selection?.instanceId ??
       record?.providerInstanceId ??
       shell?.providerInstanceId ??
       selectionShell?.providerInstanceId ??
       null,
-    driverKind: record?.driver ?? null,
+    driverKind,
     model,
     effort,
-    avatarUrl: null,
+    avatarUrl: bot?.avatarUrl ?? null,
+    botId: bot?.botId ?? null,
+    avatarPresetId: bot?.avatarPresetId ?? null,
+    badgeText: bot?.badgeText ?? null,
+    accentColor: bot?.accentColor ?? null,
     teammateId: null,
   };
 }
@@ -880,6 +1029,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       record: latestRecord,
       shell: effectiveShell,
       row,
+      bots: input.bots,
     });
     const elapsedMs = elapsedMsFor({
       status,
@@ -1012,15 +1162,29 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       const model = nonEmpty(member.model) ?? nonEmpty(localShell?.modelSelection.model) ?? null;
       const effort =
         nonEmpty(member.effort) ?? readSelectedEffortValue(localShell?.modelSelection) ?? null;
+      const driverKind = row.rawSubagent?.driver ?? null;
+      const workflowBotId = row.rawSubagent?.botId ?? localShell?.botId ?? null;
+      const workflowSnapshot = row.rawSubagent?.botSnapshot ?? localShell?.botSnapshot ?? null;
+      const workflowBot = resolveBotIdentityDisplay({
+        botId: workflowBotId,
+        snapshot: workflowSnapshot,
+        bot: lookupBot(input.bots, workflowBotId),
+        model,
+        driver: driverKind,
+      });
       const identity: CollaboratorIdentity = {
         kind: "subagent",
-        label: formatSubagentDisplayTitle(member.title),
-        role: nonEmpty(member.role) ?? "subagent",
+        label: workflowBot?.label ?? formatSubagentDisplayTitle(member.title),
+        role: workflowBot?.role ?? nonEmpty(member.role) ?? "subagent",
         providerInstanceId,
-        driverKind: row.rawSubagent?.driver ?? null,
+        driverKind,
         model,
         effort,
-        avatarUrl: null,
+        avatarUrl: workflowBot?.avatarUrl ?? null,
+        botId: workflowBot?.botId ?? null,
+        avatarPresetId: workflowBot?.avatarPresetId ?? null,
+        badgeText: workflowBot?.badgeText ?? null,
+        accentColor: workflowBot?.accentColor ?? null,
         teammateId: null,
       };
       const subagentId = member.id as NodeId;
@@ -1091,11 +1255,50 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       parentNodeIdByKey.set(member.key, descendantRow.rawSubagent?.parentNodeId ?? null);
     }
   }
+  const badgeEntries = [
+    { id: COORDINATOR_NODE_ID, identity: coordinator.identity },
+    ...members.map((member) => ({ id: member.key, identity: member.identity })),
+  ].filter(({ identity }) => hasCollaboratorBotIdentity(identity));
+  const badgeById = new Map(
+    resolveBotAutoBadges(
+      badgeEntries.map(({ id, identity }) => ({
+        id,
+        avatar: identityAvatarConfig(identity),
+        badgeText: identity.badgeText ?? null,
+        model: identity.model,
+        driver: identity.driverKind,
+      })),
+    )
+      .filter((entry) => entry.badgeText !== null)
+      .map((entry) => [entry.id, entry.badgeText] as const),
+  );
+  const resolvedCoordinator = badgeById.has(COORDINATOR_NODE_ID)
+    ? {
+        ...coordinator,
+        identity: {
+          ...coordinator.identity,
+          badgeText: badgeById.get(COORDINATOR_NODE_ID) ?? null,
+        },
+      }
+    : coordinator;
+  const resolvedMembers =
+    badgeById.size === 0
+      ? members
+      : members.map((member) => {
+          if (!badgeById.has(member.key)) return member;
+          return {
+            ...member,
+            identity: {
+              ...member.identity,
+              badgeText: badgeById.get(member.key) ?? null,
+            },
+          };
+        });
   return {
-    coordinator,
+    coordinator: resolvedCoordinator,
     goal,
-    members,
-    memberByKey: new Map(members.map((member) => [member.key, member])),
+    members: resolvedMembers,
+    memberByKey: new Map(resolvedMembers.map((member) => [member.key, member])),
     groups,
     localShellByKey,
     parentNodeIdByKey,
@@ -1189,6 +1392,50 @@ function resolveRunForRecord(
   return candidate;
 }
 
+function resolveTurnCoordinatorIdentity(input: {
+  readonly base: CollaboratorIdentity;
+  readonly record: OrchestrationV2Subagent;
+  readonly run: OrchestrationV2Run | null;
+  readonly runsById: ReadonlyMap<RunId, OrchestrationV2Run>;
+}): CollaboratorIdentity {
+  const runSnapshot =
+    input.record.runId === null
+      ? null
+      : (input.runsById.get(input.record.runId)?.botSnapshot ?? null);
+  const snapshot = input.record.coordinatorBotSnapshot ?? runSnapshot;
+  if (snapshot === null) {
+    const hadBotIdentity = hasCollaboratorBotIdentity(input.base);
+    return {
+      ...input.base,
+      label: hadBotIdentity ? mFallback(msg("Coordinator")) : input.base.label,
+      role: hadBotIdentity ? "coordinator" : input.base.role,
+      avatarUrl: null,
+      botId: null,
+      avatarPresetId: null,
+      badgeText: null,
+      accentColor: null,
+    };
+  }
+  const display = resolveBotIdentityDisplay({
+    botId: null,
+    snapshot,
+    bot: undefined,
+    model: input.base.model,
+    driver: input.base.driverKind,
+  });
+  if (display === null) return input.base;
+  return {
+    ...input.base,
+    label: display.label ?? input.base.label,
+    role: display.role ?? input.base.role,
+    avatarUrl: display.avatarUrl,
+    botId: input.run?.botId ?? null,
+    avatarPresetId: display.avatarPresetId,
+    badgeText: display.badgeText,
+    accentColor: display.accentColor,
+  };
+}
+
 function reportStatusFor(input: {
   readonly status: OrchestrationV2TurnItemStatus;
   readonly attention: CollaborationAttentionKind | null;
@@ -1251,6 +1498,12 @@ export function deriveCollaborationFeed(
         providerInstanceId: modelFields.providerInstanceId,
         driverKind: modelFields.driverKind,
       };
+      const turnCoordinatorIdentity = resolveTurnCoordinatorIdentity({
+        base: coordinator.identity,
+        record,
+        run,
+        runsById,
+      });
       const directiveTimestamp = DateTime.formatIso(record.startedAt ?? record.updatedAt);
       const cleanedPrompt = cleanCollaborationText(record.prompt);
       const directivePreview =
@@ -1265,7 +1518,7 @@ export function deriveCollaborationFeed(
         childThreadId: record.childThreadId,
         memberTurnIndex: turn.turnIndex,
         dispatchKind: turn.dispatchKind,
-        from: coordinator.identity,
+        from: turnCoordinatorIdentity,
         to: turnIdentity,
         model: modelFields.model,
         effort: modelFields.effort,
@@ -1327,7 +1580,7 @@ export function deriveCollaborationFeed(
         childThreadId: record.childThreadId,
         memberTurnIndex: turn.turnIndex,
         from: turnIdentity,
-        to: coordinator.identity,
+        to: turnCoordinatorIdentity,
         status: reportStatus,
         progress: reportActive ? cleanedProgress || null : null,
         remoteChild,

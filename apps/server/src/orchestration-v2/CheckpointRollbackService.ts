@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
+import * as BotMemoryService from "../bots/BotMemoryService.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -133,6 +134,9 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   CheckpointRollbackServiceV2,
   Effect.gen(function* () {
+    const botMemory = Option.getOrUndefined(
+      yield* Effect.serviceOption(BotMemoryService.BotMemoryService),
+    );
     const checkpoints = yield* CheckpointServiceV2;
     const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
     const eventSink = yield* EventSinkV2;
@@ -631,6 +635,13 @@ export const layer: Layer.Layer<
             }
           }
           yield* eventSink.write({ events });
+          if (runsToRollback.length > 0 && botMemory) {
+            const replaced =
+              snapshot.providerThread.id !== providerThread.id ||
+              snapshot.providerThread.nativeThreadRef?.nativeId !==
+                providerThread.nativeThreadRef?.nativeId;
+            botMemory.clearSession(providerThread.id, replaced ? 0 : targetOrdinal);
+          }
         }),
       );
 

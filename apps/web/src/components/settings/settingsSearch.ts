@@ -15,6 +15,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
+import { shouldShowBotModeRow } from "./botModeRowLogic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
@@ -78,6 +79,8 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  readonly botModeOnly?: boolean;
+  readonly botModeSupportedOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -95,6 +98,8 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasBotModeEnvironment?: boolean;
+  readonly hasBotModeEnabledEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -571,6 +576,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg(
         "beta group related threads sidebar machines add to group move to group organize by topic projects forks subagents",
+      ),
+    ],
+  },
+  {
+    id: "bot-mode-beta",
+    title: msg("Bot mode: AI teammates & long-term memory"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    botModeSupportedOnly: true,
+    searchTerms: [
+      msg(
+        "beta bots teammates ai employees long term memory project shared memory soul role avatar dispatch",
       ),
     ],
   },
@@ -1314,6 +1331,29 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["parallel", "concurrency", "workers", "limit", "delegation", "cap"],
   },
   {
+    id: "collaboration-bot-chat-avatar-size",
+    title: msg("Chat avatar size"),
+    to: "/settings/collaboration",
+    botModeOnly: true,
+    searchTerms: [msg("bot avatar size chat small medium large extra large")],
+  },
+  {
+    id: "collaboration-bots",
+    title: msg("Bots"),
+    to: "/settings/collaboration",
+    botModeOnly: true,
+    searchTerms: [
+      msg("bot management teammates profile role soul memory avatar enabled favorite ephemeral"),
+    ],
+  },
+  {
+    id: "collaboration-project-memory",
+    title: msg("Project shared memory"),
+    to: "/settings/collaboration",
+    botModeOnly: true,
+    searchTerms: [msg("project shared memory bot collaboration remember notes")],
+  },
+  {
     id: "collaboration-model-profiles",
     title: msg("Model capability profiles"),
     to: "/settings/collaboration",
@@ -1840,6 +1880,8 @@ export function getSettingsSearchTargetScope(targetId: string) {
         scope: item.scope ?? SETTINGS_CATEGORY_SCOPES[item.to],
         ...(item.requiresThreadAutoSettlement ? { requiresThreadAutoSettlement: true } : {}),
         ...(item.agentFeedbackOnly ? { agentFeedbackOnly: true } : {}),
+        ...(item.botModeOnly ? { botModeOnly: true } : {}),
+        ...(item.botModeSupportedOnly ? { botModeSupportedOnly: true } : {}),
       }
     : null;
 }
@@ -1848,6 +1890,49 @@ interface AutoSettlementSearchEnvironment {
   readonly environmentId: EnvironmentId;
   readonly connection: { readonly phase: EnvironmentConnectionPhase };
   readonly serverConfig: object | null;
+}
+
+export function getBotModeSearchAvailability(
+  environments: readonly AutoSettlementSearchEnvironment[],
+  requirement: "enabled" | "supported",
+  scope?: Pick<ResolvedSettingsScope, "kind" | "environmentIds">,
+) {
+  type BotModeConfig = {
+    readonly environment?: { readonly capabilities?: { readonly botMode?: boolean } };
+    readonly settings?: { readonly botModeEnabled?: boolean };
+  };
+  const configOf = (environment: AutoSettlementSearchEnvironment): BotModeConfig | null =>
+    environment.serverConfig as BotModeConfig | null;
+  const isConnected = (environment: AutoSettlementSearchEnvironment) =>
+    environment.connection.phase === "connected" && environment.serverConfig !== null;
+  const supportsBotMode = (environment: AutoSettlementSearchEnvironment) =>
+    isConnected(environment) && configOf(environment)?.environment?.capabilities?.botMode === true;
+  const isEnabled = (environment: AutoSettlementSearchEnvironment) =>
+    supportsBotMode(environment) && configOf(environment)?.settings?.botModeEnabled === true;
+  const matchesRequirement = requirement === "supported" ? supportsBotMode : isEnabled;
+  const eligible = environments.filter(matchesRequirement);
+  const eligibleEnvironmentIds = eligible.map((environment) => environment.environmentId);
+  const selectedConnected = environments.filter(
+    (environment) =>
+      isConnected(environment) &&
+      scope?.environmentIds.includes(environment.environmentId) === true,
+  );
+  const isTargetAvailable =
+    scope !== undefined &&
+    scope.kind !== "unavailable" &&
+    (requirement === "supported"
+      ? shouldShowBotModeRow({
+          scopeKind: scope.kind,
+          connectedEnvironments: selectedConnected.map((environment) => ({
+            serverConfig: configOf(environment) as {
+              readonly environment: {
+                readonly capabilities: { readonly botMode?: boolean | undefined };
+              };
+            } | null,
+          })),
+        })
+      : selectedConnected.length > 0 && selectedConnected.every(isEnabled));
+  return { eligibleEnvironmentIds, isTargetAvailable };
 }
 
 export function getThreadAutoSettlementSearchAvailability(
@@ -1933,6 +2018,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.botModeOnly || availability.hasBotModeEnabledEnvironment === true) &&
+      (!item.botModeSupportedOnly || availability.hasBotModeEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),

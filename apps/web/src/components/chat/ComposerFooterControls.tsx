@@ -321,9 +321,21 @@ export function ComposerModelPicker({
       });
     }
   };
+  const botPicker = pickerProps.botPicker;
   return (
     <ProviderModelPicker
       {...pickerProps}
+      {...(botPicker
+        ? {
+            botPicker: {
+              ...botPicker,
+              onBotSelect: (botId) => {
+                onMultipleModelSelectionsChange(null);
+                botPicker.onBotSelect(botId);
+              },
+            },
+          }
+        : {})}
       {...(multipleModelsEnabled
         ? {
             ...(multipleModelSelections !== null

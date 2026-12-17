@@ -35,6 +35,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { EnvironmentCollaborationBots } from "./CollaborationBotsSection";
 import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { useSettingsWriter } from "./useSettingsWriter";
 
@@ -115,6 +116,9 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
   const m = useMessages();
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(target.environmentId);
+  const botConfig = config;
+  const botModeEnabled =
+    botConfig?.settings.botModeEnabled ?? target.serverConfig.settings.botModeEnabled;
   const { canWrite, write } = useCollaborationWriter(target);
   const {
     defaultPlanner,
@@ -373,6 +377,9 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
           })
         )}
       </SettingsSection>
+      {botModeEnabled === true ? (
+        <EnvironmentCollaborationBots target={target} config={botConfig} />
+      ) : null}
     </View>
   );
 }

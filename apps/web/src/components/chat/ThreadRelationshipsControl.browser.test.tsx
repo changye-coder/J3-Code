@@ -41,6 +41,10 @@ const state = vi.hoisted(() => ({
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
   archivedThreads: [] as unknown[],
+  serverSettings: null as {
+    readonly botModeEnabled?: boolean;
+    readonly collaboration?: { readonly bots?: Record<string, unknown> };
+  } | null,
 }));
 
 vi.mock(import("../../state/query"), async (original) => ({
@@ -110,11 +114,13 @@ vi.mock(import("../../state/entities"), () => ({
     }
     return map;
   }) as never,
-  useServerConfigs: (() =>
-    new Map([
-      [EnvironmentId.make("environment"), {}],
-      [EnvironmentId.make("local"), {}],
-    ])) as never,
+  useServerConfigs: (() => {
+    const config = state.serverSettings === null ? {} : { settings: state.serverSettings };
+    return new Map([
+      [EnvironmentId.make("environment"), config],
+      [EnvironmentId.make("local"), config],
+    ]);
+  }) as never,
   readThreadShell: (() => null) as never,
   useProjects: (() => []) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
@@ -197,6 +203,7 @@ function setup() {
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
   state.archivedThreads = [];
+  state.serverSettings = null;
   state.projection = {
     thread: {
       id: threadId,
@@ -1109,6 +1116,13 @@ it("renders Overview, Feed, and Flow tabs in ThreadSubagentsPanel with filtering
     svg!.querySelector('[data-flow-edge-active="false"] .subagents-flow-edge-active'),
   ).toBeNull();
   expect(svg!.textContent).toContain("×2");
+  // Every Flow node now shows a real provider icon instead of CX/AG/★ letter placeholders.
+  expect(svg!.textContent).not.toContain("CX");
+  expect(svg!.textContent).not.toContain("AG");
+  expect(svg!.textContent).not.toContain("★");
+  for (const node of svg!.querySelectorAll("[data-flow-node]")) {
+    expect(node.querySelector("svg")).not.toBeNull();
+  }
 
   await screen.getByRole("button", { name: "Open Researcher" }).click();
   expect(
@@ -1356,4 +1370,228 @@ it("supports workflow descendant controls/archive restore, remote Feed/Flow navi
   await screen.getByText("Nested helper", { exact: true }).hover();
   await screen.getByRole("button", { name: "Restore subagent Nested helper" }).click();
   await expect.element(screen.getByRole("button", { name: /archived/ })).not.toBeInTheDocument();
+});
+
+function botSubagent(input: {
+  readonly id: string;
+  readonly childThreadId: ThreadId;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly botId?: string;
+  readonly botSnapshot?: Record<string, unknown>;
+  readonly startedAt: DateTime.Utc;
+  readonly completedAt: DateTime.Utc;
+}) {
+  return {
+    id: NodeId.make(input.id),
+    threadId: ThreadId.make("fork"),
+    runId: RunId.make("run-1"),
+    parentNodeId: NodeId.make("root"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: input.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: input.childThreadId,
+    nativeTaskRef: null,
+    prompt: "Check the change",
+    title: "Reviewer",
+    model: "gpt-5.4",
+    ...(input.botId === undefined ? {} : { botId: input.botId }),
+    ...(input.botSnapshot === undefined ? {} : { botSnapshot: input.botSnapshot }),
+    status: "completed",
+    result: "Looks good",
+    startedAt: input.startedAt,
+    completedAt: input.completedAt,
+    updatedAt: input.completedAt,
+  };
+}
+
+it("shows Bot avatars and auto-numbered badges from snapshots while Labs is OFF", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const workerThreadId = ThreadId.make("worker-bot-flow");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  state.projection = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      title: "Bot team",
+      botId: "lead-bot",
+      botSnapshot: {
+        name: "Lead",
+        role: "Project lead",
+        avatarPresetId: "claude",
+        accentColor: "#123456",
+      },
+    },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "completed",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: t1,
+      },
+    ],
+    subagents: [
+      botSubagent({
+        id: "agent-reviewer",
+        childThreadId: workerThreadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        botId: "reviewer-bot",
+        botSnapshot: {
+          name: "Reviewer",
+          role: "Independent reviewer",
+          avatarPresetId: "claude",
+        },
+        startedAt: t0,
+        completedAt: t1,
+      }),
+    ],
+  };
+  state.serverSettings = { botModeEnabled: false, collaboration: { bots: {} } };
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+
+  const coordinatorCard = screen.container.querySelector('[data-coordinator="true"]');
+  expect(coordinatorCard?.textContent).toContain("Lead");
+  expect(coordinatorCard?.querySelector('[data-bot-avatar="true"]')).not.toBeNull();
+
+  await screen.getByRole("button", { name: "Flow" }).click();
+  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
+  const coordinatorNode = svg.querySelector('[data-flow-node="coordinator"]')!;
+  expect(coordinatorNode.textContent).toContain("Lead");
+  expect(coordinatorNode.querySelector("image")?.getAttribute("href")).toContain("claude");
+  expect([...coordinatorNode.querySelectorAll("text")].map((node) => node.textContent)).toContain(
+    "1",
+  );
+
+  const reviewerNode = svg.querySelector(`[data-flow-node="thread:${workerThreadId}"]`)!;
+  expect(reviewerNode.textContent).toContain("Reviewer");
+  expect(reviewerNode.querySelector("image")?.getAttribute("href")).toContain("claude");
+  expect([...reviewerNode.querySelectorAll("text")].map((node) => node.textContent)).toContain("2");
+});
+
+it("renders historical Bot coordinator labels in Feed without attributing plain turns to the current Bot", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  state.projection = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      title: "Historical Bot thread",
+      botId: "current-bot",
+      botSnapshot: { name: "Current Lead", role: "Project lead", avatarPresetId: "claude" },
+    },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "completed",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: t1,
+      },
+    ],
+    subagents: [
+      {
+        ...botSubagent({
+          id: "agent-historical-coordinator",
+          childThreadId: ThreadId.make("worker-history-bot"),
+          providerInstanceId: projection.thread.providerInstanceId,
+          startedAt: t0,
+          completedAt: t1,
+        }),
+        coordinatorBotSnapshot: {
+          name: "Historical Lead",
+          role: "Project lead",
+          avatarPresetId: "gemini",
+        },
+      },
+      botSubagent({
+        id: "agent-plain-coordinator",
+        childThreadId: ThreadId.make("worker-history-plain"),
+        providerInstanceId: projection.thread.providerInstanceId,
+        startedAt: t0,
+        completedAt: t1,
+      }),
+    ],
+  };
+  state.serverSettings = { botModeEnabled: false, collaboration: { bots: {} } };
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+  await screen.getByRole("button", { name: "Feed" }).click();
+  await expect.element(screen.getByText("Historical Lead").first()).toBeVisible();
+  await expect.element(screen.getByText("Coordinator").first()).toBeVisible();
+  expect(screen.getByText("Current Lead").elements()).toHaveLength(0);
+});
+
+it("uses live Bot profiles when Labs is ON and a thread has no snapshot", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const workerThreadId = ThreadId.make("worker-plain-flow");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  state.projection = {
+    ...projection,
+    thread: { ...projection.thread, title: "Live Bot thread", botId: "live-bot" },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "completed",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: t1,
+      },
+    ],
+    subagents: [
+      botSubagent({
+        id: "agent-plain",
+        childThreadId: workerThreadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        startedAt: t0,
+        completedAt: t1,
+      }),
+    ],
+  };
+  state.serverSettings = {
+    botModeEnabled: true,
+    collaboration: {
+      bots: {
+        "live-bot": {
+          id: "live-bot",
+          name: "Live Lead",
+          role: "Project lead",
+          roleKind: "lead",
+          enabled: true,
+          favorited: false,
+          modelBinding: "fixed",
+          modelSelection: { instanceId: projection.thread.providerInstanceId, model: "gpt-5.4" },
+          memoryMode: "persistent",
+          avatar: { mode: "preset", presetId: "gemini", badgeText: "L" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt: "2026-12-14T00:00:00.000Z",
+        },
+      },
+    },
+  };
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+  await screen.getByRole("button", { name: "Flow" }).click();
+  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
+  const coordinatorNode = svg.querySelector('[data-flow-node="coordinator"]')!;
+  expect(coordinatorNode.textContent).toContain("Live Lead");
+  expect(coordinatorNode.querySelector("image")?.getAttribute("href")).toContain("gemini");
+  expect([...coordinatorNode.querySelectorAll("text")].map((node) => node.textContent)).toContain(
+    "L",
+  );
 });

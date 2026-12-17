@@ -5,6 +5,7 @@ import {
   fileAttachmentTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
 import {
+  BotId,
   CommandId,
   CollaborationConfirmationPolicy,
   EnvironmentId,
@@ -16,6 +17,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  type BotId as BotIdType,
   type CollaborationConfirmationPolicy as CollaborationConfirmationPolicyType,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
@@ -78,6 +80,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   runtimeMode: Schema.optional(RuntimeMode),
   interactionMode: Schema.optional(ProviderInteractionMode),
   collaborationPolicy: Schema.optional(Schema.NullOr(CollaborationConfirmationPolicy)),
+  botId: Schema.optional(Schema.NullOr(BotId)),
   creation: Schema.optional(QueuedThreadCreationSchema),
   createdAt: IsoDateTime,
 });
@@ -113,6 +116,7 @@ export interface QueuedThreadMessage {
   readonly runtimeMode?: RuntimeModeType;
   readonly interactionMode?: ProviderInteractionModeType;
   readonly collaborationPolicy?: CollaborationConfirmationPolicyType | null;
+  readonly botId?: BotIdType | null;
   /** Captured at enqueue because draining may occur long after the tap. */
   readonly dispatchMode?: ComposerDispatchMode;
   /** Sends "When you return"'s `/compact` ahead of the message, which queues behind it. */

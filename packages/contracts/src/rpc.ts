@@ -62,6 +62,15 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
+import {
+  BotGetProfileContentInput,
+  BotGetProjectMemoryInput,
+  BotMemoryError,
+  BotProfileContentResult,
+  BotProjectMemoryResult,
+  BotUpdateProfileContentInput,
+  BotUpdateProjectMemoryInput,
+} from "./bot.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
   ProviderAuthCancelInput,
@@ -678,6 +687,10 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  botGetProfileContent: "bot.getProfileContent",
+  botGetProjectMemory: "bot.getProjectMemory",
+  botUpdateProfileContent: "bot.updateProfileContent",
+  botUpdateProjectMemory: "bot.updateProjectMemory",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverProbeCustomApiModels: "server.probeCustomApiModels",
@@ -1194,6 +1207,30 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettingsUpdateResult,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsBotGetProfileContentRpc = Rpc.make(WS_METHODS.botGetProfileContent, {
+  payload: BotGetProfileContentInput,
+  success: BotProfileContentResult,
+  error: Schema.Union([BotMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBotGetProjectMemoryRpc = Rpc.make(WS_METHODS.botGetProjectMemory, {
+  payload: BotGetProjectMemoryInput,
+  success: BotProjectMemoryResult,
+  error: Schema.Union([BotMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBotUpdateProfileContentRpc = Rpc.make(WS_METHODS.botUpdateProfileContent, {
+  payload: BotUpdateProfileContentInput,
+  success: BotProfileContentResult,
+  error: Schema.Union([BotMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBotUpdateProjectMemoryRpc = Rpc.make(WS_METHODS.botUpdateProjectMemory, {
+  payload: BotUpdateProjectMemoryInput,
+  success: BotProjectMemoryResult,
+  error: Schema.Union([BotMemoryError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2824,6 +2861,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsBotGetProfileContentRpc,
+  WsBotGetProjectMemoryRpc,
+  WsBotUpdateProfileContentRpc,
+  WsBotUpdateProjectMemoryRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsThreadHandoffOptionsRpc,

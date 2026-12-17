@@ -239,6 +239,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-step-in: step-in 180ms ease-out;
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
+  --color-bots-icon-face: var(--bots-icon-face);
+  --color-bots-icon-eye: var(--bots-icon-eye);
+  --color-bots-icon-frame: #909196;
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -1281,6 +1284,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --terminal-foreground: var(--foreground);
   --terminal-cursor: rgb(38 56 78);
   --terminal-selection-background: rgb(37 63 99 / 20%);
+  --bots-icon-face: #45464e;
+  --bots-icon-eye: #ffffff;
 
   @variant dark {
     color-scheme: dark;
@@ -1325,6 +1330,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-stage-fade: var(--card);
     --terminal-cursor: rgb(180 203 255);
     --terminal-selection-background: rgb(180 203 255 / 25%);
+    --bots-icon-face: #ffffff;
+    --bots-icon-eye: #45464e;
   }
 }
 

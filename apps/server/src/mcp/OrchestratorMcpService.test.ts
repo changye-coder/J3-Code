@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CollaborationBotProfile,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -64,6 +65,7 @@ import {
   OrchestratorThreadAboveModeLimitError,
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as BotMemoryService from "../bots/BotMemoryService.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -76,13 +78,17 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
+import * as McpToolAccess from "./McpToolAccess.ts";
+import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
+import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+const decodeBot = Schema.decodeEffect(CollaborationBotProfile);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
@@ -1474,6 +1480,196 @@ describe("OrchestratorMcpService provider resolution", () => {
     turnItems: [],
   } as unknown as OrchestrationV2ThreadProjection;
 
+  it.effect("limits Bot discovery and memory to the live caller, project and role", () =>
+    Effect.gen(function* () {
+      const profile = yield* decodeBot({
+        id: "alpha",
+        name: "Alpha",
+        role: "Review",
+        roleKind: "worker",
+        modelBinding: "auto",
+        updatedAt: "2026-01-01T00:00:00Z",
+      });
+      const settings = ServerSettings.layerTest({
+        botModeEnabled: true,
+        collaboration: {
+          bots: {
+            alpha: profile,
+            hidden: { ...profile, id: "hidden", enabled: false },
+            temp: { ...profile, id: "temp", memoryMode: "ephemeral" },
+            lead: { ...profile, id: "lead", roleKind: "lead" },
+          },
+        },
+      });
+      const parent = parentProjection([]);
+      let botId: string | null = null;
+      let delegated = false;
+      let interactionMode: "default" | "collaborate" | "plan" = "collaborate";
+      let runtimeMode: "full-access" | "auto" | "auto-accept-edits" | "approval-required" =
+        "full-access";
+      let linked = false;
+      const layer = layerOrchestratorService.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () =>
+                Effect.succeed({
+                  ...liveThreadShell(parentThreadId, { runtimeMode, interactionMode }),
+                  botId,
+                }),
+              hasReceipt: () => Effect.succeed(false),
+              getThreadRecords: () =>
+                Effect.succeed({
+                  ...parent,
+                  thread: {
+                    ...parent.thread,
+                    botId,
+                    projectId: ProjectId.make("sample"),
+                    worktreePath: null,
+                    interactionMode,
+                    runtimeMode,
+                    ...(linked
+                      ? {
+                          linkOrigin: {
+                            sessionId: "peer",
+                            label: "Remote",
+                            access: "auto" as const,
+                          },
+                        }
+                      : {}),
+                    lineage: {
+                      rootThreadId: parentThreadId,
+                      parentThreadId: delegated ? childThreadId : null,
+                      relationshipToParent: delegated ? "subagent" : null,
+                    },
+                  },
+                }),
+            }),
+            providerRegistryLayer([]),
+            adapterRegistryLayer([]),
+            Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            BotMemoryService.layer,
+          ),
+        ),
+        Layer.provideMerge(settings),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "bot-mcp-" })),
+        Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const shared = { scope: "project_shared", mode: "replace", content: "milestone" } as const;
+        assert.notProperty(yield* service.capabilities(scope), "bots");
+        assert.match(
+          (yield* service.delegateTask(scope, { botId: "alpha", task: "review" }).pipe(Effect.flip))
+            .message,
+          /Only a Bot/,
+        );
+        yield* service.readBotMemory(scope, shared).pipe(Effect.flip);
+        botId = "temp";
+        const bots = (yield* service.capabilities(scope)).bots;
+        assert.deepEqual(bots?.map((bot) => bot.id).sort(), ["alpha", "lead", "temp"]);
+        assert.notProperty(bots?.[0] ?? {}, "soul");
+        yield* service
+          .updateBotMemory(scope, { ...shared, scope: "bot_project" })
+          .pipe(Effect.flip);
+        yield* service.readBotMemory(scope, { scope: "bot_global" }).pipe(Effect.flip);
+        yield* service.updateBotMemory(scope, shared);
+        delegated = true;
+        botId = "alpha";
+        assert.equal((yield* service.readBotMemory(scope, shared)).content, "milestone");
+        assert.match(
+          (yield* service.updateBotMemory(scope, shared).pipe(Effect.flip)).message,
+          /lead Bot/,
+        );
+        const personal = { ...shared, scope: "bot_global" } as const;
+        assert.isNull(
+          (yield* service.updateBotMemory(scope, { ...personal, mode: "append", content: "" }))
+            .updatedAt,
+        );
+        yield* service.updateBotMemory(scope, personal);
+        assert.equal(
+          (yield* service.updateBotMemory(scope, { ...personal, mode: "append", content: "next" }))
+            .content,
+          "milestone\nnext",
+        );
+        const tooLong = yield* service
+          .updateBotMemory(scope, { ...personal, mode: "append", content: "x".repeat(4000) })
+          .pipe(Effect.flip);
+        assert.match(tooLong.message, /replace/);
+        assert.equal(tooLong.reason, "limit_exceeded");
+        assert.equal(tooLong.maxChars, 4000);
+        interactionMode = "default";
+        const projectNote = {
+          ...personal,
+          scope: "bot_project",
+          content: "Test codeword: bluebird",
+        } as const;
+        yield* service.updateBotMemory(scope, projectNote);
+        assert.equal(
+          (yield* service.readBotMemory(scope, projectNote)).content,
+          projectNote.content,
+        );
+        assert.equal((yield* service.readBotMemory(scope, personal)).content, "milestone\nnext");
+        const toolkit = yield* OrchestratorToolkit.pipe(
+          Effect.provide(McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer)),
+        );
+        for (const mode of ["auto", "auto-accept-edits"] as const) {
+          runtimeMode = mode;
+          for (const interaction of ["default", "collaborate"] as const) {
+            interactionMode = interaction;
+            const content = mode + "/" + interaction;
+            yield* toolkit
+              .handle("t3_bot_memory_update", { ...personal, content })
+              .pipe(
+                Stream.unwrap,
+                Stream.runDrain,
+                Effect.provideService(McpInvocationContext, { ...scope, botMode: true }),
+              );
+            assert.equal((yield* service.readBotMemory(scope, personal)).content, content);
+          }
+        }
+        for (const restricted of [
+          { ...scope, runtimeModeCeiling: "approval-required" as const },
+          {
+            ...scope,
+            client: { sessionId: "read", label: "Reader", access: "read-only" as const },
+          },
+        ])
+          assert.equal(
+            (yield* service.updateBotMemory(restricted, personal).pipe(Effect.flip)).code,
+            "capability_denied",
+          );
+        linked = true;
+        assert.match(
+          (yield* service.updateBotMemory(scope, personal).pipe(Effect.flip)).message,
+          /cannot change Bot memory/,
+        );
+        linked = false;
+        runtimeMode = "approval-required";
+        yield* service.updateBotMemory(scope, personal).pipe(Effect.flip);
+        assert.equal(
+          (yield* service.readBotMemory(scope, personal)).content,
+          "auto-accept-edits/collaborate",
+        );
+        runtimeMode = "full-access";
+        interactionMode = "plan";
+        yield* service.updateBotMemory(scope, projectNote).pipe(Effect.flip);
+        interactionMode = "collaborate";
+        botId = "lead";
+        yield* service.updateBotMemory(scope, shared);
+        interactionMode = "plan";
+        yield* service.updateBotMemory(scope, shared).pipe(Effect.flip);
+        yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+          botModeEnabled: false,
+        });
+        assert.notProperty(yield* service.capabilities(scope), "bots");
+        yield* service.readBotMemory(scope, shared).pipe(Effect.flip);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
   it.effect(
     "refuses an incompatible, busy or inaccessible worker without dispatching a new thread",
     () =>
@@ -1750,6 +1946,9 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   it.effect.each([
+    { selection: "fixed Bot", usedPercent: 87, routed: true },
+    { selection: "auto Bot", usedPercent: 100, routed: true },
+    { selection: "resume Bot", usedPercent: 100, routed: false },
     { selection: "default worker", usedPercent: 87, routed: true },
     { selection: "unpinned driver and model", usedPercent: 67, routed: true },
     { selection: "pinned exhausted instance", usedPercent: 98, routed: true },
@@ -1770,7 +1969,10 @@ describe("OrchestratorMcpService provider resolution", () => {
       const driver = ProviderDriverKind.make("codex");
       const model = "gpt-5.4";
       const originalSelection = { instanceId: codexInstanceId, model };
+      const botCase = testCase.selection.endsWith("Bot");
+      const botId = testCase.selection === "auto Bot" ? "auto" : "fixed";
       const worker = {
+        ...(botCase ? { botId } : {}),
         ...liveThreadShell(childThreadId, { activeRunId: null }),
         projectId,
         modelSelection: originalSelection,
@@ -1781,7 +1983,8 @@ describe("OrchestratorMcpService provider resolution", () => {
         },
         forkedFrom: { type: "node", nodeId: taskId },
       } as const;
-      const resume = testCase.selection === "resume exhausted worker";
+      const resume =
+        testCase.selection === "resume exhausted worker" || testCase.selection === "resume Bot";
       const initialTask = {
         id: taskId,
         threadId: parentThreadId,
@@ -1823,7 +2026,28 @@ describe("OrchestratorMcpService provider resolution", () => {
         NodeServices.layer,
         NodeCrypto.layer,
         ServerSettings.layerTest({
+          botModeEnabled: botCase,
           collaboration: {
+            bots: {
+              fixed: {
+                id: "fixed",
+                name: "Fixed",
+                role: "Reviewer",
+                enabled: true,
+                modelBinding: "fixed",
+                modelSelection: originalSelection,
+                updatedAt: "2026-01-01T00:00:00Z",
+              },
+              auto: {
+                id: "auto",
+                name: "Auto",
+                role: "Helper",
+                enabled: true,
+                modelBinding: "auto",
+                memoryMode: "ephemeral",
+                updatedAt: "2026-01-01T00:00:00Z",
+              },
+            },
             defaultWorker: { modelSelection: originalSelection, isolation: "shared" },
             quotaRouting: testCase.selection === "routing off" ? "off" : "balanced",
           },
@@ -1847,7 +2071,13 @@ describe("OrchestratorMcpService provider resolution", () => {
               ]);
               return {
                 ...parent,
-                thread: { ...parent.thread, interactionMode: "collaborate", worktreePath: null },
+                runs: parent.runs.map((run) => ({ ...run, botId: botCase ? "fixed" : null })),
+                thread: {
+                  ...parent.thread,
+                  ...(botCase ? { botId: null } : {}),
+                  interactionMode: "collaborate",
+                  worktreePath: null,
+                },
               };
             }),
           hasReceipt: () => Effect.sync(() => accepted !== undefined),
@@ -1868,6 +2098,7 @@ describe("OrchestratorMcpService provider resolution", () => {
               }
               accepted = {
                 ...initialTask,
+                ...(command.botId ? { botId: command.botId } : {}),
                 id: IdAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
                 providerInstanceId: command.modelSelection.instanceId,
                 status: "running",
@@ -1891,17 +2122,37 @@ describe("OrchestratorMcpService provider resolution", () => {
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const target =
-          testCase.selection === "default worker" || resume
+          testCase.selection === "default worker" || botCase || resume
             ? undefined
             : testCase.selection === "unpinned driver and model"
               ? { driverKind: driver, model }
               : { providerInstanceId: codexInstanceId, model };
         const input = {
           task: "Review the decoder.",
+          ...(botCase ? { botId } : {}),
           clientRequestId: "quota-test",
           ...(target === undefined ? {} : { target }),
           ...(resume ? { workerThreadId: childThreadId } : {}),
         };
+        if (testCase.selection === "default worker")
+          assert.match(
+            (yield* service.delegateTask(scope, { ...input, botId: "fixed" }).pipe(Effect.flip))
+              .message,
+            /disabled/,
+          );
+        if (testCase.selection === "fixed Bot")
+          assert.match(
+            (yield* service
+              .delegateTask(scope, { ...input, target: { model: "different" } })
+              .pipe(Effect.flip)).message,
+            /bound model/,
+          );
+        if (testCase.selection === "resume Bot")
+          assert.match(
+            (yield* service.delegateTask(scope, { ...input, botId: "auto" }).pipe(Effect.flip))
+              .message,
+            /mismatch/,
+          );
         if ("refused" in testCase) {
           const error = yield* service.delegateTask(scope, input).pipe(Effect.flip);
           assert.equal(error.code, testCase.refused);
@@ -1915,18 +2166,30 @@ describe("OrchestratorMcpService provider resolution", () => {
         }
         const result = yield* service.delegateTask(scope, input);
         assert.equal(result.providerInstanceId, testCase.routed ? backupId : codexInstanceId);
-        assert.equal(result.routedFromInstanceId, testCase.routed ? codexInstanceId : undefined);
+        assert.equal(
+          result.routedFromInstanceId,
+          testCase.routed && testCase.selection !== "auto Bot" ? codexInstanceId : undefined,
+        );
         assert.deepInclude(commands[0], {
+          ...(botCase ? { botId } : {}),
           modelSelection: { instanceId: result.providerInstanceId, model },
         });
 
-        if (testCase.selection === "pinned exhausted instance") {
+        if (
+          testCase.selection === "pinned exhausted instance" ||
+          testCase.selection === "fixed Bot"
+        ) {
+          if (botCase)
+            yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+              botModeEnabled: false,
+            });
           snapshots = [];
           const retried = yield* service.delegateTask(scope, input);
-          assert.deepEqual(retried, result);
+          if (botCase) assert.equal(retried.taskId, result.taskId);
+          else assert.deepEqual(retried, result);
           assert.lengthOf(commands, 1);
         }
-      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provideMerge(dependencies))));
     }),
   );
 

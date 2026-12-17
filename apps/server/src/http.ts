@@ -55,6 +55,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
+import * as BotMemoryService from "./bots/BotMemoryService.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -70,6 +71,7 @@ import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
 import {
   annotateEnvironmentRequest,
   failEnvironmentScopeRequired,
+  authenticateMediaRequest,
   failEnvironmentAuthInvalid,
   failEnvironmentInternal,
 } from "./auth/http.ts";
@@ -699,6 +701,32 @@ export const withRootRequestSpans = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
       ),
     ),
   );
+
+const botAvatarResponse = Effect.gen(function* () {
+  const url = requestUrl(yield* HttpServerRequest.HttpServerRequest);
+  if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
+  if (url.value.searchParams.has("wsTicket"))
+    yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  else yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+  const name = url.value.pathname.slice("/api/bot-avatars/".length);
+  const store = yield* BotMemoryService.BotMemoryService;
+  const avatar = yield* store.readAvatar(name).pipe(Effect.option);
+  if (Option.isNone(avatar)) return HttpServerResponse.empty({ status: 404 });
+  return HttpServerResponse.uint8Array(avatar.value.bytes, {
+    contentType: avatar.value.contentType,
+    headers: {
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}).pipe(
+  Effect.catchTags({
+    EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+    EnvironmentInternalError: HttpServerRespondable.toResponse,
+    EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+  }),
+);
+export const layerBotAvatarRoute = HttpRouter.add("GET", "/api/bot-avatars/*", botAvatarResponse);
 
 export const layerAssetRoute = HttpRouter.add(
   "GET",

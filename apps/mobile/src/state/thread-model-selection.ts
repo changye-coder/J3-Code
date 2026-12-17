@@ -2,6 +2,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   AuthOrchestrationOperateScope,
+  type BotId,
   type EnvironmentId,
   type ModelSelection,
   type ThreadId,
@@ -67,5 +68,53 @@ export function selectThreadModel(
         ),
       );
     }
+  });
+}
+
+/** Binds an existing thread to a Bot, or clears it back to a plain thread. */
+export function selectThreadBot(
+  ref: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly draftKey?: string;
+  },
+  botId: BotId | null,
+  modelSelection?: ModelSelection,
+): void {
+  const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
+  const nextSelection = modelSelection ? { ...modelSelection } : undefined;
+  const draftKey = activeComposerDraftKey(
+    threadKey,
+    ref.draftKey ?? threadKey,
+    getQueuedRunEdit(threadKey),
+  );
+  if (draftKey !== threadKey) return;
+  if (!readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) return;
+  if (nextSelection) updateComposerDraftSettings(draftKey, { modelSelection: nextSelection });
+  void runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setBot,
+    {
+      environmentId: ref.environmentId,
+      input: {
+        threadId: ref.threadId,
+        botId,
+        ...(nextSelection ? { modelSelection: nextSelection } : {}),
+      },
+    },
+    { label: "change Bot", reportFailure: true, reportDefect: true },
+  ).then((result) => {
+    if (result._tag === "Success") {
+      if (nextSelection) releaseComposerDraftModelSelection(threadKey, nextSelection);
+      return;
+    }
+    if (nextSelection) releaseComposerDraftModelSelection(threadKey, nextSelection);
+    const error = squashAtomCommandFailure(result);
+    Dialog.alert(
+      m(msg("Could not apply Bot selection")),
+      m(
+        msg`This Bot pick was not saved. ${{ detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")) }}`,
+      ),
+    );
   });
 }

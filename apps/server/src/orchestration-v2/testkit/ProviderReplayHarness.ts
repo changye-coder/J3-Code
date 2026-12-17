@@ -1,3 +1,4 @@
+import * as BotMemoryService from "../../bots/BotMemoryService.ts";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -10,6 +11,7 @@ import {
   type ProviderReplayTranscript,
   type ResponseStreamingMode,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -276,6 +278,11 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   return layerWithRegistry(scenario, layerRegistry, options);
 }
 
+export class ReplaySettings extends Context.Service<
+  ReplaySettings,
+  typeof ServerSettings.ServerSettingsService.Service
+>()("t3/orchestration-v2/testkit/ProviderReplayHarness/ReplaySettings") {}
+
 export function layerWithRegistry<Error>(
   scenario: Pick<OrchestratorV2ProviderReplayScenario, "name" | "runtimePolicyOverride">,
   registryLayer: Layer.Layer<
@@ -395,6 +402,7 @@ export function layerWithRegistry<Error>(
       }),
     ),
     Layer.provide(ProviderTurnStartServiceTestkit.layer),
+    Layer.provide(options.settings?.botModeEnabled ? BotMemoryService.layer : Layer.empty),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
@@ -402,10 +410,11 @@ export function layerWithRegistry<Error>(
         ),
         layerMcpProviderSessions,
         McpSessionRegistryTestkit.layer,
-        layerServerSettings,
         layerServerConfig,
       ),
     ),
+    Layer.provideMerge(Layer.effect(ReplaySettings, ServerSettings.ServerSettingsService)),
+    Layer.provide(layerServerSettings),
     Layer.provide(options.databaseLayer ?? SqlitePersistence.layerMemory),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );

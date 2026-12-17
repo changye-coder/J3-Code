@@ -1,3 +1,4 @@
+import * as BotMemoryService from "../bots/BotMemoryService.ts";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -474,6 +475,9 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const botMemory = Option.getOrUndefined(
+      yield* Effect.serviceOption(BotMemoryService.BotMemoryService),
+    );
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
@@ -1786,6 +1790,17 @@ export const layer: Layer.Layer<
           maxConcurrentWorkers: collaboration.maxConcurrentWorkers,
         });
       }
+      const botId = run.botId === undefined ? projection.thread.botId : run.botId;
+      const resolveActiveBot =
+        botId == null
+          ? Effect.undefined
+          : serverSettings.getSettings.pipe(
+              Effect.map((settings) => {
+                const bot = settings.collaboration.bots[botId];
+                return settings.botModeEnabled && bot?.enabled ? bot : undefined;
+              }),
+            );
+      let activeBot = yield* resolveActiveBot;
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -2272,8 +2287,19 @@ export const layer: Layer.Layer<
           const sourceBusy = sourceProjection.runs.some(
             (candidate) => candidate.ordinal > sourceRun.ordinal && isActiveRun(candidate),
           );
+          const sourceMessage = (yield* projectionStore.getThreadRecords(
+            nativeForkTransfer.sourceThreadId,
+            ["messages"],
+            { messageIds: [sourceRun.userMessageId] },
+          )).messages.find((message) => message.id === sourceRun.userMessageId);
+          // A deferred fork can outlive the Bot that authorized native history at dispatch.
+          activeBot = yield* resolveActiveBot;
+          const sourceBotId =
+            sourceRun.botId === undefined ? sourceProviderTurn?.botId : sourceRun.botId;
+          const identityChanged = (sourceBotId ?? null) !== (activeBot?.id ?? null);
           let nativeForkFailure: string | undefined;
           if (
+            !identityChanged &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(
@@ -2292,11 +2318,6 @@ export const layer: Layer.Layer<
                 )
                 .map((attempt) => attempt.id),
             );
-            const sourceMessage = (yield* projectionStore.getThreadRecords(
-              nativeForkTransfer.sourceThreadId,
-              ["messages"],
-              { messageIds: [sourceRun.userMessageId] },
-            )).messages.find((message) => message.id === sourceRun.userMessageId);
             const forked = yield* Effect.result(
               session.forkThread({
                 sourceProviderThread,
@@ -2337,7 +2358,7 @@ export const layer: Layer.Layer<
               ])),
             };
           }
-          const nativeForkFailed = nativeForkFailure !== undefined;
+          const requireFreshSession = identityChanged || nativeForkFailure !== undefined;
           const sourceItems = yield* ContextHandoffService.readForkHistoryItems(
             projectionStore,
             sourceProjection,
@@ -2369,11 +2390,11 @@ export const layer: Layer.Layer<
               modelSelection: run.modelSelection,
               runtimePolicy: resolvedRuntimePolicy,
               providerSessionId,
-              existingProviderThread: nativeForkFailed
+              existingProviderThread: requireFreshSession
                 ? { ...providerThread, nativeThreadRef: null, forkedFrom: null }
                 : { ...providerThread, forkedFrom: null },
               // The failed fork may have left the adapter's session half-switched.
-              ...(nativeForkFailed ? { forceNewNativeThread: true } : {}),
+              ...(requireFreshSession ? { forceNewNativeThread: true } : {}),
             }),
           );
           if (loaded === undefined) return undefined;
@@ -3038,6 +3059,14 @@ export const layer: Layer.Layer<
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
           const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
+          const identityHandoff = effectiveHandoffs.some((handoff) =>
+            handoff.fromProviderThreadIds.some(
+              (id) =>
+                id !== targetThread.id &&
+                (projection.providerTurns.findLast((turn) => turn.providerThreadId === id)?.botId ??
+                  null) !== (activeBot?.id ?? null),
+            ),
+          );
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
             deferInline: compact || slashCommand,
@@ -3045,7 +3074,7 @@ export const layer: Layer.Layer<
             runId: run.id,
             budget: deliveryTarget.budget,
             alreadyDeliveredItemIds: deliveryTarget.deliveredItemIds,
-            ...(session.injectHistory === undefined
+            ...(session.injectHistory === undefined || identityHandoff
               ? {}
               : {
                   inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
@@ -3072,7 +3101,45 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const freshIdentity =
+            providerThread.nativeThreadRef === null ||
+            targetThread.nativeThreadRef?.nativeId !== providerThread.nativeThreadRef.nativeId ||
+            !botMemory?.hasIdentity(targetThread.id);
+          const restoreMemory =
+            !compact && !slashCommand && activeBot && botMemory
+              ? botMemory.restoreOnRefusal(targetThread.id)
+              : Effect.void;
+          const botContext =
+            compact || slashCommand || !activeBot || !botMemory
+              ? ""
+              : yield* botMemory
+                  .prompt(
+                    targetThread.id,
+                    activeBot,
+                    projection.thread.projectId,
+                    freshIdentity,
+                    run.ordinal,
+                  )
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new ProviderAdapter.ProviderAdapterTurnStartError({
+                          driver: session.driver,
+                          cause,
+                          threadId: projection.thread.id,
+                          providerThreadId: targetThread.id,
+                          runId: run.id,
+                          refusedBeforePrompt: true,
+                        }),
+                    ),
+                  );
+          const notice = freshIdentity || !botContext ? "" : "\n\n" + botContext;
+          const context = [
+            freshIdentity ? botContext : "",
+            delivery.context,
+            sideChatContext,
+            restartNote,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -3087,7 +3154,7 @@ export const layer: Layer.Layer<
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
           // Like pending history, pending images need a prompt; native resume carries none.
-          const prompted = context !== "" || missedAttachments.length > 0;
+          const prompted = context !== "" || missedAttachments.length > 0 || notice !== "";
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
@@ -3097,7 +3164,9 @@ export const layer: Layer.Layer<
               : context === ""
                 ? collaborationInstructions
                 : `${collaborationInstructions}\n\n${context}`;
-          const text = slashCommand ? userText : withInlineContext(inlineContext, requestText);
+          const text = slashCommand
+            ? userText
+            : withInlineContext(inlineContext, requestText) + notice;
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -3116,15 +3185,17 @@ export const layer: Layer.Layer<
                       ? {}
                       : { attachments: [...missedAttachments, ...turnInput.message.attachments] }),
                   },
-                  ...(text === userText
+                  ...(notice ? { botNoticeLength: notice.length } : {}),
+                  ...(text.length === userText.length + notice.length
                     ? {}
-                    : { inlineContextLength: text.length - userText.length }),
+                    : { inlineContextLength: text.length - userText.length - notice.length }),
                 });
           yield* operation.pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
-                ? delivery.unsent.pipe(
+                ? restoreMemory.pipe(
+                    Effect.andThen(delivery.unsent),
                     Effect.catchCause(() =>
                       Effect.logWarning("Failed to restore unsent context handoffs", {
                         runId: run.id,
@@ -3300,12 +3371,25 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession =
-        carriesPendingContext || collaborationInstructions !== ""
+        activeBot !== undefined || carriesPendingContext || collaborationInstructions !== ""
           ? makeDeliverySession(session, startWithHandoffs)
           : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
-        appThread: projection.thread,
+        appThread:
+          botId == null
+            ? projection.thread.botId == null
+              ? projection.thread
+              : { ...projection.thread, botId: null, botSnapshot: null }
+            : activeBot
+              ? {
+                  ...projection.thread,
+                  botId: activeBot.id,
+                  botSnapshot:
+                    run.botSnapshot ??
+                    BotMemoryService.displaySnapshot(activeBot, run.modelSelection),
+                }
+              : { ...projection.thread, botId: null, botSnapshot: null },
         providerSessionId,
         session: deliverySession,
         run: runningRun,

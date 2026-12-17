@@ -145,6 +145,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
+import * as BotMemoryService from "./bots/BotMemoryService.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -318,10 +319,14 @@ const layerProviderEventLoggers = Layer.effect(
 
 const layerPtyAdapter = NodePtyAdapter.layer;
 
-const layerServerSettings = ServerSettings.layer.pipe(
-  Layer.provide(ServerSecretStore.layer),
-  Layer.provideMerge(ManagedPolicy.layer),
-  Layer.provideMerge(SqlitePersistence.layerConfig),
+const layerServerSettings = BotMemoryService.layer.pipe(
+  Layer.provideMerge(
+    ServerSettings.layer.pipe(
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provideMerge(ManagedPolicy.layer),
+      Layer.provideMerge(SqlitePersistence.layerConfig),
+    ),
+  ),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
@@ -1009,6 +1014,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
+    ServerHttp.layerBotAvatarRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,

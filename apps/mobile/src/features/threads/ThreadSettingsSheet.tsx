@@ -3,11 +3,17 @@ import {
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
 import { Menu } from "../../components/ui/Menu";
-import { T, useGT, useLocale, useMessages, plural, part } from "gt-react-native";
+import { T, msg, useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  DEFAULT_SERVER_SETTINGS,
+  isManagedSettingPath,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import { resolveBotAutoBadges } from "@t3tools/shared/botAvatars";
 import {
   modelFavoriteChanges,
   modelPreferencesMigrationPatch,
@@ -15,6 +21,9 @@ import {
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
 import type {
+  BotAvatarConfig,
+  BotId,
+  BotModelBinding,
   EnvironmentId,
   ModelSelection,
   ProjectId,
@@ -58,6 +67,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
+import { BotAvatar, type MobileBotAvatarProvider } from "../../components/BotAvatar";
+import { BotsCategoryIcon } from "../../components/BotsCategoryIcon";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
@@ -92,12 +103,13 @@ import {
 } from "../../state/use-composer-drafts";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
-import { selectThreadModel } from "../../state/thread-model-selection";
+import { selectThreadBot, selectThreadModel } from "../../state/thread-model-selection";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
@@ -120,12 +132,17 @@ import {
 import {
   canCommitPendingModel,
   favoriteCatalogModels,
+  filterBotPickerEntries,
   isCatalogModelVisible,
   modelFavoriteKey,
   pendingModelAfterPress,
   searchCatalogModels,
   providerSectionIsCollapsed,
+  botPickerUnavailableReason,
+  isValidFixedBotQueuedEditSelection,
+  type BotPickerUnavailableReason,
 } from "./thread-settings-sheet-state";
+import { selectableModelOptionForBotSelection } from "../../lib/newTaskBot";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -143,6 +160,7 @@ const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
   readonly model: string;
 }> = [];
 const FAVORITES_SECTION_KEY = "section:favorites";
+const BOTS_SECTION_KEY = "section:bots";
 // Servers that predate `migrateModelPreferences` drop it and keep reporting null favorites.
 const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
@@ -291,11 +309,29 @@ function SwitchRow(props: {
   );
 }
 
+export interface ThreadSettingsBotPickerEntry {
+  readonly id: BotId;
+  readonly name: string;
+  readonly role: string;
+  readonly avatar: BotAvatarConfig;
+  readonly badgeText: string | null;
+  readonly favorited: boolean;
+  readonly modelBinding: BotModelBinding;
+  readonly modelSelection: ModelSelection | null;
+  readonly driver: string | null;
+  readonly modelLabel: string | undefined;
+  readonly provider: MobileBotAvatarProvider | null;
+  readonly unavailableReason?: BotPickerUnavailableReason | null;
+}
+
 type ThreadSettingsSessionProps = {
+  readonly selectedBotId?: BotId | null;
+  readonly onSelectBot?: (bot: ThreadSettingsBotPickerEntry) => void;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
+  readonly lockedModelSelection?: ModelSelection | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
   readonly reportedModelSelection?: ModelSelection | null;
@@ -323,6 +359,12 @@ type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
+  readonly botsModeEnabled: boolean;
+  readonly bots: ReadonlyArray<ThreadSettingsBotPickerEntry>;
+  readonly selectedBotId: BotId | null;
+  readonly pressBot: (bot: ThreadSettingsBotPickerEntry) => void;
+  readonly toggleBotFavorite: (bot: ThreadSettingsBotPickerEntry) => void;
+  readonly canToggleBotFavorite: (botId: BotId) => boolean;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
   readonly toggleFavorite: (option: ModelOption) => void;
@@ -368,12 +410,15 @@ function ThreadSettingsSessionProvider(
   const pendingFavorites = useRef(
     new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
   );
-  const isApplied = (option: ModelOption) =>
+  const selectedBotId = props.selectedBotId ?? null;
+  const matchesSelectedModel = (option: ModelOption) =>
     option.selection.instanceId === props.selectedModel?.instanceId &&
     option.selection.model === props.selectedModel.model;
+  const isApplied = (option: ModelOption) => selectedBotId === null && matchesSelectedModel(option);
   const needsHiddenSelection =
-    props.selectedModel && !props.providerGroups.some((group) => group.models.some(isApplied));
-  const providerGroups =
+    props.selectedModel &&
+    !props.providerGroups.some((group) => group.models.some(matchesSelectedModel));
+  const rawProviderGroups =
     needsHiddenSelection && config
       ? groupByProvider(
           buildModelOptions(
@@ -382,9 +427,21 @@ function ThreadSettingsSessionProvider(
             props.lockedProviderInstanceId,
             props.projectId,
             true,
-          ).filter((model) => !model.isHidden || isApplied(model)),
+          ).filter((model) => !model.isHidden || matchesSelectedModel(model)),
         )
       : props.providerGroups;
+  const lockedModelSelection = props.lockedModelSelection ?? null;
+  const providerGroups = lockedModelSelection
+    ? rawProviderGroups.map((group) => ({
+        ...group,
+        models: group.models.map((model) =>
+          model.selection.instanceId === lockedModelSelection.instanceId &&
+          model.selection.model === lockedModelSelection.model
+            ? model
+            : { ...model, isUnavailable: true },
+        ),
+      }))
+    : rawProviderGroups;
   const legacyFavorites = AsyncResult.isSuccess(preferences)
     ? (preferences.value.modelFavorites ?? EMPTY_MODEL_FAVORITES)
     : EMPTY_MODEL_FAVORITES;
@@ -423,17 +480,98 @@ function ThreadSettingsSessionProvider(
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
+  const providerByInstance = new Map(
+    catalogProviders.map((provider) => [String(provider.instanceId), provider]),
+  );
+  const enabledBotProfiles =
+    settings?.botModeEnabled === true
+      ? Object.values(settings.collaboration.bots)
+          .filter((bot) => bot.enabled)
+          .sort(
+            (left, right) =>
+              Number(right.favorited) - Number(left.favorited) ||
+              left.name.localeCompare(right.name),
+          )
+      : [];
+  const botBadges = new Map(
+    resolveBotAutoBadges(
+      enabledBotProfiles.map((bot) => {
+        const provider = bot.modelSelection
+          ? providerByInstance.get(String(bot.modelSelection.instanceId))
+          : undefined;
+        const driver =
+          provider?.driver ??
+          (bot.modelSelection
+            ? config?.settings.providerInstances[bot.modelSelection.instanceId]?.driver
+            : undefined) ??
+          null;
+        return {
+          id: bot.id,
+          avatar: bot.avatar,
+          model: bot.modelSelection?.model ?? null,
+          driver,
+        };
+      }),
+    ).map((entry) => [entry.id, entry.badgeText] as const),
+  );
+  const bots: ReadonlyArray<ThreadSettingsBotPickerEntry> = enabledBotProfiles.map((bot) => {
+    const provider = bot.modelSelection
+      ? providerByInstance.get(String(bot.modelSelection.instanceId))
+      : undefined;
+    const driver =
+      provider?.driver ??
+      (bot.modelSelection
+        ? config?.settings.providerInstances[bot.modelSelection.instanceId]?.driver
+        : undefined) ??
+      null;
+    return {
+      id: bot.id,
+      name: bot.name,
+      role: bot.role,
+      avatar: bot.avatar,
+      badgeText: botBadges.get(bot.id) ?? null,
+      favorited: bot.favorited,
+      modelBinding: bot.modelBinding,
+      modelSelection: bot.modelSelection,
+      driver,
+      modelLabel: bot.modelSelection
+        ? (provider?.models.find((model) => model.slug === bot.modelSelection?.model)?.name ??
+          bot.modelSelection.model)
+        : undefined,
+      provider: provider
+        ? {
+            driver: provider.driver,
+            iconUrl: provider.iconUrl,
+            displayName: provider.displayName,
+            accentColor: provider.accentColor,
+          }
+        : null,
+      unavailableReason: botPickerUnavailableReason({
+        modelBinding: bot.modelBinding,
+        modelSelection: bot.modelSelection,
+        lockedProviderInstanceId: props.lockedProviderInstanceId,
+        providerGroups: rawProviderGroups,
+      }),
+    };
+  });
+  const botsModeEnabled =
+    settings?.botModeEnabled === true && bots.length > 0 && props.onSelectBot !== undefined;
   const [railChoice, setRailChoice] = useState<string>();
-  const rail =
+  const railAvailable =
     railChoice === FAVORITES_SECTION_KEY ||
-    (railChoice !== undefined && providerGroups.some((group) => group.providerKey === railChoice))
+    (botsModeEnabled && railChoice === BOTS_SECTION_KEY) ||
+    (railChoice !== undefined && providerGroups.some((group) => group.providerKey === railChoice));
+  const rail =
+    railAvailable && railChoice !== undefined
       ? railChoice
-      : favoriteCatalogModels(providerGroups, favoriteKeys).length > 0
-        ? FAVORITES_SECTION_KEY
-        : (providerGroups.find((group) => group.providerKey === props.selectedModel?.instanceId)
-            ?.providerKey ??
-          providerGroups[0]?.providerKey ??
-          FAVORITES_SECTION_KEY);
+      : botsModeEnabled && selectedBotId !== null
+        ? BOTS_SECTION_KEY
+        : favoriteCatalogModels(providerGroups, favoriteKeys).length > 0
+          ? FAVORITES_SECTION_KEY
+          : (providerGroups.find((group) => group.providerKey === props.selectedModel?.instanceId)
+              ?.providerKey ??
+            providerGroups[0]?.providerKey ??
+            FAVORITES_SECTION_KEY);
   const toggleFavorite = async (option: ModelOption) => {
     const environmentId = props.environmentId;
     if (!favoritesLoaded || !environmentId) return;
@@ -488,12 +626,44 @@ function ThreadSettingsSessionProvider(
       }
     }
   };
+  const canWriteSettings = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const botsManagedLocked = isManagedSettingPath(config?.managedPolicy, "collaboration.bots");
+  const canToggleBotFavorite = (botId: BotId) =>
+    canWriteSettings &&
+    !botsManagedLocked &&
+    !isManagedSettingPath(config?.managedPolicy, `collaboration.bots.${botId}`);
+  const toggleBotFavorite = (bot: ThreadSettingsBotPickerEntry) => {
+    const environmentId = props.environmentId;
+    if (!environmentId || !canToggleBotFavorite(bot.id)) return;
+    const currentConfig = registry.get(environmentServerConfigsAtom).get(environmentId);
+    const currentBot = currentConfig?.settings.collaboration.bots[bot.id];
+    if (!currentBot) return;
+    void Haptics.selectionAsync();
+    void saveSettings({
+      environmentId,
+      input: {
+        patch: {
+          collaboration: {
+            bots: {
+              [bot.id]: {
+                ...currentBot,
+                favorited: !currentBot.favorited,
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          },
+        },
+      },
+    });
+  };
   const [searchQuery, setSearchQuery] = useState("");
   const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const appliedModel =
-    providerGroups.flatMap((group) => group.models).find((option) => isApplied(option)) ?? null;
+    providerGroups
+      .flatMap((group) => group.models)
+      .find((option) => matchesSelectedModel(option)) ?? null;
   const displayedDescriptors =
     props.optionDescriptors ??
     resolveProviderOptionDescriptors({
@@ -583,11 +753,20 @@ function ThreadSettingsSessionProvider(
     if (!props.onDone) props.onClose();
   };
 
+  const pressBot = (bot: ThreadSettingsBotPickerEntry) => {
+    if (!props.onSelectBot || bot.unavailableReason) return;
+    void Haptics.selectionAsync();
+    props.onSelectBot(bot);
+    if (!props.onDone) props.onClose();
+  };
+
   const environmentId = props.environmentId;
   // Like the web picker's open tab: scanning every provider would spawn a probe per provider.
   const providerInstanceId = props.selectedModel?.instanceId;
   const scannedInstanceId =
-    rail === FAVORITES_SECTION_KEY ? providerInstanceId : ProviderInstanceId.make(rail);
+    rail === FAVORITES_SECTION_KEY || rail === BOTS_SECTION_KEY
+      ? providerInstanceId
+      : ProviderInstanceId.make(rail);
   const workspaceScan =
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
@@ -595,6 +774,12 @@ function ThreadSettingsSessionProvider(
     environmentId,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
+    botsModeEnabled,
+    bots,
+    selectedBotId,
+    pressBot,
+    toggleBotFavorite,
+    canToggleBotFavorite,
     runtimeMode: compatibleRuntimeMode,
     title: props.title,
     onDone: props.onDone,
@@ -672,6 +857,16 @@ type ThreadSettingsCatalogItem =
       readonly showProvider?: boolean;
     }
   | {
+      readonly kind: "botHeader";
+      readonly key: string;
+      readonly title: string;
+    }
+  | {
+      readonly kind: "bot";
+      readonly key: string;
+      readonly bot: ThreadSettingsBotPickerEntry;
+    }
+  | {
       readonly kind: "notice";
       readonly key: string;
       readonly text: string;
@@ -702,6 +897,101 @@ function ThreadSettingsModelListRow(props: {
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
     />
+  );
+}
+
+function ThreadSettingsBotListRow(props: { readonly bot: ThreadSettingsBotPickerEntry }) {
+  const gt = useGT();
+  const session = useThreadSettingsSession();
+  const selected = session.selectedBotId === props.bot.id;
+  const disabled = Boolean(props.bot.unavailableReason);
+  const canToggleFavorite = session.canToggleBotFavorite(props.bot.id);
+  const unavailableLabel =
+    props.bot.unavailableReason === "provider_locked"
+      ? gt`Unavailable in this thread`
+      : props.bot.unavailableReason === "model_unavailable"
+        ? gt`Model unavailable`
+        : null;
+  const subtitle = [
+    props.bot.role,
+    props.bot.modelBinding === "fixed"
+      ? (props.bot.modelLabel ?? gt`Fixed model`)
+      : gt`Auto dispatch`,
+    unavailableLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <View
+      className={cn(
+        "mx-[8px] mb-[2px] min-h-[56px] flex-row items-center rounded-xl pl-3 pr-[3px]",
+        selected && "bg-grouped-card",
+      )}
+    >
+      <Pressable
+        accessibilityRole="radio"
+        accessibilityLabel={[props.bot.name, subtitle].filter(Boolean).join(", ")}
+        accessibilityState={{ checked: selected, disabled }}
+        disabled={disabled}
+        className={cn(
+          "min-h-[56px] min-w-0 flex-1 flex-row items-center gap-3 pr-2 active:opacity-70",
+          disabled && "opacity-50",
+        )}
+        onPress={() => session.pressBot(props.bot)}
+      >
+        <BotAvatar
+          environmentId={session.environmentId}
+          avatar={props.bot.avatar}
+          badgeText={props.bot.badgeText}
+          model={props.bot.modelSelection?.model}
+          driver={props.bot.driver}
+          provider={props.bot.provider}
+          size={28}
+        />
+        <View className="min-w-0 flex-1">
+          <Text
+            className={cn(
+              "shrink text-base text-foreground",
+              selected ? "font-t3-semibold" : "font-t3-medium",
+            )}
+            numberOfLines={1}
+          >
+            {props.bot.name}
+          </Text>
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+        {selected ? (
+          <SymbolView
+            name="checkmark"
+            size={17}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+            weight="semibold"
+          />
+        ) : null}
+      </Pressable>
+      <Pressable
+        accessibilityLabel={
+          props.bot.favorited
+            ? gt`Remove from favorites: ${{ bot: props.bot.name }}`
+            : gt`Add to favorites: ${{ bot: props.bot.name }}`
+        }
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !canToggleFavorite, selected: props.bot.favorited }}
+        className="min-h-[46px] min-w-[46px] items-center justify-center android:min-h-[48px] android:min-w-[48px]"
+        disabled={!canToggleFavorite}
+        onPress={() => session.toggleBotFavorite(props.bot)}
+      >
+        <SymbolView
+          name={props.bot.favorited ? "star.fill" : "star"}
+          size={18}
+          tintColorClassName={props.bot.favorited ? "accent-icon" : "accent-icon-subtle"}
+          type="monochrome"
+        />
+      </Pressable>
+    </View>
   );
 }
 
@@ -787,12 +1077,51 @@ function buildThreadSettingsCatalogItems(
   const searching = session.searchQuery.trim().length > 0;
   const groups = session.providerGroups;
   const items: ThreadSettingsCatalogItem[] = [];
+  const botsTitle = resolve(msg("Bots"));
+  const favoriteBotsTitle = resolve(msg("Favorite Bots"));
+  if (searching && session.botsModeEnabled) {
+    const favoriteOnly = session.rail === FAVORITES_SECTION_KEY;
+    const matchingBots = filterBotPickerEntries(session.bots, session.searchQuery, favoriteOnly);
+    if (matchingBots.length > 0) {
+      items.push({ kind: "botHeader", key: "bot-header:search", title: botsTitle });
+      items.push(
+        ...matchingBots.map((bot) => ({
+          kind: "bot" as const,
+          key: `bot:${bot.id}`,
+          bot,
+        })),
+      );
+    }
+  }
+  if (!searching && session.botsModeEnabled && session.rail === BOTS_SECTION_KEY) {
+    items.push({ kind: "botHeader", key: BOTS_SECTION_KEY, title: botsTitle });
+    items.push(
+      ...session.bots.map((bot) => ({
+        kind: "bot" as const,
+        key: `bot:${bot.id}`,
+        bot,
+      })),
+    );
+  }
   if (searching || session.rail === FAVORITES_SECTION_KEY) {
     const models = searching
       ? searchCatalogModels(groups, session.searchQuery, session.favoriteKeys)
       : favoriteCatalogModels(groups, session.favoriteKeys);
     if (!searching) items.push({ kind: "header", key: FAVORITES_SECTION_KEY });
     items.push(...modelItems(models, true));
+    if (!searching && session.botsModeEnabled) {
+      const favoriteBots = session.bots.filter((bot) => bot.favorited);
+      if (favoriteBots.length > 0) {
+        items.push({ kind: "botHeader", key: "bot-header:favorites", title: favoriteBotsTitle });
+        items.push(
+          ...favoriteBots.map((bot) => ({
+            kind: "bot" as const,
+            key: `bot:${bot.id}`,
+            bot,
+          })),
+        );
+      }
+    }
   }
   for (const group of groups) {
     if (!searching && group.providerKey !== session.rail) continue;
@@ -823,7 +1152,7 @@ function buildThreadSettingsCatalogItems(
       if (text) items.push({ kind: "notice", key: `notice:${group.providerKey}`, text });
     }
   }
-  if (!items.some((item) => item.kind !== "header"))
+  if (!items.some((item) => item.kind !== "header" && item.kind !== "botHeader"))
     return [...items, { kind: "empty", key: "empty" }];
   return items;
 }
@@ -970,7 +1299,11 @@ function ThreadSettingsOptionsItem(props: {
 function ModelRail() {
   const gt = useGT();
   const session = useThreadSettingsSession();
-  const choices = [
+  const choices: ReadonlyArray<{
+    readonly key: string;
+    readonly label: string;
+    readonly model: ModelOption | undefined;
+  }> = [
     {
       key: FAVORITES_SECTION_KEY,
       label: gt({ context: "section heading for favorite models" })`Favorites`,
@@ -1037,6 +1370,22 @@ function ModelRail() {
             </Pressable>
           );
         })}
+        {session.botsModeEnabled ? (
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityLabel={gt`Bots`}
+            accessibilityState={{ selected: session.rail === BOTS_SECTION_KEY }}
+            className={cn(
+              "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
+              session.rail === BOTS_SECTION_KEY && "bg-grouped-card",
+            )}
+            onPress={() => session.selectRail(BOTS_SECTION_KEY)}
+          >
+            <View style={{ opacity: session.rail === BOTS_SECTION_KEY ? 1 : 0.72 }}>
+              <BotsCategoryIcon size={24} />
+            </View>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -1161,6 +1510,22 @@ function ThreadSettingsMainContent(props: {
           </Text>
         </View>
       );
+    }
+    if (item.kind === "botHeader") {
+      return (
+        <View
+          accessibilityRole="header"
+          className="flex-row items-center gap-[6px] px-[14px] pt-[5px] pb-[6px]"
+        >
+          <BotsCategoryIcon size={14} />
+          <Text className="shrink text-xs font-t3-semibold text-foreground-muted" numberOfLines={1}>
+            {item.title}
+          </Text>
+        </View>
+      );
+    }
+    if (item.kind === "bot") {
+      return <ThreadSettingsBotListRow bot={item.bot} />;
     }
     if (item.kind === "legacy") {
       return (
@@ -1334,6 +1699,7 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
+  const isQueuedEdit = queuedRunEdit !== null && draftKey !== threadKey;
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1343,7 +1709,29 @@ export function ExistingThreadSettingsRouteScreen({
     selectedEnvironmentRuntime?.serverConfig ?? null,
     selectedThreadCwd,
   );
-  const modelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
+  const rawModelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
+  const activeThreadBot =
+    selectedThread.botId != null && serverConfig?.settings.botModeEnabled === true
+      ? serverConfig.settings.collaboration.bots[selectedThread.botId]
+      : undefined;
+  const queuedEditFixedSelection =
+    activeThreadBot?.enabled === true && activeThreadBot.modelBinding === "fixed"
+      ? activeThreadBot.modelSelection
+      : null;
+  const queuedEditLockSelection =
+    isQueuedEdit && activeThreadBot?.enabled === true
+      ? queuedEditFixedSelection !== null
+        ? isValidFixedBotQueuedEditSelection({
+            fixedSelection: queuedEditFixedSelection,
+            threadSelection: selectedThread.modelSelection,
+            draftSelection: rawModelSelection,
+            providers: serverConfig?.providers ?? [],
+          })
+          ? rawModelSelection
+          : queuedEditFixedSelection
+        : rawModelSelection
+      : null;
+  const modelSelection = queuedEditLockSelection ?? rawModelSelection;
   const lockedProviderInstanceId = threadAllowsProviderSwitch({
     thread: selectedThread,
     projection: structure?.projection,
@@ -1366,14 +1754,47 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
+      {...(queuedEditLockSelection ? { lockedModelSelection: queuedEditLockSelection } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
+      selectedBotId={selectedThread.botId ?? null}
+      {...(isQueuedEdit
+        ? {}
+        : {
+            onSelectBot: (bot: ThreadSettingsBotPickerEntry) => {
+              if (bot.modelSelection) {
+                rememberModelOptions(
+                  bot.modelSelection.instanceId,
+                  bot.modelSelection.model,
+                  bot.modelSelection.options ?? [],
+                );
+                selectThreadBot(route.params, bot.id, bot.modelSelection);
+              } else {
+                selectThreadBot(route.params, bot.id);
+              }
+            },
+          })}
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) => {
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
         rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+        if (isQueuedEdit) {
+          if (
+            queuedEditLockSelection &&
+            (selection.instanceId !== queuedEditLockSelection.instanceId ||
+              selection.model !== queuedEditLockSelection.model)
+          ) {
+            return;
+          }
+          updateModelSelection(selection);
+          return;
+        }
+        if (selectedThread.botId != null) {
+          selectThreadBot(route.params, null, selection);
+          return;
+        }
         updateModelSelection(selection);
       }}
       restoreSelection={withRememberedModelOptions}
@@ -1389,6 +1810,7 @@ export function ExistingThreadSettingsRouteScreen({
 }
 
 export function NewTaskThreadSettingsRouteScreen() {
+  const gt = useGT();
   const flow = useNewTaskFlow();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
 
@@ -1399,9 +1821,30 @@ export function NewTaskThreadSettingsRouteScreen() {
       cwd={flow.workspaceCwd}
       providerGroups={flow.providerGroups}
       selectedModel={flow.selectedModel}
+      selectedBotId={flow.selectedBotId}
+      onSelectBot={(bot) => {
+        if (bot.modelBinding === "fixed" && bot.modelSelection) {
+          const option = selectableModelOptionForBotSelection(
+            flow.modelOptions,
+            bot.modelSelection,
+          );
+          if (!option) {
+            Dialog.alert(
+              gt`Model unavailable`,
+              gt`Set up this provider on web or desktop, or select another model.`,
+            );
+            return;
+          }
+          flow.setSelectedModelKey(option.key, bot.modelSelection.options);
+        }
+        flow.setSelectedBotId(bot.id);
+      }}
       prompt={flow.prompt}
       onPromptChange={flow.setPrompt}
-      onSelectModel={(option) => flow.setSelectedModelKey(option.key, option.selection.options)}
+      onSelectModel={(option) => {
+        flow.setSelectedBotId(null);
+        flow.setSelectedModelKey(option.key, option.selection.options);
+      }}
       restoreSelection={withRememberedModelOptions}
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}

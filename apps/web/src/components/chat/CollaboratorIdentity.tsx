@@ -1,4 +1,7 @@
-import type { CollaboratorIdentity as CollaboratorIdentityModel } from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import {
+  hasCollaboratorBotIdentity,
+  type CollaboratorIdentity as CollaboratorIdentityModel,
+} from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type {
   EnvironmentId,
   OrchestrationV2RemoteTaskChild,
@@ -11,6 +14,8 @@ import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { BotAvatar } from "../BotAvatar";
+import { botAvatarProviderFromServerProvider } from "../botDisplay";
 import { Badge } from "../ui/badge";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 import { resolveCollaboratorModelDisplay } from "./threadSubagentsPanel.logic";
@@ -23,12 +28,31 @@ const STATUS_DOT_COLOR: Partial<Record<OrchestrationV2TurnItemStatus, string>> =
   failed: "bg-destructive",
 };
 
+const STATUS_DOT_TONE: Partial<
+  Record<OrchestrationV2TurnItemStatus, "info" | "success" | "destructive">
+> = {
+  pending: "info",
+  running: "info",
+  waiting: "info",
+  completed: "success",
+  failed: "destructive",
+};
+
 export function CollaboratorAvatar(props: {
   readonly identity: Pick<
     CollaboratorIdentityModel,
-    "kind" | "label" | "providerInstanceId" | "driverKind" | "avatarUrl"
+    | "kind"
+    | "label"
+    | "providerInstanceId"
+    | "driverKind"
+    | "avatarUrl"
+    | "botId"
+    | "avatarPresetId"
+    | "badgeText"
+    | "accentColor"
   >;
   readonly environmentId: EnvironmentId;
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
   readonly remote?: OrchestrationV2RemoteTaskChild | null | undefined;
   readonly status?: OrchestrationV2TurnItemStatus | undefined;
   readonly className?: string | undefined;
@@ -37,31 +61,38 @@ export function CollaboratorAvatar(props: {
   const dotClass = props.status
     ? (STATUS_DOT_COLOR[props.status] ?? "bg-muted-foreground/50")
     : null;
-
-  if (avatarUrl) {
+  const hasBotIdentity =
+    (props.identity.botId ?? null) !== null ||
+    (props.identity.avatarPresetId ?? null) !== null ||
+    (props.identity.badgeText ?? null) !== null ||
+    (props.identity.accentColor ?? null) !== null ||
+    (avatarUrl !== undefined && avatarUrl.length > 0);
+  if (hasBotIdentity) {
+    const provider =
+      props.identity.providerInstanceId === null
+        ? undefined
+        : props.providers?.find((entry) => entry.instanceId === props.identity.providerInstanceId);
+    const providerFallback =
+      provider !== undefined
+        ? botAvatarProviderFromServerProvider(provider)
+        : props.identity.driverKind !== null
+          ? {
+              driverKind: props.identity.driverKind,
+              displayName: props.identity.label,
+            }
+          : null;
     return (
-      <span
-        aria-hidden
-        className={cn(
-          "relative inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted",
-          props.className,
-        )}
-      >
-        <img
-          src={avatarUrl}
-          alt=""
-          className="size-full rounded-full object-cover"
-          decoding="async"
-        />
-        {dotClass ? (
-          <span
-            className={cn(
-              "absolute -right-px -bottom-px size-2 rounded-full ring-2 ring-background",
-              dotClass,
-            )}
-          />
-        ) : null}
-      </span>
+      <BotAvatar
+        environmentId={props.remote?.environmentId ?? props.environmentId}
+        presetId={props.identity.avatarPresetId ?? null}
+        customAvatarUrl={avatarUrl ?? null}
+        badgeText={props.identity.badgeText ?? null}
+        accentColor={props.identity.accentColor ?? null}
+        provider={providerFallback}
+        size="md"
+        statusDot={props.status ? (STATUS_DOT_TONE[props.status] ?? null) : null}
+        className={props.className}
+      />
     );
   }
 
@@ -114,7 +145,9 @@ export function CollaboratorIdentity(props: {
 }) {
   const gt = useGT();
   const displayLabel =
-    props.identity.kind === "coordinator" ? gt`Coordinator` : props.identity.label;
+    props.identity.kind === "coordinator" && !hasCollaboratorBotIdentity(props.identity)
+      ? gt`Coordinator`
+      : props.identity.label;
   const roleLabel =
     props.showRole &&
     props.identity.role.trim().length > 0 &&
@@ -137,6 +170,7 @@ export function CollaboratorIdentity(props: {
       <CollaboratorAvatar
         identity={props.identity}
         environmentId={props.environmentId}
+        providers={props.providers}
         remote={props.remote}
         status={props.status}
       />

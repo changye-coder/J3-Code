@@ -1,5 +1,7 @@
+import * as BotMemoryService from "./bots/BotMemoryService.ts";
 import {
   AgentToolsListError,
+  BotMemoryError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
@@ -2201,6 +2203,10 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const botMemory = yield* Effect.serviceOption(BotMemoryService.BotMemoryService);
+      const memoryUnavailable = Effect.fail(
+        new BotMemoryError({ reason: "unavailable", message: "Bot memory is unavailable." }),
+      );
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -3124,6 +3130,7 @@ export const layerWsRpc = (
                         : { collaborationPolicy: input.collaborationPolicy }),
                       workspaceStrategy,
                       ...(input.group === undefined ? {} : { group: input.group }),
+                      ...(input.botId === undefined ? {} : { botId: input.botId }),
                       ...(input.initialMessage === undefined
                         ? {}
                         : {
@@ -3830,6 +3837,16 @@ export const layerWsRpc = (
               ? { ...redacted, sparseWire: true as const }
               : redacted;
           }),
+        [WS_METHODS.botGetProfileContent]: (input) =>
+          Option.isSome(botMemory) ? botMemory.value.getProfileContent(input) : memoryUnavailable,
+        [WS_METHODS.botGetProjectMemory]: (input) =>
+          Option.isSome(botMemory) ? botMemory.value.getProjectMemory(input) : memoryUnavailable,
+        [WS_METHODS.botUpdateProfileContent]: (input) =>
+          Option.isSome(botMemory)
+            ? botMemory.value.updateProfileContent(input)
+            : memoryUnavailable,
+        [WS_METHODS.botUpdateProjectMemory]: (input) =>
+          Option.isSome(botMemory) ? botMemory.value.updateProjectMemory(input) : memoryUnavailable,
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

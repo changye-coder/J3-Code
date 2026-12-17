@@ -7,6 +7,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
+  ProviderInstanceId,
   type VcsListRefsResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -484,4 +485,248 @@ it("saves the effort chosen in the picker over the previously remembered effort"
     ...selection,
     options,
   });
+});
+
+it("selects a fixed Bot only when its bound model is selectable", async () => {
+  using screen = setup();
+  const codex = ProviderInstanceId.make("codex");
+  const fixedBotSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    botModeEnabled: true,
+    collaboration: {
+      ...DEFAULT_SERVER_SETTINGS.collaboration,
+      bots: {
+        "fixed-bot": {
+          id: "fixed-bot",
+          name: "Fixed",
+          role: "Bound worker",
+          roleKind: "worker",
+          enabled: true,
+          favorited: false,
+          modelBinding: "fixed",
+          modelSelection: {
+            instanceId: codex,
+            model: "test-model",
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+          memoryMode: "persistent",
+          avatar: { mode: "model" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt: "2026-10-26T00:00:00Z",
+        },
+      },
+    },
+  };
+  const provider = {
+    instanceId: codex,
+    driver: "codex",
+    displayName: "Codex",
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+    models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+  };
+  mocks.serverConfig.mockReturnValue({
+    settings: fixedBotSettings,
+    providers: [provider],
+  });
+  await screen.render(true);
+  const draftKey = screen.current.draftKey!;
+  act(() => screen.current.setSelectedBotId("fixed-bot"));
+  expect(screen.current.selectedBotId).toBe("fixed-bot");
+  expect(screen.snapshot(draftKey).modelSelection).toEqual({
+    instanceId: codex,
+    model: "test-model",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  });
+
+  mocks.serverConfig.mockReturnValue({
+    settings: fixedBotSettings,
+    providers: [
+      {
+        ...provider,
+        models: [{ slug: "other-model", name: "Other Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  act(() => screen.current.setSelectedBotId("fixed-bot"));
+  expect(screen.current.selectedBotId).toBeNull();
+  expect(screen.snapshot(draftKey).botId).toBeNull();
+});
+
+it("reconciles a stale persisted model selection with the fixed Bot binding", async () => {
+  using screen = setup();
+  const codex = ProviderInstanceId.make("codex");
+  const botSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    botModeEnabled: true,
+    collaboration: {
+      ...DEFAULT_SERVER_SETTINGS.collaboration,
+      bots: {
+        "fixed-bot": {
+          id: "fixed-bot",
+          name: "Fixed",
+          role: "Bound worker",
+          roleKind: "worker",
+          enabled: true,
+          favorited: false,
+          modelBinding: "fixed",
+          modelSelection: {
+            instanceId: codex,
+            model: "test-model",
+            options: [{ id: "reasoningEffort", value: "low" }],
+          },
+          memoryMode: "persistent",
+          avatar: { mode: "model" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt: "2026-10-26T00:00:00Z",
+        },
+      },
+    },
+  };
+  const effortCapabilities = {
+    optionDescriptors: [
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select" as const,
+        options: [
+          { id: "low", label: "Low", isDefault: true },
+          { id: "high", label: "High" },
+        ],
+        currentValue: "low",
+      },
+    ],
+  };
+  mocks.serverConfig.mockReturnValue({
+    settings: botSettings,
+    providers: [
+      {
+        instanceId: codex,
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [
+          {
+            slug: "test-model",
+            name: "Test Model",
+            isCustom: false,
+            capabilities: effortCapabilities,
+          },
+          {
+            slug: "other-model",
+            name: "Other Model",
+            isCustom: false,
+            capabilities: effortCapabilities,
+          },
+        ],
+      },
+    ],
+  });
+  await screen.render(true);
+  const draftKey = screen.current.draftKey!;
+  mocks.writeSettings(draftKey, {
+    text: "Run the fixed Bot",
+    modelSelection: {
+      instanceId: codex,
+      model: "other-model",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    },
+    botId: "fixed-bot",
+  });
+  await screen.render(true);
+  expect(screen.current.selectedBotId).toBe("fixed-bot");
+  expect(
+    screen.current.buildPendingTaskMessage({
+      commandId: "command-stale-bot",
+      messageId: "message-stale-bot",
+      threadId: "thread-stale-bot",
+      createdAt: "2026-10-26T00:00:00Z",
+    })?.modelSelection,
+  ).toEqual({
+    instanceId: codex,
+    model: "test-model",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  });
+});
+
+it("validates the draft Bot against the destination environment before submitting", async () => {
+  using screen = setup();
+  const botSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    botModeEnabled: true,
+    collaboration: {
+      ...DEFAULT_SERVER_SETTINGS.collaboration,
+      bots: {
+        "lead-bot": {
+          id: "lead-bot",
+          name: "Lead",
+          role: "Project lead",
+          roleKind: "lead",
+          enabled: true,
+          favorited: false,
+          modelBinding: "auto",
+          modelSelection: null,
+          memoryMode: "persistent",
+          avatar: { mode: "model" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt: "2026-10-26T00:00:00Z",
+        },
+      },
+    },
+  };
+  mocks.serverConfig.mockReturnValue({
+    settings: botSettings,
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  const draftKey = screen.current.draftKey!;
+  mocks.writeSettings(draftKey, {
+    text: "Run the lead",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
+    botId: "lead-bot",
+  });
+  await screen.render(true);
+  expect(screen.current.selectedBotId).toBe("lead-bot");
+  const metadata = {
+    commandId: "command-bot",
+    messageId: "message-bot",
+    threadId: "thread-bot",
+    createdAt: "2026-10-26T00:00:00Z",
+  };
+  expect(screen.current.buildPendingTaskMessage(metadata)?.botId).toBe("lead-bot");
+
+  mocks.serverConfig.mockReturnValue({
+    settings: { ...botSettings, botModeEnabled: false },
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  expect(screen.current.selectedBotId).toBeNull();
+  expect(screen.current.buildPendingTaskMessage(metadata)?.botId).toBeUndefined();
 });

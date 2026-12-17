@@ -798,6 +798,7 @@ function isActiveRoute(
 function useOpenNewTaskDraft() {
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   const selectDetail = useSelectWorkspaceDetail();
+  const serverConfigs = useServerConfigs();
   return async (
     params: {
       environmentId: EnvironmentId;
@@ -818,10 +819,15 @@ function useOpenNewTaskDraft() {
         : null;
     const carried =
       chooserDraft !== null &&
-      (await retargetSavedNewTaskDraft(chooserDraft, {
-        environmentId: params.environmentId,
-        projectId: params.projectId,
-      }).catch(() => false));
+      (await retargetSavedNewTaskDraft(
+        chooserDraft,
+        {
+          environmentId: params.environmentId,
+          projectId: params.projectId,
+        },
+        undefined,
+        { botSettings: serverConfigs.get(params.environmentId)?.settings },
+      ).catch(() => false));
     if (!isActiveRoute(navigation, originRoute)) return;
     selectDetail({
       name: "Thread",

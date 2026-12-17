@@ -1,4 +1,10 @@
-import { CommandId, type ModelSelection, type RunId, type ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  type BotId,
+  type ModelSelection,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -415,6 +421,15 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    setBot: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-bot",
+      execute: withShellReceipt(
+        (input: UpdateThreadMetadataInput & { readonly botId: BotId | null }) =>
+          updateThreadMetadata(input),
+      ),
+      scheduler,
+      concurrency,
+    }),
     linkIssue: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:link-issue",
       execute: linkThreadIssue,
@@ -748,6 +763,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => ({
       ...thread,
       modelSelection: input.modelSelection,
+    })),
+    setBot: optimistic.wrap(commands.setBot, (thread, input) => ({
+      ...thread,
+      botId: input.botId,
+      botSnapshot: null,
+      ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
     })),
   };
 }

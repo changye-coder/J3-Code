@@ -55,6 +55,7 @@ import {
   setThreadInteractionMode,
   startThreadTurn,
   stopThreadSession,
+  updateThreadMetadata,
 } from "./commands.ts";
 
 const layerTestRandom = Layer.succeed(
@@ -1305,5 +1306,79 @@ describe("V2 environment commands", () => {
         expect(launches[0]?.reuseExistingThread).toBe(true);
         expect(launches[1]?.reuseExistingThread).toBe(true);
       }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("passes a draft Bot binding through first-message launch", () =>
+    Effect.gen(function* () {
+      const launches: OrchestrationV2ThreadLaunchInput[] = [];
+      const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
+
+      yield* startThreadTurn({
+        commandId: CommandId.make("launch-bot-draft"),
+        threadId: v2ThreadId,
+        message: {
+          messageId: MessageId.make("message-bot-draft"),
+          role: "user",
+          text: "Start as the lead",
+          attachments: [],
+        },
+        runtimeMode: "full-access",
+        interactionMode: "collaborate",
+        bootstrap: {
+          createThread: {
+            projectId: ProjectId.make("project-1"),
+            title: "Lead thread",
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "collaborate",
+            branch: null,
+            worktreePath: null,
+            createdAt: "2026-06-20T00:00:00.000Z",
+            botId: "lead-bot",
+          },
+        },
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(launches[0]?.botId).toBe("lead-bot");
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("binds a Bot and its picked model in one atomic metadata update", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const nextSelection = {
+        instanceId: v2Projection.thread.modelSelection.instanceId,
+        model: "gemini-4-neon",
+      };
+
+      yield* updateThreadMetadata({
+        commandId: CommandId.make("bind-bot"),
+        threadId: v2ThreadId,
+        botId: "lead-bot",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      yield* updateThreadMetadata({
+        commandId: CommandId.make("clear-bot"),
+        threadId: v2ThreadId,
+        botId: null,
+        modelSelection: nextSelection,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands.map((command) => command.type)).toEqual([
+        "thread.metadata.update",
+        "thread.metadata.update",
+      ]);
+      expect(commands[0]).toMatchObject({
+        type: "thread.metadata.update",
+        threadId: v2ThreadId,
+        botId: "lead-bot",
+      });
+      expect(commands[1]).toMatchObject({
+        type: "thread.metadata.update",
+        threadId: v2ThreadId,
+        botId: null,
+        modelSelection: nextSelection,
+      });
+    }).pipe(Effect.provide(layerTestRandom)),
   );
 });

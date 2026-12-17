@@ -2,6 +2,10 @@ import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  AuthSettingsWriteScope,
+  isManagedSettingPath,
+  type BotId,
+  type CollaborationBotProfile,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -28,14 +32,19 @@ import {
   type RefObject,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import { BotListRow } from "./botPickerDisplay";
+import type { BotPickerConfig } from "./botPickerTypes";
+import { resolveBotProfileBadges } from "../botDisplay";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
+  botPickerBotKey,
   modelPickerLegacySectionKey,
   modelPickerModelKey,
   modelPickerSubProviderSectionKey,
+  parseBotPickerBotKey,
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
@@ -61,7 +70,10 @@ import {
 import {
   useEnvironmentModelPreferences,
   useToggleEnvironmentModelFavorite,
+  useUpdateEnvironmentSettings,
 } from "~/hooks/useSettings";
+import { useManagedPolicy } from "../../state/managedPolicy";
+import { useEnvironmentScope } from "../../state/session";
 import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
@@ -147,12 +159,13 @@ function shouldOfferModelPickerSetup(
 
 function adjacentModelPickerProvider(input: {
   entries: ReadonlyArray<ProviderInstanceEntry>;
-  selectedInstanceId: ProviderInstanceId | "favorites";
+  selectedInstanceId: ProviderInstanceId | "favorites" | "bots";
   direction: 1 | -1;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+  includeBots?: boolean;
 }) {
-  const providers: Array<ProviderInstanceId | "favorites"> = [
+  const providers: Array<ProviderInstanceId | "favorites" | "bots"> = [
     "favorites",
     ...input.entries
       .filter(
@@ -162,6 +175,7 @@ function adjacentModelPickerProvider(input: {
             input.selectableUnavailableInstanceIds?.has(entry.instanceId)),
       )
       .map((entry) => entry.instanceId),
+    ...(input.includeBots ? (["bots"] as const) : []),
   ];
   const index = providers.indexOf(input.selectedInstanceId);
   return providers[
@@ -373,6 +387,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
   onAddProvider?: () => void;
+  botPicker?: BotPickerConfig | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -396,6 +411,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   useLayoutEffect(() => registerModelPickerContent(view.document), [view]);
   const highlightedModelKeyRef = useRef<string | null>(null);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const enabledBots = props.botPicker?.bots.filter((bot) => bot.enabled) ?? [];
+  const showBots = props.botPicker !== undefined && enabledBots.length > 0;
+  const botBadges = showBots
+    ? resolveBotProfileBadges(enabledBots, instanceEntries)
+    : new Map<string, string | null>();
+  const requestedBotId = props.botPicker?.activeBotId ?? null;
+  const activeBotId =
+    showBots && requestedBotId !== null && enabledBots.some((bot) => bot.id === requestedBotId)
+      ? requestedBotId
+      : null;
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -439,38 +464,44 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       activeEntry,
       modelOptionsByInstance.get(props.activeInstanceId) ?? [],
     );
-  const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | "favorites">(
-    () => {
-      if (
-        props.lockedProvider !== null ||
-        activeInstanceHasSelectableUnavailableModel ||
-        activeInstanceNeedsSetup
-      ) {
-        return props.activeInstanceId;
-      }
-      const hasPickableFavorite = favorites.some((favorite) => {
-        const entry = instanceEntries.find((entry) => entry.instanceId === favorite.provider);
-        return (
-          entry !== undefined &&
-          (modelOptionsByInstance.get(favorite.provider) ?? []).some(
-            (option) =>
-              option.slug === favorite.model &&
-              shouldIncludeModelPickerOption({
-                entry,
-                option,
-                activeInstanceId: props.activeInstanceId,
-                activeModel: activeModelSlug,
-              }),
-          )
-        );
-      });
-      return hasPickableFavorite ? "favorites" : props.activeInstanceId;
-    },
-  );
+  const [selectedInstanceId, setSelectedInstanceId] = useState<
+    ProviderInstanceId | "favorites" | "bots"
+  >(() => {
+    if (activeBotId !== null) {
+      return "bots";
+    }
+    if (
+      props.lockedProvider !== null ||
+      activeInstanceHasSelectableUnavailableModel ||
+      activeInstanceNeedsSetup
+    ) {
+      return props.activeInstanceId;
+    }
+    const hasPickableFavorite = favorites.some((favorite) => {
+      const entry = instanceEntries.find((entry) => entry.instanceId === favorite.provider);
+      return (
+        entry !== undefined &&
+        (modelOptionsByInstance.get(favorite.provider) ?? []).some(
+          (option) =>
+            option.slug === favorite.model &&
+            shouldIncludeModelPickerOption({
+              entry,
+              option,
+              activeInstanceId: props.activeInstanceId,
+              activeModel: activeModelSlug,
+            }),
+        )
+      );
+    });
+    return hasPickableFavorite ? "favorites" : props.activeInstanceId;
+  });
   const { scanning: workspaceModelsScanning } = useProviderWorkspaceSnapshotRefresh({
     environmentId: props.environmentId,
     gitCwd: props.workspaceCwd ?? null,
-    instanceId: selectedInstanceId === "favorites" ? undefined : selectedInstanceId,
+    instanceId:
+      selectedInstanceId === "favorites" || selectedInstanceId === "bots"
+        ? undefined
+        : selectedInstanceId,
   });
   const favoritesSet = new Set(favorites.map((fav) => providerModelKey(fav.provider, fav.model)));
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
@@ -495,12 +526,38 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const keybindings = providedKeybindings ?? serverKeybindings;
   const [searchHeight, setSearchHeight] = useState(0);
   const toggleFavorite = useToggleEnvironmentModelFavorite(props.environmentId);
+  const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
+  const canWriteSettings = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const managedPolicy = useManagedPolicy(props.environmentId);
+  const botsManagedLocked = isManagedSettingPath(managedPolicy, "collaboration.bots");
+  const canToggleFavoriteBot = (botId: BotId) =>
+    canWriteSettings &&
+    !botsManagedLocked &&
+    !isManagedSettingPath(managedPolicy, `collaboration.bots.${botId}`);
+  const canToggleBotFavorite = (botId: BotId) =>
+    props.botPicker?.onToggleFavoriteBot !== undefined || canToggleFavoriteBot(botId);
+  const toggleFavoriteBot = (botId: BotId) => {
+    const bot = props.botPicker?.bots.find((candidate) => candidate.id === botId);
+    if (!bot || !canToggleBotFavorite(botId)) return;
+    const favorited = !bot.favorited;
+    if (props.botPicker?.onToggleFavoriteBot !== undefined) {
+      props.botPicker.onToggleFavoriteBot(bot.id, favorited);
+      return;
+    }
+    void updateSettings({
+      collaboration: {
+        bots: {
+          [bot.id]: { ...bot, favorited, updatedAt: new Date().toISOString() },
+        },
+      },
+    });
+  };
 
   const focusSearchInput = () => {
     searchInputRef.current?.focus({ preventScroll: true });
   };
 
-  const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
+  const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites" | "bots") => {
     setSelectedInstanceId(instanceId);
     // Focusing the search on touch raises the on-screen keyboard on every provider tap.
     if (view.matchMedia("(pointer: coarse)").matches) return;
@@ -572,6 +629,32 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     if (entry.driverKind !== lockedProvider) return false;
     if (!lockedContinuationGroupKey) return true;
     return entry.continuationGroupKey === lockedContinuationGroupKey;
+  };
+  const botDisabledReason = (bot: CollaborationBotProfile): string | null => {
+    if (bot.modelBinding !== "fixed" || bot.modelSelection === null) return null;
+    const selection = bot.modelSelection;
+    const entry = entryByInstanceId.get(selection.instanceId);
+    if (entry === undefined || !isProviderInstancePickerReady(entry)) {
+      return gt`This Bot's model is unavailable.`;
+    }
+    if (!matchesLockedProvider(entry)) {
+      return gt`${{ provider: entry.displayName }} is unavailable in this thread. Start a new thread to switch providers.`;
+    }
+    const options = modelOptionsByInstance.get(selection.instanceId) ?? [];
+    const option = resolveModelPickerSelectedModel({
+      driverKind: entry.driverKind,
+      model: selection.model,
+      options,
+    });
+    if (option === undefined || option.isUnavailable === true) {
+      return gt`This Bot's model is unavailable.`;
+    }
+    return getModelDisabledReason?.(selection.instanceId, selection.model) ?? null;
+  };
+  const handleBotSelect = (botId: string) => {
+    const bot = enabledBots.find((candidate) => candidate.id === botId);
+    if (bot === undefined || botDisabledReason(bot) !== null) return;
+    props.botPicker?.onBotSelect(bot.id);
   };
 
   const selectableUnavailableInstanceIds = (() => {
@@ -647,8 +730,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const isSearching = searchQuery.trim().length > 0;
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
-    const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
-    const addRow = (tab: ProviderInstanceId | "favorites") => {
+    const unitsByTab = new Map<ProviderInstanceId | "favorites" | "bots", number>();
+    const addRow = (tab: ProviderInstanceId | "favorites" | "bots") => {
       const previous = unitsByTab.get(tab);
       unitsByTab.set(
         tab,
@@ -669,6 +752,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
     for (const [instanceId, subProviders] of subProvidersByInstance) {
       for (const _subProvider of subProviders) addRow(instanceId);
+    }
+    for (const bot of enabledBots) {
+      addRow("bots");
+      if (bot.favorited) addRow("favorites");
     }
     return Math.max(0, ...unitsByTab.values());
   })();
@@ -700,7 +787,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return [...available, ...disabled];
   })();
-  const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
+  const showSidebar = !isSearching && (sidebarInstanceEntries.length > 0 || showBots);
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
 
   const filteredModels = (() => {
@@ -718,6 +805,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         providerDisplayName: model.instanceDisplayName,
         isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
       }));
+    }
+
+    if (selectedInstanceId === "bots") {
+      return [];
     }
 
     if (lockedProvider !== null) {
@@ -740,8 +831,35 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
   })();
 
+  const filteredBots = (() => {
+    if (!showBots) return [];
+    const tokens = searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((token) => token.length > 0);
+    const matches = (bot: (typeof enabledBots)[number]) => {
+      if (tokens.length === 0) return true;
+      const haystack = [
+        bot.name,
+        bot.role,
+        bot.roleKind,
+        bot.modelSelection?.model ?? "",
+        ...bot.specialties,
+        ...bot.mountedSkills,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    };
+    if (tokens.length > 0) return enabledBots.filter(matches);
+    if (selectedInstanceId === "favorites") return enabledBots.filter((bot) => bot.favorited);
+    if (selectedInstanceId === "bots") return enabledBots;
+    return [];
+  })();
+
   const legacySection = (() => {
-    if (isSearching || selectedInstanceId === "favorites") {
+    if (isSearching || selectedInstanceId === "favorites" || selectedInstanceId === "bots") {
       return null;
     }
     const currentModels: ModelPickerItem[] = [];
@@ -766,10 +884,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // backend as a collapsible heading. Search and Favorites stay flat.
   const subProviderSections = (() => {
     const subProviders =
-      isSearching || selectedInstanceId === "favorites"
+      isSearching || selectedInstanceId === "favorites" || selectedInstanceId === "bots"
         ? undefined
         : subProvidersByInstance.get(selectedInstanceId);
-    if (!subProviders || selectedInstanceId === "favorites") return null;
+    if (!subProviders || selectedInstanceId === "favorites" || selectedInstanceId === "bots") {
+      return null;
+    }
     const { ungrouped, groups } = groupModelsBySubProvider(
       filteredModels,
       subProviders,
@@ -812,9 +932,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
 
   const selectedEntry =
-    selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
+    selectedInstanceId === "favorites" || selectedInstanceId === "bots"
+      ? undefined
+      : entryByInstanceId.get(selectedInstanceId);
   const providerSetupEntries =
-    !isSearching && canOpenProviderSetup
+    !isSearching && canOpenProviderSetup && selectedInstanceId !== "bots"
       ? instanceEntries.filter(
           (entry) =>
             matchesLockedProvider(entry) &&
@@ -851,6 +973,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     .slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length)
     .map((model) => modelPickerModelKey(model.instanceId, model.slug));
   const allItemKeys = ((): string[] => [
+    ...(showBots ? enabledBots.map((bot) => botPickerBotKey(bot.id)) : []),
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
       flatModels
@@ -865,8 +988,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   ])();
   const filteredItemKeys = ((): string[] => {
     const keyOf = (model: ModelPickerItem) => modelPickerModelKey(model.instanceId, model.slug);
+    const botKeys = filteredBots.map((bot) => botPickerBotKey(bot.id));
     if (subProviderSections) {
       return [
+        ...botKeys,
         ...subProviderSections.ungrouped.map(keyOf),
         ...subProviderSections.sections.flatMap((section) => [
           section.key,
@@ -876,7 +1001,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     const modelKeys = visibleModels.map(keyOf);
     // The toggle trails the list, so expanding it reveals older models above it.
-    return legacySection ? [...modelKeys, legacySection.key] : modelKeys;
+    const keys = legacySection ? [...modelKeys, legacySection.key] : modelKeys;
+    return [...botKeys, ...keys];
   })();
   const filteredModelByKey = ((): ReadonlyMap<string, ModelPickerItem> =>
     new Map(
@@ -901,6 +1027,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    activeBotId,
+    botBadges,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -927,11 +1055,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         direction: command === "modelPicker.nextProvider" ? 1 : -1,
         disabledInstanceIds: lockedDisabledInstanceIds,
         selectableUnavailableInstanceIds,
+        includeBots: showBots,
       });
       setSearchQuery("");
       handleSelectInstance(next);
       announce(
-        next === "favorites" ? gt`Favorites` : (entryByInstanceId.get(next)?.displayName ?? next),
+        next === "favorites"
+          ? gt`Favorites`
+          : next === "bots"
+            ? gt`Bots`
+            : (entryByInstanceId.get(next)?.displayName ?? next),
         "model-picker",
       );
       return;
@@ -988,6 +1121,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
             showFavorites
+            {...(showBots ? { showBots: true } : {})}
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
@@ -1009,7 +1143,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           open
           virtualized
           multiple={onToggleModel !== undefined}
-          value={onToggleModel ? [...selectedModelKeySet] : activeModelKey}
+          value={
+            onToggleModel
+              ? [...selectedModelKeySet]
+              : activeBotId !== null
+                ? botPickerBotKey(activeBotId)
+                : activeModelKey
+          }
           onItemHighlighted={(modelKey, eventDetails) => {
             highlightedModelKeyRef.current = typeof modelKey === "string" ? modelKey : null;
             if (eventDetails.reason === "keyboard" && eventDetails.index >= 0) {
@@ -1034,6 +1174,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             }
             if (subProviderSectionByKey.has(modelKey)) {
               toggleSubProviderSection(modelKey);
+              return;
+            }
+            const botId = parseBotPickerBotKey(modelKey);
+            if (botId !== null) {
+              handleBotSelect(botId);
               return;
             }
             const model = parseModelPickerModelKey(modelKey);
@@ -1107,12 +1252,32 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   e.stopPropagation();
                   // The column shows the selected model's effort, so a highlighted model is picked
                   // first; the owning popup then moves focus to that model's levels.
+                  const highlightedBotId = highlightedModelKeyRef.current
+                    ? parseBotPickerBotKey(highlightedModelKeyRef.current)
+                    : null;
+                  if (highlightedBotId !== null) {
+                    const highlightedBot =
+                      highlightedBotId === activeBotId
+                        ? undefined
+                        : enabledBots.find((candidate) => candidate.id === highlightedBotId);
+                    if (
+                      highlightedBot !== undefined &&
+                      botDisabledReason(highlightedBot) === null
+                    ) {
+                      handleBotSelect(highlightedBotId);
+                      return;
+                    }
+                    props.onFocusEffort();
+                    return;
+                  }
                   const highlighted = highlightedModelKeyRef.current
                     ? parseModelPickerModelKey(highlightedModelKeyRef.current)
                     : null;
+                  const activeIsPlainModel =
+                    activeBotId === null && highlightedModelKeyRef.current === activeModelKey;
                   const pickedNew =
                     highlighted !== null &&
-                    highlightedModelKeyRef.current !== activeModelKey &&
+                    !activeIsPlainModel &&
                     handleModelSelect(highlighted.slug, highlighted.instanceId) !== null;
                   if (!pickedNew) props.onFocusEffort();
                   return;
@@ -1121,6 +1286,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   (e as typeof e & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
                   e.preventDefault();
                   e.stopPropagation();
+                  const highlightedBotId = parseBotPickerBotKey(highlightedModelKeyRef.current);
+                  if (highlightedBotId !== null) {
+                    handleBotSelect(highlightedBotId);
+                    return;
+                  }
                   const legacyInstanceId = parseModelPickerLegacySectionKey(
                     highlightedModelKeyRef.current,
                   );
@@ -1149,6 +1319,27 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               itemKeys={filteredItemKeys}
               extraData={modelListExtraData}
               renderItem={({ item: modelKey, index }) => {
+                const botId = parseBotPickerBotKey(modelKey);
+                if (botId !== null) {
+                  const bot = filteredBots.find((candidate) => candidate.id === botId);
+                  if (bot === undefined) return null;
+                  return (
+                    <BotListRow
+                      key={modelKey}
+                      environmentId={props.environmentId}
+                      index={index}
+                      bot={bot}
+                      isSelected={activeBotId === bot.id}
+                      badgeText={botBadges.get(bot.id) ?? null}
+                      favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
+                      canToggleFavorite={canToggleBotFavorite(bot.id)}
+                      onToggleFavorite={toggleFavoriteBot}
+                      instanceEntries={instanceEntries}
+                      modelOptionsByInstance={modelOptionsByInstance}
+                      disabledReason={botDisabledReason(bot)}
+                    />
+                  );
+                }
                 if (legacySection?.key === modelKey) {
                   return (
                     <ComboboxItem
@@ -1232,9 +1423,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     acpRegistryIconUrl={model.acpRegistryIconUrl}
                     isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
                     isSelected={
-                      selectedModelKeys !== undefined
-                        ? selectedModelKeySet.has(modelKey)
-                        : modelKey === activeModelKey
+                      activeBotId !== null
+                        ? false
+                        : selectedModelKeys !== undefined
+                          ? selectedModelKeySet.has(modelKey)
+                          : modelKey === activeModelKey
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
@@ -1251,11 +1444,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               setupEntries={providerSetupEntries}
               updateRequiredNotices={updateRequiredNotices}
               emptyLabel={
-                selectedInstanceId === "favorites" && !isSearching
-                  ? gt`No favorites yet`
-                  : workspaceModelsScanning
-                    ? gt`Searching project models...`
-                    : gt`No models found`
+                selectedInstanceId === "bots"
+                  ? isSearching
+                    ? gt`No Bots found`
+                    : gt`No Bots yet`
+                  : selectedInstanceId === "favorites" && !isSearching
+                    ? gt`No favorites yet`
+                    : workspaceModelsScanning
+                      ? gt`Searching project models...`
+                      : gt`No models found`
               }
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}

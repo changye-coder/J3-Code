@@ -51,6 +51,8 @@ import {
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
+  BotDisplaySnapshot,
+  BotId,
   ChatAttachment,
   EnvironmentId,
   MessageId,
@@ -156,6 +158,9 @@ export interface ThreadFeedMessage {
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: import("@t3tools/contracts").OrchestrationV2LinkedSender;
   readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
+  /** The Bot identity that authored an assistant message, captured when the turn ran. */
+  readonly botId?: BotId | null;
+  readonly botSnapshot?: BotDisplaySnapshot | null;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
   readonly createdAt: string;
@@ -3376,6 +3381,12 @@ export function buildThreadFeed(
                 ...(item.linkedSender ? { linkedSender: item.linkedSender } : {}),
                 ...(item.idleCompaction ? { idleCompaction: item.idleCompaction } : {}),
               }
+            : {}),
+          ...(item.type === "assistant_message" && item.botId !== undefined
+            ? { botId: item.botId }
+            : {}),
+          ...(item.type === "assistant_message" && item.botSnapshot !== undefined
+            ? { botSnapshot: item.botSnapshot }
             : {}),
           visibility: row.visibility,
           sourceThreadId: row.sourceThreadId,

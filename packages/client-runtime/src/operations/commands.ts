@@ -11,6 +11,7 @@ import {
   WS_METHODS,
   type ChatAttachment,
   MessageId,
+  type BotId,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
@@ -111,6 +112,7 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly collaborationPolicy?: CollaborationConfirmationPolicy;
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  readonly botId?: BotId | null;
 }
 
 export interface ThreadCommandInput extends CommandMetadata {
@@ -164,6 +166,7 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
+  readonly botId?: BotId | null;
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
   readonly regenerateTitle?: boolean;
@@ -203,6 +206,7 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    readonly botId?: BotId | null;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -591,6 +595,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
       : { collaborationPolicy: input.collaborationPolicy }),
     branch: input.branch,
     worktreePath: input.worktreePath,
+    ...(input.botId === undefined ? {} : { botId: input.botId }),
   });
 });
 
@@ -848,36 +853,49 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
   function* (input: UpdateThreadMetadataInput) {
     const commandId = yield* allocateCommandId(input);
     let result = null;
-    if (
+    const hasMetadataUpdate =
       input.title !== undefined ||
       input.branch !== undefined ||
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
-    ) {
-      result = yield* dispatch({
+      input.limitRecovery !== undefined ||
+      input.botId !== undefined;
+    const dispatchMetadata = (id: CommandId) =>
+      dispatch({
         type: "thread.metadata.update",
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
-        commandId,
+        commandId: id,
         threadId: input.threadId,
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(input.branch === undefined ? {} : { branch: input.branch }),
         ...(input.worktreePath === undefined ? {} : { worktreePath: input.worktreePath }),
         ...(input.expectedEmpty === true ? { expectedEmpty: true } : {}),
+        ...(input.botId === undefined ? {} : { botId: input.botId }),
+        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.regenerateTitle === undefined ? {} : { regenerateTitle: input.regenerateTitle }),
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
       });
+    const dispatchModelSelection = (id: CommandId) =>
+      dispatch({
+        type: "thread.model-selection.set",
+        commandId: id,
+        threadId: input.threadId,
+        modelSelection: input.modelSelection!,
+      });
+    if (input.botId !== undefined && input.modelSelection !== undefined) {
+      // One atomic metadata update binds the Bot snapshot against the new selection.
+      return yield* dispatchMetadata(commandId);
+    }
+    if (hasMetadataUpdate) {
+      result = yield* dispatchMetadata(commandId);
     }
     if (input.modelSelection !== undefined) {
-      result = yield* dispatch({
-        type: "thread.model-selection.set",
-        commandId: result === null ? commandId : CommandId.make(`${commandId}:model-selection`),
-        threadId: input.threadId,
-        modelSelection: input.modelSelection,
-      });
+      result = yield* dispatchModelSelection(
+        result === null ? commandId : CommandId.make(`${commandId}:model-selection`),
+      );
     }
     return result ?? { sequence: 0 };
   },
@@ -1006,6 +1024,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         : { collaborationPolicy: bootstrap.collaborationPolicy }),
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.botId === undefined ? {} : { botId: bootstrap.botId }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

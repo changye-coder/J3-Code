@@ -27,7 +27,6 @@ export interface CapturedTurn {
 }
 
 const driver = ProviderDriverKind.make("codex");
-const instanceId = ProviderInstanceId.make("codex");
 
 const unimplemented = (detail: string) =>
   Effect.fail(new ProviderAdapter.ProviderAdapterProtocolError({ driver, detail }));
@@ -44,6 +43,7 @@ export const makeCapturingCodexAdapter = (
     /** Holds each turn open until this completes, so a test can act mid-turn. */
     readonly holdTurn?: Effect.Effect<void>;
   },
+  instanceId = ProviderInstanceId.make("codex"),
 ) =>
   ({
     instanceId,

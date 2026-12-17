@@ -713,7 +713,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
                 ? { scheduledTaskId: item.scheduledTaskId }
                 : {}),
             }
-          : {}),
+          : item.botId !== undefined || item.botSnapshot !== undefined
+            ? {
+                ...(item.botId === undefined ? {} : { botId: item.botId }),
+                ...(item.botSnapshot === undefined ? {} : { botSnapshot: item.botSnapshot }),
+              }
+            : {}),
         createdAt,
         updatedAt: DateTime.formatIso(item.updatedAt),
         ...(item.type === "user_message" ? { inputIntent: item.inputIntent } : {}),

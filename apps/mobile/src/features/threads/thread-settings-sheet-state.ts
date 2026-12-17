@@ -1,6 +1,6 @@
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import type { BotModelBinding, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;
@@ -79,4 +79,74 @@ export function providerSectionIsCollapsed(input: {
   readonly hasExpansionOverride: boolean;
 }): boolean {
   return input.defaultExpanded ? input.hasExpansionOverride : !input.hasExpansionOverride;
+}
+
+/** Filters Bot picker rows by a search query, optionally limiting to favorited Bots. */
+export function filterBotPickerEntries<
+  T extends { readonly name: string; readonly role: string; readonly favorited: boolean },
+>(bots: ReadonlyArray<T>, query: string, favoriteOnly: boolean): ReadonlyArray<T> {
+  const normalizedQuery = query.trim().toLowerCase();
+  return bots.filter(
+    (bot) =>
+      (!favoriteOnly || bot.favorited) &&
+      (normalizedQuery.length === 0 ||
+        `${bot.name} ${bot.role}`.toLowerCase().includes(normalizedQuery)),
+  );
+}
+
+export type BotPickerUnavailableReason = "provider_locked" | "model_unavailable";
+
+/** Whether a Bot can be chosen in the current thread without bypassing its fixed binding. */
+export function botPickerUnavailableReason(input: {
+  readonly modelBinding: BotModelBinding;
+  readonly modelSelection: ModelSelection | null;
+  readonly lockedProviderInstanceId?: ProviderInstanceId | undefined;
+  readonly providerGroups: ReadonlyArray<ProviderGroup>;
+}): BotPickerUnavailableReason | null {
+  if (input.modelBinding !== "fixed") return null;
+  const selection = input.modelSelection;
+  if (selection === null) return "model_unavailable";
+  if (
+    input.lockedProviderInstanceId !== undefined &&
+    selection.instanceId !== input.lockedProviderInstanceId
+  ) {
+    return "provider_locked";
+  }
+  const option = input.providerGroups
+    .flatMap((group) => group.models)
+    .find(
+      (model) =>
+        model.selection.instanceId === selection.instanceId &&
+        model.selection.model === selection.model,
+    );
+  if (!option || option.isUnavailable === true || option.isHidden === true) {
+    return "model_unavailable";
+  }
+  return null;
+}
+
+/** Whether a queued edit may keep a fixed Bot's bound model, including a valid pooled instance. */
+export function isValidFixedBotQueuedEditSelection(input: {
+  readonly fixedSelection: ModelSelection;
+  readonly threadSelection: ModelSelection;
+  readonly draftSelection: ModelSelection;
+  readonly providers: ReadonlyArray<{
+    readonly instanceId: ProviderInstanceId;
+    readonly driver: string;
+  }>;
+}): boolean {
+  const preferred = input.fixedSelection;
+  if (input.draftSelection.model !== preferred.model) return false;
+  if (input.draftSelection.instanceId === preferred.instanceId) return true;
+  if (
+    input.threadSelection.instanceId !== input.draftSelection.instanceId ||
+    input.threadSelection.model !== preferred.model
+  ) {
+    return false;
+  }
+  const original = input.providers.find((provider) => provider.instanceId === preferred.instanceId);
+  const assigned = input.providers.find(
+    (provider) => provider.instanceId === input.threadSelection.instanceId,
+  );
+  return original !== undefined && assigned !== undefined && assigned.driver === original.driver;
 }

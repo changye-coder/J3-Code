@@ -1,3 +1,5 @@
+import * as BotMemoryService from "../bots/BotMemoryService.ts";
+import { selectAutoBotModel, isBotEffort } from "../bots/botRouting.ts";
 import {
   CommandId,
   type CollaborationSettings,
@@ -6,6 +8,13 @@ import {
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
+  isDelegatedAppThread,
+  providerNativeInteractionMode,
+  type BotMemoryError,
+  type OrchestratorMcpBotMemoryReadInput,
+  type OrchestratorMcpBotMemoryReadResult,
+  type OrchestratorMcpBotMemoryUpdateInput,
+  type OrchestratorMcpBotMemoryUpdateResult,
   isProviderNativeSubagentThread,
   MessageId,
   type ModelSelection,
@@ -155,6 +164,7 @@ import {
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
+import { assertNotLinked } from "./linkOrigin.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import {
@@ -236,6 +246,14 @@ type TerminalTaskStatus = Extract<
 >;
 
 export interface OrchestratorMcpServiceShape {
+  readonly readBotMemory: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpBotMemoryReadInput,
+  ) => Effect.Effect<OrchestratorMcpBotMemoryReadResult, OrchestratorMcpFailure>;
+  readonly updateBotMemory: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpBotMemoryUpdateInput,
+  ) => Effect.Effect<OrchestratorMcpBotMemoryUpdateResult, OrchestratorMcpFailure>;
   readonly capabilities: (
     scope: McpInvocationScope,
     input?: OrchestratorMcpCapabilitiesInput,
@@ -2455,6 +2473,7 @@ const make = Effect.gen(function* () {
     const routedFromInstanceId = routedDelegations.get(taskId);
     const result = {
       taskId: task.id,
+      ...(task.botId ? { botId: task.botId } : {}),
       childThreadId: task.childThreadId,
       link: formatThreadLink(
         { environmentId: scope.environmentId, threadId: task.childThreadId },
@@ -2877,7 +2896,122 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const memory = Option.getOrUndefined(
+    yield* Effect.serviceOption(BotMemoryService.BotMemoryService),
+  );
+  const botSettings = serverSettings.getSettings.pipe(
+    Effect.mapError(() => failure("orchestration_error", "Unable to read Bot settings.")),
+  );
+  const memoryError = (error: BotMemoryError) =>
+    new OrchestratorMcpFailure({
+      code: error.reason === "unavailable" ? "orchestration_error" : "invalid_request",
+      message: error.message,
+      reason: error.reason,
+      ...(error.maxChars === undefined ? {} : { maxChars: error.maxChars }),
+    });
+  const memoryAccess = Effect.fn("OrchestratorMcpService.memoryAccess")(function* (
+    caller: McpInvocationScope,
+    input: OrchestratorMcpBotMemoryReadInput,
+    write: boolean,
+  ) {
+    const { parent } = yield* loadThreadCaller(caller, "Bot memory");
+    const settings = yield* botSettings;
+    const thread = parent.thread;
+    const bot =
+      thread.botId && settings.botModeEnabled
+        ? settings.collaboration.bots[thread.botId]
+        : undefined;
+    if (!bot?.enabled || !memory)
+      return yield* failure(
+        "invalid_request",
+        "Bot memory requires a Bot thread with Bot mode enabled.",
+      );
+    if (write) {
+      yield* assertNotLinked({ scope: caller, caller: thread }, "change Bot memory");
+      if (caller.client?.access === "read-only")
+        return yield* failure("capability_denied", "Read-only clients cannot change Bot memory.");
+      if (
+        thread.runtimeMode === "approval-required" ||
+        caller.runtimeModeCeiling === "approval-required" ||
+        providerNativeInteractionMode(thread.interactionMode) !== "default"
+      )
+        return yield* failure(
+          "capability_denied",
+          "Memory writes are unavailable in plan or approval-required mode.",
+        );
+    }
+    if (input.scope !== "project_shared" && bot.memoryMode !== "persistent")
+      return yield* failure("invalid_request", "Ephemeral Bots have no personal memory.");
+    if (
+      write &&
+      input.scope === "project_shared" &&
+      isDelegatedAppThread(thread) &&
+      bot.roleKind !== "lead"
+    )
+      return yield* failure(
+        "invalid_request",
+        "Shared memory is read-only for workers. Report updates to the lead Bot.",
+      );
+    return {
+      memory,
+      botId: bot.id,
+      projectId: thread.projectId,
+      session: thread.activeProviderThreadId,
+    };
+  });
   return OrchestratorMcpService.of({
+    readBotMemory: Effect.fn("OrchestratorMcpService.readBotMemory")(function* (caller, input) {
+      const {
+        memory: store,
+        botId,
+        projectId,
+        session,
+      } = yield* memoryAccess(caller, input, false);
+      const scope = input.scope;
+      let result;
+      if (scope === "project_shared")
+        result = yield* store.getProjectMemory({ projectId }).pipe(Effect.mapError(memoryError));
+      else {
+        const profile = yield* store
+          .getProfileContent({ botId, projectId })
+          .pipe(Effect.mapError(memoryError));
+        result =
+          scope === "bot_global"
+            ? { content: profile.globalMemory, updatedAt: profile.globalMemoryUpdatedAt }
+            : { content: profile.projectMemory, updatedAt: profile.projectMemoryUpdatedAt };
+      }
+      if (session) store.markSeen(session, scope, result.updatedAt);
+      return { scope, content: result.content, updatedAt: result.updatedAt };
+    }),
+    updateBotMemory: Effect.fn("OrchestratorMcpService.updateBotMemory")(function* (caller, input) {
+      const { memory: store, botId, projectId, session } = yield* memoryAccess(caller, input, true);
+      const { scope, mode, content, clientRequestId } = input;
+      const common = {
+        mode,
+        projectId,
+        ...(clientRequestId ? { clientRequestId: scope + ":" + clientRequestId } : {}),
+      };
+      let result;
+      if (scope === "project_shared")
+        result = yield* store
+          .updateProjectMemory({ ...common, content })
+          .pipe(Effect.mapError(memoryError));
+      else {
+        const profile = yield* store
+          .updateProfileContent({
+            ...common,
+            botId,
+            ...(scope === "bot_global" ? { globalMemory: content } : { projectMemory: content }),
+          })
+          .pipe(Effect.mapError(memoryError));
+        result =
+          scope === "bot_global"
+            ? { content: profile.globalMemory, updatedAt: profile.globalMemoryUpdatedAt }
+            : { content: profile.projectMemory, updatedAt: profile.projectMemoryUpdatedAt };
+      }
+      if (session) store.markSeen(session, scope, result.updatedAt);
+      return { scope, mode, content: result.content, updatedAt: result.updatedAt };
+    }),
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
@@ -3463,6 +3597,40 @@ const make = Effect.gen(function* () {
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
+        ...(settings.botModeEnabled &&
+        parent?.thread.botId != null &&
+        settings.collaboration.bots[parent.thread.botId]?.enabled
+          ? {
+              bots: Object.values(settings.collaboration.bots)
+                .filter((bot) => bot.enabled)
+                .map(
+                  ({
+                    id,
+                    name,
+                    role,
+                    roleKind,
+                    modelBinding,
+                    modelSelection,
+                    memoryMode,
+                    specialties,
+                    mountedSkills,
+                  }) => ({
+                    id,
+                    name,
+                    role,
+                    roleKind,
+                    modelBinding,
+                    ...(modelBinding === "fixed" && modelSelection
+                      ? { fixedModel: modelSelection }
+                      : {}),
+                    memoryMode,
+                    specialties,
+                    mountedSkills,
+                    hasPersonalMemory: memoryMode === "persistent",
+                  }),
+                ),
+            }
+          : {}),
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
         inheritedModel: inherited?.model ?? null,
@@ -3554,6 +3722,7 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      const requestedBot = input.botId;
       const title = firstLineTitle(input.title);
       if (input.workerThreadId !== undefined && input.target?.environmentId !== undefined)
         return yield* failure(
@@ -3566,6 +3735,11 @@ const make = Effect.gen(function* () {
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
+        if (requestedBot !== undefined)
+          return yield* failure(
+            "invalid_request",
+            "A Bot can only be delegated in the current environment.",
+          );
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
@@ -3586,19 +3760,6 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "invalid_request",
           "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
-        );
-      }
-      const parentRun =
-        ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
-      if (
-        parentRun === undefined ||
-        parentRun.rootNodeId === null ||
-        parentRun.providerInstanceId !== scope.thread.providerInstanceId
-      ) {
-        return yield* failure(
-          "parent_not_active",
-          "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
       const providers = yield* loadProviders;
@@ -3622,7 +3783,10 @@ const make = Effect.gen(function* () {
           commandId,
           loadTasks(parent.thread.id, [taskId]),
         )).find((task) => task.id === taskId);
-        if (input.workerThreadId !== undefined && previous?.childThreadId !== input.workerThreadId)
+        if (
+          previous?.botId !== requestedBot ||
+          (input.workerThreadId !== undefined && previous?.childThreadId !== input.workerThreadId)
+        )
           return yield* failure(
             "invalid_request",
             "This clientRequestId belongs to a different delegation. Use a new request id.",
@@ -3633,8 +3797,69 @@ const make = Effect.gen(function* () {
             : readTask(scope, taskId, false, true);
         }
       }
+      const botConfig = requestedBot === undefined ? undefined : yield* botSettings;
+      if (requestedBot !== undefined && !botConfig?.botModeEnabled)
+        return yield* failure("invalid_request", "Bot mode is disabled.");
+      const bot =
+        requestedBot === undefined ? undefined : botConfig?.collaboration.bots[requestedBot];
+
+      const parentRun =
+        ThreadManagementService.latestActiveRun(parent) ??
+        (yield* backgroundSubagentRun(scope, parent.thread.id));
+      const parentBotId = parentRun ? parentRun.botId : parent.thread.botId;
+      if (
+        requestedBot !== undefined &&
+        (!parentBotId || !botConfig?.collaboration.bots[parentBotId]?.enabled)
+      )
+        return yield* failure("invalid_request", "Only a Bot thread can delegate to another Bot.");
+      if (requestedBot !== undefined && !bot?.enabled)
+        return yield* failure("invalid_request", "Unknown or disabled Bot.");
+      const fixed = bot?.modelBinding === "fixed" ? bot.modelSelection : null;
+      if (
+        fixed &&
+        ((input.target?.providerInstanceId !== undefined &&
+          input.target.providerInstanceId !== fixed.instanceId) ||
+          (input.target?.driverKind !== undefined &&
+            input.target.driverKind !==
+              providers.find((provider) => provider.instanceId === fixed.instanceId)?.driver) ||
+          (input.target?.model !== undefined && input.target.model !== fixed.model) ||
+          input.target?.options?.some((option) => !isBotEffort(option.id)))
+      )
+        return yield* failure(
+          "invalid_request",
+          "A fixed Bot only accepts effort overrides on its bound model.",
+        );
+      if (
+        parentRun === undefined ||
+        parentRun.rootNodeId === null ||
+        parentRun.providerInstanceId !== scope.thread.providerInstanceId
+      ) {
+        return yield* failure(
+          "parent_not_active",
+          "Delegated tasks require an active run owned by this MCP provider session.",
+        );
+      }
       if (worker?._tag === "Failure") return yield* worker.failure;
       const resumed = worker?.success;
+      if (resumed && (resumed.botId ?? null) !== (requestedBot ?? null))
+        return yield* failure("invalid_request", "Worker Bot identity mismatch.");
+      let botSelection: ModelSelection | undefined = resumed ? undefined : (fixed ?? undefined);
+      if (bot?.modelBinding === "auto" && botConfig && !resumed && !input.target) {
+        const registered = yield* loadOrchestrationCapableInstanceIds();
+        const nowMs = yield* Clock.currentTimeMillis;
+        const task = [input.task, input.specialty, input.role].join(" ").toLowerCase();
+        botSelection = selectAutoBotModel({
+          providers,
+          registered,
+          settings: botConfig,
+          preferred: bot.modelSelection,
+          projectId: parent.thread.projectId,
+          task,
+          nowMs,
+        });
+        if (!botSelection)
+          return yield* failure("invalid_request", "No available model for this Bot task.");
+      }
       const usesCollaborationDefaults =
         resumed === undefined &&
         parent.thread.interactionMode === "collaborate" &&
@@ -3643,7 +3868,8 @@ const make = Effect.gen(function* () {
         input.workerThreadId === undefined &&
         input.target?.environmentId === undefined &&
         !isRetryOfAcceptedDelegation &&
-        (usesCollaborationDefaults ||
+        (botSelection !== undefined ||
+          usesCollaborationDefaults ||
           input.target?.providerInstanceId !== undefined ||
           input.target?.model !== undefined);
       const settings =
@@ -3658,11 +3884,14 @@ const make = Effect.gen(function* () {
         ? settings?.collaboration.defaultWorker
         : undefined;
       const defaultSelection =
-        input.target?.providerInstanceId === undefined &&
-        input.target?.driverKind === undefined &&
-        input.target?.model === undefined
-          ? defaultWorker?.modelSelection
-          : undefined;
+        botSelection ??
+        (bot
+          ? undefined
+          : input.target?.providerInstanceId === undefined &&
+              input.target?.driverKind === undefined &&
+              input.target?.model === undefined
+            ? defaultWorker?.modelSelection
+            : undefined);
       const workerOptions =
         defaultSelection === undefined || input.target?.options === undefined
           ? defaultSelection?.options
@@ -3704,7 +3933,7 @@ const make = Effect.gen(function* () {
         settings.collaboration.quotaRouting === "balanced"
           ? {
               balance: {
-                delegation: input,
+                delegation: fixed ? { ...input, target: undefined } : input,
                 collaboration: settings.collaboration,
                 enabledForProject: (provider: ServerProvider) =>
                   resolveProjectProviderInstanceEnabled(
@@ -3810,6 +4039,7 @@ const make = Effect.gen(function* () {
           const dispatch = threadManagement
             .dispatch({
               type: "delegated_task.request",
+              ...(bot ? { botId: bot.id } : {}),
               ...(resumed === undefined ? {} : { resumeWorker: resumed }),
               createdBy: "agent",
               creationSource: "mcp",

@@ -44,6 +44,7 @@ import { createDebugLogger } from "../lib/debugLog";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { threadInteractionModeChange } from "../lib/threadInteractionMode";
+import { isBotSelectableInSettings } from "../lib/newTaskBot";
 import { buildProjectThreadStartTurnInput } from "../lib/projectThreadStartTurn";
 import { serializeComposerMessageForServer, uploadedComposerContext } from "../lib/composerContext";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
@@ -446,6 +447,7 @@ export const recoverEditedCreationAfterDelivery = Effect.fn("ThreadOutbox.recove
         ...(kept.collaborationPolicy === undefined
           ? {}
           : { collaborationPolicy: kept.collaborationPolicy }),
+        ...(kept.botId === undefined ? {} : { botId: kept.botId }),
       });
       // Flush before removal: append only schedules persistence, leaving the queue as the sole durable copy.
       yield* storage("flush-drafts", kept.messageId, () => flushComposerDrafts());
@@ -560,6 +562,7 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ...(queuedMessage.collaborationPolicy === undefined
           ? {}
           : { collaborationPolicy: queuedMessage.collaborationPolicy }),
+        ...(queuedMessage.botId === undefined ? {} : { botId: queuedMessage.botId }),
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
         ...(queuedMessage.creation
           ? {
@@ -1224,6 +1227,9 @@ export function createThreadOutboxDelivery(): {
       };
     }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
+    const launchBotId = isBotSelectableInSettings(currentConfig.settings, queuedMessage.botId)
+      ? queuedMessage.botId
+      : null;
     const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
       environmentId: queuedMessage.environmentId,
       input: buildProjectThreadStartTurnInput({
@@ -1250,6 +1256,7 @@ export function createThreadOutboxDelivery(): {
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
         collaborationPolicy: queuedMessage.collaborationPolicy,
+        ...(launchBotId === null ? {} : { botId: launchBotId }),
         workspaceMode: workspace.workspaceMode,
         branch: workspace.branch,
         worktreePath: workspace.worktreePath,

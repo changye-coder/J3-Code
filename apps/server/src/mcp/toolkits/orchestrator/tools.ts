@@ -3,6 +3,10 @@ import {
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpModelProfileStatsInput,
   OrchestratorMcpModelProfileStatsResult,
+  OrchestratorMcpBotMemoryReadInput,
+  OrchestratorMcpBotMemoryReadResult,
+  OrchestratorMcpBotMemoryUpdateInput,
+  OrchestratorMcpBotMemoryUpdateResult,
   OrchestratorMcpUpdateModelProfilesInput,
   OrchestratorMcpUpdateModelProfilesResult,
   OrchestrationV2StopWorkflowInput,
@@ -132,6 +136,28 @@ const UpdateModelProfilesTool = Tool.make("t3_model_profiles_update", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true);
 
+const BotReadTool = Tool.make("t3_bot_memory_read", {
+  description:
+    "Read project_shared for this project. Persistent Bots can also read their personal bot_global (across projects) and bot_project (this project).",
+  parameters: OrchestratorMcpBotMemoryReadInput,
+  success: OrchestratorMcpBotMemoryReadResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.botThreadOnly);
+const BotUpdateTool = Tool.make("t3_bot_memory_update", {
+  description:
+    "Append or replace memory. Persistent Bots, including workers, can write bot_global (across projects) and bot_project (this project). Main threads and delegated leads can write project_shared. Save what the user asks you to remember and durable reusable context (preferences, conventions, gotchas, milestones) concisely. Never store raw logs or real credentials (API keys, passwords, auth tokens).",
+  parameters: OrchestratorMcpBotMemoryUpdateInput,
+  success: OrchestratorMcpBotMemoryUpdateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.botThreadOnly);
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
     "Start a child with only `task`, or pass its `childThreadId` as `workerThreadId` to resume an idle local worker in the same checkout and model. Adjust `target.options` per turn. Use `isolation:'worktree'` for a separate checkout. Keep each `taskId` for status and cancellation. No secrets in `task`.",
@@ -471,6 +497,8 @@ export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   ModelProfileStatsTool,
   UpdateModelProfilesTool,
+  BotReadTool,
+  BotUpdateTool,
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,

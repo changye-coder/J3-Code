@@ -33,6 +33,7 @@ import {
 import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
 import {
   AuthOrchestrationOperateScope,
+  type BotId,
   type ComposerContextRecord,
   DEFAULT_MODEL,
   type EnvironmentId,
@@ -243,6 +244,7 @@ interface ComposerSendInput {
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly draftId: DraftId | null;
   readonly draftThread: DraftSessionState | null;
+  readonly draftBotId: BotId | null;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeThreadKey: string | null;
   readonly activeThreadBranch: string | null;
@@ -349,6 +351,7 @@ export function useComposerSend(input: ComposerSendInput) {
     currentRouteThreadKeyRef,
     draftId,
     draftThread,
+    draftBotId,
     activeThread,
     activeThreadKey,
     activeThreadBranch,
@@ -1807,6 +1810,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      ...(draftBotId !== null ? { botId: draftBotId } : {}),
                     },
                   }
                 : {
