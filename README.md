@@ -7,14 +7,14 @@
 <h1 align="center">J3 Code</h1>
 
 <p align="center">
-  基于开源项目 <a href="https://github.com/pingdotgg/t3code">pingdotgg/t3code</a> 的<strong>非官方自用/协作定制版</strong>（与 T3 Tools, Inc. 无关联或背书关系）。<br />
-  J3 Code 独立品牌与工业图标 · 隐私遥测默认彻底关闭 · Antigravity 历史导入 / 额度回归 / Build-Plan · 托盘后台运行 &amp; Ctrl+Tab 切换 · Tailscale / 局域网免 HTTPS 互联 · 干净直连版 Android APK
+  基于开源项目 <a href="https://github.com/pingdotgg/t3code">pingdotgg/t3code</a>（同步至 <code>v0.1.16</code>）的<strong>非官方中文增强与多智能体协作定制版</strong>（与 T3 Tools, Inc. 无关联或背书关系）。<br />
+  自带订阅与国产模型统一驱动 · 协作模式 2.0 · Labs Bot 队友与双层记忆 · 多提供方对话历史导入 · 零遥测隐私加固 · Tailscale / 局域网多端直连
 </p>
 
 <p align="center">
-  <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (v0.1.15-j3-r1)</strong></a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.15-j3-r1/J3-Code-0.1.15-x64.exe">Windows 安装包</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.15-j3-r1/J3-Code-Clean-0.1.15-arm64-v8a.apk">Android 干净版 APK</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.16-j3-r2)</strong></a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe">Windows 安装包</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r1/J3-Code-Clean-0.1.16-arm64-v8a.apk">Android 干净版 APK</a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
 </p>
@@ -25,46 +25,68 @@
   </a>
 </p>
 
-## 本定制版主要改动（基于上游 `v0.1.16-nightly` 同步与精选定制）
+## J3 Code 是什么？
 
-- **协作模式（Collaborate）、原生审批卡与工作树折叠回收（桌面端 + 移动端同步支持）**：
-  - 在 **设置 → 协作** 中可预先配置默认的**主协调模型（大脑/经理）**、**默认干活模型（执行子代理）**、默认工作区隔离方式（共享 / 独立 worktree）与**确认策略**（每次确认 / 自适应 / 全自动）；
-  - 桌面端输入框底部采用**紧凑单胶囊下拉菜单**整合 **Build / Plan / Collaborate** 模式切换与协作策略快捷配置，移动端同样提供模式与协作策略切换；
-  - 统一**高亮审批/提问卡片**与输入栏上方悬浮圆角卡片视觉，内置跨提供方 `t3_ask_user` 确认工具，并在非完全访问模式下由 MCP 审批直连原生审批卡片；
-  - Web / Mobile 分支选择器按记录归属默认折叠委派**子代理工作树**，删除主对话时按可回收条件与设置联动清理关联独占 worktree 与临时分支；Web 端分支选择器按「本地 / 远端」分组展示，支持在 **设置 → 提供方** 单独控制 Plan 模式显示（`自动 / 始终显示 / 隐藏`）。
-- **J3 Code 独立品牌与三渠道工业图标体系**：Web / Desktop / Mobile 全端重塑为 **J3 Code** 品牌，配套 Prod（纯黑协议黄）/ Dev（深海蓝图网格）/ Nightly（量子紫标定点阵）三套工业风格图标与 Nightly 工业点阵侧边栏顶栏；工作树默认分支前缀改为 `j3`，桌面安装包元数据切换为 `J3 Code` / `J3-Code-*` 并兼容旧版 `T3 Code` 升级覆盖，同时完整保留 `~/.t3/userdata`、`appId` 与 `t3code://` 协议以保障数据与上游低冲突兼容。
-- **隐私加固（默认彻底禁发）**：桌面端、服务端与移动端所有产品遥测、连接追踪、崩溃上报与设备分析标识均改为**默认关闭**（`T3CODE_TELEMETRY_ENABLED=false`），未显式开启时绝不向外部上报，也不在磁盘生成匿名追踪 ID。
-- **Antigravity 增强与历史会话导入**：
-  - **IDE / CLI 历史会话导入**：自动发现本地 Antigravity IDE / 2.0 App 与 CLI 历史会话（IDE/CLI 独立上限互不挤占、多实例状态严格隔离），通过 SQLite 只读备份与完整性校验克隆原生会话状态以直接续聊（不可用时自动降级为纯历史只读），默认按原工作区及 `trackedFolders` 自动匹配/创建项目，并支持欢迎页按 Agent 来源筛选与多入口导入；
-  - 保留 **Build / Plan 界面模式切换**（并修复切换后发送仍沿用旧模式的问题）；
-  - 已同步上游最新 Antigravity 改进与精选 PR：通过 `agy usage` **恢复额度/配额显示**、读取 `~/.gemini` 全局 MCP 与子代理首轮 MCP、Auto 模式免审批运行全部 T3 MCP 工具（`#47772`）、中途插话不误标读取失败（`#45586`）、JSON 配额报错保留重置时间（`#47723`）、Windows 范围读取保留 CRLF（`#47371`）、Antigravity 1.5.16+ Google 登录态留存 profile（`#41982`）与 Gemini theme schema 兼容（`#36488`）。
-- **桌面效率与性能升级**：
-  - **托盘后台运行**（`#32496`）：可在 **Settings → Labs → Keep running in tray** 开启，关闭窗口后最小化到系统托盘，保持后台 Agent 与远程连接不断开；
-  - **`Ctrl+Tab` 最近会话切换器**（`#36480`）、输入框 `:` 展开本地 Skill 到提示词（`#45126`）、跨项目移动会话、Plan 文本引用、助手回复不再隐藏在折叠块中；
-  - **实时 Token 速率与提示词缓存命中率**统计，叠加前端渲染重渲染优化（`#48244`）与未改文件轮次免重复 git 快照提速。
-- **中国模型与自定义 API 一键预设**：在 **设置 → 提供方 → 添加提供方** 中直接提供 **DeepSeek、智谱 GLM、Kimi、MiniMax、阿里云百炼 Qwen、硅基流动 SiliconFlow、OpenRouter 与自定义兼容接口** 一键向导，同时支持 **Claude（Anthropic 兼容）** 与 **Codex（OpenAI 兼容）** 引擎；填入 API Key 后可实时**检测连接并拉取远端可用模型**，自由勾选要导入的模型与默认模型（不再默认塞入 Claude 内置模型）。
-- **Windows / 中文与局域网互联增强**：
-  - **Tailscale 免 HTTPS（`*.ts.net` MagicDNS HTTP）+ 私网局域网 IP（`10.x` / `172.16-31.x` / `192.168.x`）纯 HTTP 互联**（融合 `#48213` + `#29709`，加密通道优先且不降级）；
-  - 大 GBK 文本与 CSV 首屏预览正确保留中文不乱码（`#48133`、`#48146`），修复 Windows 终端粘贴 CRLF 多空行问题（`#48112`），全量同步 GT v12 中文翻译目录。
-- **干净直连版 Android APK**：独立包名 `com.t3tools.t3code.custom`（应用名 **J3 Code Clean**，可与官方版共存），原生层彻底剔除 `expo-observe`，移除 Axiom / Expo OTA / Relay 端点，使用自定义私有正式密钥签名，支持 Tailscale / 局域网扫码直连电脑端。
+**J3 Code** 是一个轻量、本地优先的 **AI 编程智能体客户端**（Bring-Your-Own-Subscription / Bring-Your-Own-API）：通过单个本地 Node WebSocket 服务端统一驱动你本机已登录或自接的各类编程 Agent 与大模型，并在 **Windows 桌面端、Web 浏览器、Android 手机端** 间实时共享同一套会话、工作树与终端状态。
+
+- **多智能体统一工作台**：同时支持 **Codex、Claude Code、Antigravity、Cursor、OpenCode、Pi、Muse Code、Kiro、fx、ACP** 以及国产大模型兼容接口，可在同一对话中随时切换模型、开启侧聊（`/side`）或跨提供方委派任务。
+- **内置 Git 工作树与开发闭环**：每个线程可独立运行在专属 worktree 中，内置 Diff 审查、提交、推送、PR 查看与终端集成，不依赖云端中转即可通过局域网或 Tailscale 用手机远程审批与指挥。
+- **本地优先与零遥测**：所有产品遥测、崩溃上报、设备追踪 ID 默认彻底关闭（`T3CODE_TELEMETRY_ENABLED=false`），完整保留 `~/.t3/userdata` 本地数据掌控权。
+
+---
+
+## 核心特色与最新功能
+
+### 1. 协作模式 2.0（Collaborate）与可视化协作面板
+
+- **智能调度与模型能力画像**：在 **设置 → 协作** 中可配置默认主协调模型、默认执行模型、最大并发 Worker 数、默认工作区隔离方式（共享 / 独立 worktree）与确认策略；内置 `/sync-model-profiles` 命令与可视化**模型能力画像编辑器**，按实测强项、耗时与成本自动辅助派单。
+- **多账号配额摘要与同池均衡**：统一归一化各提供方配额窗口，在多账号同模型池下自动负载均衡，单号耗尽时自动故障转移到健康同池账号（严格保持续聊 Worker 不改道）。
+- **3 标签协作面板 & 真实提供方图标**：右侧子代理面板升级为 **总览（Overview）/ 流向图（Flow）/ 动态（Feed）** 三标签视图，流向图默认展示各提供方的真实图标与层级连线。
+- **可续聊子代理与工作树治理**：支持通过 `workerThreadId` 续聊既有空闲子代理与按轮次取消任务；内置跨提供方 `t3_ask_user` 确认与原生审批卡片；支持归档已完成子代理、默认折叠子代理工作树并在删除主线程时联动回收独占 worktree。
+
+### 2. Labs Bot 模式：可复用 AI 队友与双层持久化记忆
+
+> 可在 **设置 → Labs** 开启（**默认关闭**，关闭时不向普通线程注入任何额外工具或上下文，保持零开销）。
+
+- **自定义 AI 队友体系**：支持按角色模板（Lead / Engineer / Reviewer / Helper）或从零创建 Bot，独立配置角色定位（主管 / 队员 / 通用）、模型绑定（固定模型锁定或自动调度）、推理强度、专长标签与挂载技能；内置 **10 套预设 WebP 头像**并支持上传自定义头像与聊天头像尺寸调节（`sm / md / lg / xl`）。
+- **SOUL 与双层持久化记忆**：在本地 `stateDir/bots/` 以 Markdown 持久化存储 **SOUL（人设准则）**、**个人跨项目记忆（`bot_global`）**、**个人项目记忆（`bot_project`）** 与 **项目共享记忆（`project_shared`）**；支持在 Web / 桌面端 / 移动端设置中随时查看编辑，Bot 运行时也可通过 `t3_bot_memory_read` / `t3_bot_memory_update` 自主读写（`plan` / `approval-required` 与只读连接自动拦截写入）。
+- **无缝融入日常交互**：模型选择器新增 **Bots** 分类与星标收藏，支持 Bot ↔ 普通模型原子双向切换；聊天时间线按当轮快照展示对应 Bot 头像与名称，不会改写历史普通对话。
+
+### 3. 多提供方对话历史导入
+
+- **一站式接管本地历史会话**：支持自动发现并导入 **Claude Code、Codex、Antigravity（IDE / 2.0 App / CLI）、OpenCode、Pi** 等多个提供方的本机历史会话，欢迎页支持按来源筛选与多入口导入。
+- **Antigravity 深度历史续聊**：IDE 与 CLI 独立扫描互不挤占、多实例严格隔离，通过只读备份与完整性校验克隆原生会话状态以便直接续聊（不可用时自动降级为只读历史），并自动匹配或创建原工作区项目。
+
+### 4. 国产模型与自定义 API 一键接入
+
+- 在 **设置 → 提供方 → 添加提供方** 内置 **DeepSeek、智谱 GLM、Kimi、MiniMax、阿里云百炼 Qwen、硅基流动 SiliconFlow、OpenRouter 与自定义兼容接口** 一键向导。
+- 同时支持 **Anthropic 兼容（Claude 引擎）** 与 **OpenAI 兼容（Codex 引擎）**；填写 API Key 后可实时检测连通性并拉取远端可用模型，自由勾选导入与设为默认。
+
+### 5. 桌面体验、用量统计与稳定性增强
+
+- **效率与聊天体验**：支持系统托盘后台常驻（含 Windows 托盘恢复白屏与后台 GPU 重置自动恢复保护）、`Ctrl+Tab` 最近会话切换、默认侧聊模型、增强的文件引用与行内自定义斜杠命令、干净清爽的提问确认卡样式。
+- **实时测速与全量 Token 用量**：聊天详情栏展示实时输出速率（tok/s）与提示词缓存命中率；全局用量页完整覆盖各提供方及 Codex 归档子代理（`archived_sessions`）的 Token 消耗。
+- **多端互联与可靠性**：支持 Tailscale（`*.ts.net`）与私网局域网免 HTTPS 直连、Windows GBK/CSV 预览不乱码、Antigravity 冷启动模型缓存与断网登录态保护；配套剔除遥测与 OTA 端点的 **Android 干净直连版 APK**（`J3 Code Clean`）。
+
+---
 
 ## 下载与安装（本仓库定制版）
 
-> 请勿使用上游官方 `t3.codes` 下载页或 `winget` / `brew` / 应用商店安装——那些均为官方原版，不包含本仓库的隐私加固与 Build/Plan 定制。
+> 请勿使用上游官方 `t3.codes` 下载页或 `winget` / `brew` / 应用商店安装——那些均为官方原版，不包含本仓库的协作模式 2.0、Labs Bot、国产模型预设与隐私加固。
 
 ### Windows 桌面端（推荐）
 
-前往本仓库 **[Releases · `0.1.15-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.15-j3-r1)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装保留历史会话与配对配置）：
+前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装自动保留历史会话、提供方与配对配置；安装前请先从系统托盘彻底退出正在运行的 J3 Code）：
 
-- 直链下载：[`J3-Code-0.1.15-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.15-j3-r1/J3-Code-0.1.15-x64.exe)
+- 直链下载：[`J3-Code-0.1.16-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe)
 
 ### Android 手机端（干净直连版）
 
-前往本仓库 **[Releases · `0.1.15-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.15-j3-r1)** 下载 APK（`arm64-v8a`，已采用永久私有发布密钥签名，可直接覆盖安装并保留 Tailscale 配置）：
+前往 **[Releases · `0.1.16-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r1)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，可直接覆盖升级并保留 Tailscale 配对）：
 
-- 直链下载：[`J3-Code-Clean-0.1.15-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.15-j3-r1/J3-Code-Clean-0.1.15-arm64-v8a.apk)
-- 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或在同局域网）→ 电脑端 **Settings → Sharing & access → `+ Create link`** → 选择 Tailscale 地址生成二维码 → 手机端扫码直连。
-- 需要自己云端编译新版 APK 时，可直接在仓库 **Actions → Build Custom Clean Android APK → Run workflow** 手动触发。
+- 直链下载：[`J3-Code-Clean-0.1.16-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r1/J3-Code-Clean-0.1.16-arm64-v8a.apk)
+- 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或处于同局域网）→ 电脑端 **设置 → 共享与访问 → 创建链接** → 手机端扫码直连。
+- 需要云端编译包含最新移动端改动的 APK 时，可在仓库 **Actions → Build Custom Clean Android APK → Run workflow** 手动触发。
 
 ### 从源码自行构建
 
@@ -76,9 +98,9 @@ vp install
 node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64
 ```
 
-### 登录至少一个 Agent
+### 登录至少一个 Agent 或配置 API
 
-启动后至少需要在本机安装并登录一个 Agent（例如 Claude Code `claude auth login`、Codex CLI `codex login` 或 Google Antigravity CLI `agy`）。详见 [Provider setup](./docs/user/install.md#providers)。
+启动后至少需要在本机登录一个 Agent（例如 Codex CLI `codex login`、Claude Code `claude auth login` 或 Antigravity CLI `agy`），或在 **设置 → 提供方** 中通过国产模型 / 自定义 API 向导接入。详见 [Provider setup](./docs/user/install.md#providers)。
 
 ---
 
