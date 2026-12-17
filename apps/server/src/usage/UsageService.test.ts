@@ -595,7 +595,7 @@ describe("UsageService", () => {
     }),
   );
 
-  it.effect("counts Codex rollouts in archived_sessions and deduplicates moved sessions", () =>
+  it.effect("counts Codex rollouts moved into archived_sessions exactly once", () =>
     Effect.gen(function* () {
       const { home, settings } = yield* setup;
       const sessions = NodePath.join(home, "codex", "sessions");
