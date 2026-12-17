@@ -428,9 +428,33 @@ export const make = Effect.gen(function* () {
   const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
-  const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
-    Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
-  );
+  const gpuResetWindows = new WeakSet<Electron.BrowserWindow>();
+  const mainWindowRecoveries = new WeakMap<Electron.BrowserWindow, () => void>();
+  const revealMain = Effect.fn("desktop.window.revealMain")(function* (
+    window: Electron.BrowserWindow,
+  ) {
+    const pendingReveal = pendingMainReveals.get(window);
+    if (pendingReveal !== undefined) {
+      yield* pendingReveal;
+      return;
+    }
+    const wasHidden = !window.isDestroyed() && !window.isVisible();
+    const gpuResetWhileHidden = gpuResetWindows.delete(window);
+    yield* electronWindow.reveal(window);
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+    const crashed = window.webContents.isCrashed();
+    if (crashed || gpuResetWhileHidden) {
+      yield* logWindowWarning("reloading main window on reveal after process reset", {
+        crashed,
+        gpuResetWhileHidden,
+      });
+      mainWindowRecoveries.get(window)?.();
+      return;
+    }
+    if (wasHidden && environment.platform === "win32") {
+      window.webContents.invalidate();
+    }
+  });
   let flushMainWindowBounds: Effect.Effect<void> = Effect.void;
   let remoteRequestHeaderOwner: Electron.BrowserWindow | null = null;
   // A thread pop-out is an empty window the main renderer draws into, so it shares that page's
@@ -458,6 +482,31 @@ export const make = Effect.gen(function* () {
     );
 
   const currentMainWindow = electronWindow.currentMainOrFirst.pipe(Effect.flatMap(withoutSplash));
+
+  yield* electronApp.on(
+    "child-process-gone",
+    (_event: Electron.Event, details: Electron.Details) => {
+      if (details.type !== "GPU") return;
+      runFork(
+        Effect.gen(function* () {
+          yield* logWindowWarning("gpu process gone", {
+            reason: details.reason,
+            exitCode: details.exitCode,
+            serviceName: details.serviceName ?? null,
+          });
+          const main = yield* electronWindow.main;
+          if (Option.isNone(main)) return;
+          const target = main.value;
+          if (target.isDestroyed() || target.webContents.isDestroyed()) return;
+          if (!target.isVisible()) {
+            gpuResetWindows.add(target);
+            return;
+          }
+          target.webContents.invalidate();
+        }),
+      );
+    },
+  );
 
   const zoomWindow = Effect.fn("desktop.window.zoomWindow")(function* (
     window: Electron.BrowserWindow,
@@ -1051,6 +1100,7 @@ export const make = Effect.gen(function* () {
     let developmentLoadRetryIndex = 0;
     let developmentLoadRetryFiber: Fiber.Fiber<void, never> | undefined;
     let rendererRecoveryTimestamps: number[] = [];
+    let throttlingSuspendedForRecovery = false;
     const clearDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber === undefined) {
         return;
@@ -1065,6 +1115,15 @@ export const make = Effect.gen(function* () {
       }
       void window.loadURL(applicationUrl).catch(() => undefined);
     };
+    const reloadForRecovery = () => {
+      if (window.isDestroyed() || window.webContents.isDestroyed()) {
+        return;
+      }
+      throttlingSuspendedForRecovery = true;
+      window.webContents.setBackgroundThrottling(false);
+      loadApplication();
+    };
+    mainWindowRecoveries.set(window, reloadForRecovery);
     const scheduleDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber !== undefined || window.isDestroyed()) {
         return undefined;
@@ -1103,6 +1162,10 @@ export const make = Effect.gen(function* () {
       }
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
+      if (throttlingSuspendedForRecovery && firstRevealComplete) {
+        throttlingSuspendedForRecovery = false;
+        window.webContents.setBackgroundThrottling(true);
+      }
       if (environment.platform === "darwin") syncMacosWindowButtons(window);
     });
     window.webContents.on(
@@ -1173,7 +1236,7 @@ export const make = Effect.gen(function* () {
           rendererRecoveryTimestamps.push(now + reloadInMs);
           yield* Effect.sleep(reloadInMs);
           if (!window.isDestroyed()) {
-            loadApplication();
+            reloadForRecovery();
           }
         }),
       );
@@ -1228,6 +1291,8 @@ export const make = Effect.gen(function* () {
 
     window.on("closed", () => {
       closeThreadPopouts();
+      mainWindowRecoveries.delete(window);
+      gpuResetWindows.delete(window);
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();

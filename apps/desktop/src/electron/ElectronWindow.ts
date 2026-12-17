@@ -288,6 +288,7 @@ export const make = Effect.gen(function* () {
             return;
           }
 
+          const wasHidden = !window.isVisible();
           const captureReveal = platform === "win32" && captureRevealWindows.delete(window.id);
           const shellHostedForeground =
             captureReveal && (await isWindowsShellHostedForeground().catch(() => false));
@@ -300,7 +301,7 @@ export const make = Effect.gen(function* () {
             Electron.app.focus();
           }
 
-          if (captureReveal || !window.isVisible()) {
+          if (captureReveal || wasHidden) {
             window.show();
           }
 
@@ -313,6 +314,15 @@ export const make = Effect.gen(function* () {
           }
 
           window.focus();
+
+          if (
+            platform === "win32" &&
+            wasHidden &&
+            !window.isDestroyed() &&
+            !window.webContents.isDestroyed()
+          ) {
+            window.webContents.invalidate();
+          }
 
           if (captureReveal) {
             if (shellHostedForeground) {

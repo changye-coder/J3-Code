@@ -83,6 +83,8 @@ function makeFakeBrowserWindow() {
     },
     copyImageAt: vi.fn(),
     focus: vi.fn(),
+    invalidate: vi.fn(),
+    isCrashed: vi.fn(() => false),
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
     getZoomLevel: vi.fn(() => zoomLevel),
@@ -150,9 +152,12 @@ function makeFakeBrowserWindow() {
     getNormalBounds: window.getNormalBounds,
     hide: window.hide,
     isDestroyed: window.isDestroyed,
+    isCrashed: webContents.isCrashed,
+    invalidate: webContents.invalidate,
     isFullScreen: window.isFullScreen,
     isMaximized: window.isMaximized,
     isMinimized: window.isMinimized,
+    isVisible: window.isVisible,
     loadURL: window.loadURL,
     maximize: window.maximize,
     openDevTools: webContents.openDevTools,
@@ -178,10 +183,17 @@ const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClien
   get: Effect.succeedNone,
 });
 
-const layerElectronApp = Layer.mock(ElectronApp.ElectronApp)({
-  quit: Effect.void,
-  preferredSystemLanguages: Effect.succeed(["en-US"]),
-});
+const makeLayerElectronApp = (appListeners?: Map<string, (...args: readonly unknown[]) => void>) =>
+  Layer.mock(ElectronApp.ElectronApp)({
+    quit: Effect.void,
+    preferredSystemLanguages: Effect.succeed(["en-US"]),
+    on: (eventName, listener) =>
+      Effect.sync(() => {
+        appListeners?.set(eventName, listener as (...args: readonly unknown[]) => void);
+      }),
+  });
+
+const layerElectronApp = makeLayerElectronApp();
 
 const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
   iconPaths: Effect.succeed({
@@ -260,6 +272,7 @@ function layerTest(input: {
   }>;
   readonly primaryPasteEnabled?: boolean;
   readonly previewPasskeyBridgeEnabled?: boolean;
+  readonly appListeners?: Map<string, (...args: readonly unknown[]) => void>;
 }) {
   let desktopSettings = input.desktopSettings ?? DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS;
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
@@ -346,7 +359,7 @@ function layerTest(input: {
         layerDesktopClientSettings,
         layerDesktopServerExposure,
         DesktopState.layer,
-        layerElectronApp,
+        input.appListeners ? makeLayerElectronApp(input.appListeners) : layerElectronApp,
         Layer.succeed(ElectronMenu.ElectronMenu, {
           pasteAndMatchStyle: Effect.void,
           setApplicationMenu: () => Effect.void,
@@ -1086,6 +1099,54 @@ describe("DesktopWindow", () => {
         if (typeof overlay === "object") {
           assert.equal(overlay.height, expectedHeight);
         }
+      }),
+  );
+
+  it.effect(
+    "invalidates compositor on Windows tray reveal and reloads when GPU resets while hidden",
+    () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        let visible = false;
+        fakeWindow.isVisible.mockImplementation(() => visible);
+        const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "win32",
+          appListeners,
+          onReveal: () => {
+            visible = true;
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fakeWindow.windowListeners.get("ready-to-show")?.();
+          yield* Effect.yieldNow;
+          assert.equal(fakeWindow.loadURL.mock.calls.length, 1);
+
+          // Hide to tray and reveal normally -> forces repaint via invalidate() without reloading.
+          visible = false;
+          yield* desktopWindow.activate;
+          assert.equal(fakeWindow.invalidate.mock.calls.length, 1);
+          assert.equal(fakeWindow.loadURL.mock.calls.length, 1);
+
+          // GPU process exits while hidden -> next reveal reloads with throttling off, then re-enables on load.
+          visible = false;
+          appListeners.get("child-process-gone")?.(
+            {},
+            { type: "GPU", reason: "crashed", exitCode: -1 },
+          );
+          yield* Effect.yieldNow;
+          yield* desktopWindow.activate;
+          assert.equal(fakeWindow.loadURL.mock.calls.length, 2);
+          assert.equal(fakeWindow.setBackgroundThrottling.mock.calls.at(-1)?.[0], false);
+          fakeWindow.webContentsListeners.get("did-finish-load")?.();
+          assert.equal(fakeWindow.setBackgroundThrottling.mock.calls.at(-1)?.[0], true);
+        }).pipe(Effect.provide(layer));
       }),
   );
 });
