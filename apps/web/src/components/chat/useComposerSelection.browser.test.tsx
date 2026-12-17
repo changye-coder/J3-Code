@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type CollaborationBotProfile,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
@@ -206,4 +207,191 @@ it("keeps a started thread's hidden model when its checked row is picked again",
   for (const [call] of setModelSelection.mock.calls) {
     expect(call).not.toMatchObject({ input: { modelSelection: { model: "gpt-6-astra" } } });
   }
+});
+
+const botUpdatedAt = "2026-12-14T00:00:00.000Z";
+function botProfile(
+  overrides: Partial<CollaborationBotProfile> & { readonly id: string },
+): CollaborationBotProfile {
+  return {
+    name: "Lead",
+    role: "Project lead",
+    roleKind: "lead",
+    enabled: true,
+    favorited: false,
+    modelBinding: "fixed",
+    modelSelection: { instanceId: cursor, model: "auto-smart" },
+    memoryMode: "persistent",
+    avatar: { mode: "model" },
+    specialties: [],
+    mountedSkills: [],
+    updatedAt: botUpdatedAt,
+    ...overrides,
+  };
+}
+
+const botSettings: UnifiedSettings = {
+  ...DEFAULT_UNIFIED_SETTINGS,
+  botModeEnabled: true,
+  collaboration: {
+    ...DEFAULT_UNIFIED_SETTINGS.collaboration,
+    bots: {
+      "lead-bot": botProfile({ id: "lead-bot" }),
+      "helper-bot": botProfile({
+        id: "helper-bot",
+        name: "Helper",
+        role: "Ephemeral helper",
+        roleKind: "both",
+        modelBinding: "auto",
+        modelSelection: null,
+        memoryMode: "ephemeral",
+      }),
+    },
+  },
+};
+
+function botThread(id: string, botId: string | null) {
+  return {
+    ...cursorThread(id),
+    botId,
+  } as EnvironmentThreadShell;
+}
+
+function BotMenu(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly settings?: UnifiedSettings;
+}) {
+  const { onProviderModelSelectStable, onBotSelectStable } = useComposerSelection({
+    environmentId,
+    composerDraftTarget: scopeThreadRef(environmentId, props.thread.id),
+    draftThread: null,
+    activeThread: props.thread,
+    activeRuntime: null,
+    activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
+    settings: props.settings ?? botSettings,
+    providerStatuses: providers,
+    lockedProvider: null,
+    supportsProviderSwitchingViaHandoff: true,
+    multipleModelSelections: null,
+    runtimeMode: "full-access",
+    isLocalDraftThread: false,
+    canOverrideServerThreadEnvMode: false,
+    setPendingServerThreadEnvModeEntry: () => {},
+    setPendingServerThreadStartFromOriginByThreadId: () => {},
+    scheduleComposerFocus: () => {},
+  });
+  return (
+    <>
+      <button type="button" onClick={() => onBotSelectStable("lead-bot")}>
+        Select lead Bot
+      </button>
+      <button type="button" onClick={() => onBotSelectStable("helper-bot")}>
+        Select helper Bot
+      </button>
+      <button type="button" onClick={() => onProviderModelSelectStable(cursor, "auto-smart")}>
+        Pick plain model
+      </button>
+    </>
+  );
+}
+
+it("selecting a fixed-model Bot applies its bound model and Bot binding", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = botThread("thread-bot-fixed", null);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <BotMenu thread={thread} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Select lead Bot" }).click();
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  expect(setModelSelection.mock.calls[0]?.[0]).toMatchObject({
+    environmentId,
+    input: {
+      threadId: thread.id,
+      botId: "lead-bot",
+      modelSelection: { instanceId: cursor, model: "auto-smart" },
+    },
+  });
+});
+
+it("selecting an auto-dispatch Bot keeps the current model and only binds the Bot", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = botThread("thread-bot-auto", null);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <BotMenu thread={thread} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Select helper Bot" }).click();
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  const call = setModelSelection.mock.calls[0]?.[0] as {
+    readonly input: Record<string, unknown>;
+  };
+  expect(call.input).toMatchObject({ threadId: thread.id, botId: "helper-bot" });
+  expect(call.input).not.toHaveProperty("modelSelection");
+});
+
+it("picking a plain model while a Bot is active clears the Bot binding", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = botThread("thread-bot-clear", "lead-bot");
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <BotMenu thread={thread} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick plain model" }).click();
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  expect(setModelSelection.mock.calls[0]?.[0]).toMatchObject({
+    environmentId,
+    input: {
+      threadId: thread.id,
+      botId: null,
+      modelSelection: { instanceId: cursor, model: "auto-smart" },
+    },
+  });
+});
+
+it("ignores Bot selection while Bot mode is disabled", async () => {
+  const { setModelSelection } = setup();
+  const thread = botThread("thread-bot-off", null);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <BotMenu thread={thread} settings={{ ...botSettings, botModeEnabled: false }} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Select lead Bot" }).click();
+  expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+it("rolls back the optimistic model override when a Bot pick fails", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.failure(Cause.fail(new Error("offline"))));
+  const thread = botThread("thread-bot-rollback", null);
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <BotMenu thread={thread} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Select lead Bot" }).click();
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  expect(setModelSelection.mock.calls[0]?.[0]).toMatchObject({
+    environmentId,
+    input: {
+      threadId: thread.id,
+      botId: "lead-bot",
+      modelSelection: { instanceId: cursor, model: "auto-smart" },
+    },
+  });
+  await vi.waitFor(() => {
+    const draft = useComposerDraftStore
+      .getState()
+      .getComposerDraft(scopeThreadRef(environmentId, thread.id));
+    expect(draft?.modelSelectionByProvider[cursor]).toBeUndefined();
+    expect(draft?.activeProvider ?? null).toBeNull();
+  });
 });

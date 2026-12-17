@@ -48,6 +48,21 @@ const handlers = {
       return yield* service.updateModelProfiles(input);
     }),
   ),
+  t3_bot_memory_read: McpToolAccess.readsHistory((input) =>
+    Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.readBotMemory(yield* McpInvocationContext.McpInvocationContext, input);
+    }),
+  ),
+  t3_bot_memory_update: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.updateBotMemory(
+        yield* McpInvocationContext.McpInvocationContext,
+        input,
+      );
+    }),
+  ),
   delegate_task: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

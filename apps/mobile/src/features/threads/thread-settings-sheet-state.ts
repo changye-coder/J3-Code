@@ -80,3 +80,16 @@ export function providerSectionIsCollapsed(input: {
 }): boolean {
   return input.defaultExpanded ? input.hasExpansionOverride : !input.hasExpansionOverride;
 }
+
+/** Filters Bot picker rows by a search query, optionally limiting to favorited Bots. */
+export function filterBotPickerEntries<
+  T extends { readonly name: string; readonly role: string; readonly favorited: boolean },
+>(bots: ReadonlyArray<T>, query: string, favoriteOnly: boolean): ReadonlyArray<T> {
+  const normalizedQuery = query.trim().toLowerCase();
+  return bots.filter(
+    (bot) =>
+      (!favoriteOnly || bot.favorited) &&
+      (normalizedQuery.length === 0 ||
+        `${bot.name} ${bot.role}`.toLowerCase().includes(normalizedQuery)),
+  );
+}

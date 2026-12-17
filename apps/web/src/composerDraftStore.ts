@@ -12,6 +12,7 @@ import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   ResponseContextRecord,
   ElementContextDetails,
+  BotId,
   CollaborationConfirmationPolicy,
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
@@ -116,6 +117,7 @@ const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
 const isCollaborationPolicy = Schema.is(CollaborationConfirmationPolicy);
+const isBotId = Schema.is(BotId);
 const isInteractionMode = Schema.is(ProviderInteractionMode);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
@@ -388,6 +390,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   runtimeMode: Schema.optionalKey(RuntimeMode),
   interactionMode: Schema.optionalKey(ProviderInteractionMode),
   collaborationPolicy: Schema.optionalKey(Schema.NullOr(CollaborationConfirmationPolicy)),
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
 });
 type PersistedComposerThreadDraftState = typeof PersistedComposerThreadDraftState.Type;
 
@@ -522,6 +525,7 @@ export interface ComposerThreadDraftState {
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
   collaborationPolicy?: CollaborationConfirmationPolicy | null;
+  botId?: BotId | null;
 }
 
 export function composerDraftHasUserContent(
@@ -711,6 +715,7 @@ interface ComposerDraftStoreState {
   ) => void;
   /** Lets the thread's model show again once the server accepted this exact pick. */
   releaseModelSelection: (threadRef: ScopedThreadRef, modelSelection: ModelSelection) => void;
+  setBotId: (threadRef: ComposerThreadTarget, botId: BotId | null | undefined) => void;
   applyStickyState: (threadRef: ComposerThreadTarget) => void;
   setProviderModelOptions: (
     threadRef: ComposerThreadTarget,
@@ -1002,6 +1007,7 @@ function composerDraftContent({
   runtimeMode: _runtimeMode,
   interactionMode: _interactionMode,
   collaborationPolicy: _collaborationPolicy,
+  botId: _botId,
   ...content
 }: ComposerThreadDraftState) {
   return content;
@@ -1106,7 +1112,8 @@ function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     draft.activeProvider === null &&
     draft.runtimeMode === null &&
     draft.interactionMode === null &&
-    draft.collaborationPolicy === undefined
+    draft.collaborationPolicy === undefined &&
+    (draft.botId ?? null) === null
   );
 }
 
@@ -2287,6 +2294,10 @@ function normalizePersistedDraftsByThreadId(
       isCollaborationPolicy(draftCandidate.collaborationPolicy)
         ? draftCandidate.collaborationPolicy
         : undefined;
+    const botId =
+      draftCandidate.botId === null || isBotId(draftCandidate.botId)
+        ? draftCandidate.botId
+        : undefined;
     const interactionMode = isInteractionMode(draftCandidate.interactionMode)
       ? draftCandidate.interactionMode
       : null;
@@ -2382,6 +2393,7 @@ function normalizePersistedDraftsByThreadId(
       !hasModelData &&
       !runtimeMode &&
       !interactionMode &&
+      botId === undefined &&
       collaborationPolicy === undefined
     ) {
       continue;
@@ -2418,6 +2430,7 @@ function normalizePersistedDraftsByThreadId(
       ...(runtimeMode ? { runtimeMode } : {}),
       ...(interactionMode ? { interactionMode } : {}),
       ...(collaborationPolicy === undefined ? {} : { collaborationPolicy }),
+      ...(botId === undefined ? {} : { botId }),
     };
   }
 
@@ -2460,7 +2473,8 @@ function stripLegacyModelSeedsFromEmptyDraftSessions(
       } = draft;
       return retained.runtimeMode ||
         retained.interactionMode ||
-        retained.collaborationPolicy !== undefined
+        retained.collaborationPolicy !== undefined ||
+        (retained.botId ?? null) !== null
         ? [[threadKey, retained]]
         : [];
     }),
@@ -2543,7 +2557,8 @@ export function partializeComposerDraftStoreState(
       !hasModelData &&
       draft.runtimeMode === null &&
       draft.interactionMode === null &&
-      draft.collaborationPolicy === undefined
+      draft.collaborationPolicy === undefined &&
+      (draft.botId ?? null) === null
     ) {
       continue;
     }
@@ -2616,6 +2631,7 @@ export function partializeComposerDraftStoreState(
       ...(draft.collaborationPolicy === undefined
         ? {}
         : { collaborationPolicy: draft.collaborationPolicy }),
+      ...(draft.botId == null ? {} : { botId: draft.botId }),
     };
     persistedDraftsByThreadKey[threadKey] = persistedDraft;
   }
@@ -2904,6 +2920,7 @@ function toHydratedThreadDraft(
     ...(persistedDraft.collaborationPolicy === undefined
       ? {}
       : { collaborationPolicy: persistedDraft.collaborationPolicy }),
+    ...(persistedDraft.botId == null ? {} : { botId: persistedDraft.botId }),
   };
 }
 
@@ -3557,6 +3574,37 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               activeProvider: nextActiveProvider,
               ...(opts?.explicit === true ? { modelSelectionExplicit: true as const } : {}),
             };
+            const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(nextDraft)) {
+              delete nextDraftsByThreadKey[threadKey];
+            } else {
+              nextDraftsByThreadKey[threadKey] = nextDraft;
+            }
+            return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+        },
+        setBotId: (threadRef, botId) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          if (threadKey.length === 0) {
+            return;
+          }
+          const normalizedBotId = typeof botId === "string" && isBotId(botId) ? botId : null;
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey];
+            if ((existing?.botId ?? null) === normalizedBotId) {
+              return state;
+            }
+            if (!existing && normalizedBotId === null) {
+              return state;
+            }
+            const base = existing ?? createEmptyThreadDraft();
+            const nextDraft: ComposerThreadDraftState =
+              normalizedBotId === null
+                ? (() => {
+                    const { botId: _removed, ...rest } = base;
+                    return rest;
+                  })()
+                : { ...base, botId: normalizedBotId };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {
               delete nextDraftsByThreadKey[threadKey];

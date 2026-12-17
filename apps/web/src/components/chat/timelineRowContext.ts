@@ -2,6 +2,7 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
+  BotChatAvatarSize,
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
@@ -92,6 +93,7 @@ export interface TimelineRowSharedState {
     intent?: SideThreadOpenIntent,
   ) => void;
   workflowOpening: WorkflowOpening | null;
+  botChatAvatarSize: BotChatAvatarSize;
   /** Absent hides "Fork from this response", as in the guest view. */
   onForkFromRun:
     | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)

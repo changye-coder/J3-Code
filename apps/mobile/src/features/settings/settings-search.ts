@@ -234,6 +234,21 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
 } satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
+
+const BOT_COLLABORATION_SEARCH_TERMS: readonly (string | Msg)[] = [
+  msg({ context: "settings search keyword" })`bots`,
+  msg({ context: "settings search keyword" })`bot management`,
+  msg({ context: "settings search keyword" })`ai teammates`,
+  msg({ context: "settings search keyword" })`project shared memory`,
+  msg({ context: "settings search keyword" })`bot memory`,
+  msg({ context: "settings search keyword" })`soul`,
+];
+
+const BOT_LABS_SEARCH_TERMS: readonly (string | Msg)[] = [
+  msg({ context: "settings search keyword" })`bot mode`,
+  msg({ context: "settings search keyword" })`ai teammates`,
+  msg({ context: "settings search keyword" })`long-term memory`,
+];
 const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),
 );
@@ -255,22 +270,33 @@ export interface SettingsSearchSection<Row extends SettingsSearchRow> {
 export function filterSettingsSections<
   Row extends SettingsSearchRow,
   Section extends SettingsSearchSection<Row>,
->(sections: readonly Section[], query: string, resolve: MessageResolver = m): Section[] {
+>(
+  sections: readonly Section[],
+  query: string,
+  resolve: MessageResolver = m,
+  options?: { readonly botModeEnabled?: boolean; readonly botModeSupported?: boolean },
+): Section[] {
   const normalizedQuery = foldSearchQuery(query);
   const rows = sections.flatMap((section) =>
     section.rows.map((row) => ({ row, section: section.title })),
   );
   const matched = normalizedQuery
     ? new Set(
-        rankSearchItems(rows, ({ row, section }, options) =>
+        rankSearchItems(rows, ({ row, section }, rankOptions) =>
           scoreSearchTerms(
             normalizedQuery,
             [
               row.label,
               ...(section ? [section] : []),
-              ...(termsById.get(row.id) ?? []).map((term) => resolve(term)),
-            ],
-            options,
+              ...(termsById.get(row.id) ?? []),
+              ...(row.id === "SettingsCollaboration" && options?.botModeEnabled === true
+                ? BOT_COLLABORATION_SEARCH_TERMS
+                : []),
+              ...(row.id === "SettingsLabs" && options?.botModeSupported === true
+                ? BOT_LABS_SEARCH_TERMS
+                : []),
+            ].map((term) => resolve(term)),
+            rankOptions,
           ),
         ).map(({ item }) => item.row),
       )

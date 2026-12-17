@@ -3,6 +3,7 @@ import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
+import { BotsCategoryIcon } from "../BotsCategoryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -139,11 +140,12 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
 });
 
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
-  selectedInstanceId: ProviderInstanceId | "favorites";
-  onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
+  selectedInstanceId: ProviderInstanceId | "favorites" | "bots";
+  onSelectInstance: (instanceId: ProviderInstanceId | "favorites" | "bots") => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   showFavorites?: boolean;
+  showBots?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
@@ -247,6 +249,36 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
           ))}
         </div>
       </div>
+      {props.showBots ? (
+        <div className="relative w-full shrink-0 px-1 pt-0">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Toolbar.Button
+                  className={cn(
+                    RAIL_BUTTON_CLASS_NAME,
+                    props.selectedInstanceId === "bots" && "bg-foreground/10",
+                  )}
+                  data-model-picker-bots-tab="true"
+                  onClick={() => props.onSelectInstance("bots")}
+                  type="button"
+                  aria-label={m(msg("Bots"))}
+                  aria-pressed={props.selectedInstanceId === "bots"}
+                >
+                  <BotsCategoryIcon className="size-5" />
+                </Toolbar.Button>
+              }
+            />
+            <TooltipPopup
+              side={PICKER_TOOLTIP_SIDE}
+              sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
+              align="center"
+            >
+              <T>Bots</T>
+            </TooltipPopup>
+          </Tooltip>
+        </div>
+      ) : null}
       {props.onAddProvider ? (
         <div className="shrink-0 p-1 pt-0">
           <Tooltip>

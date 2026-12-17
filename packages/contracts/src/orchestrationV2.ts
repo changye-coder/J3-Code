@@ -91,6 +91,7 @@ import {
   RuntimeMode,
 } from "./providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { BotDisplaySnapshot, BotId } from "./bot.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import { PROJECT_TRACKED_FOLDERS_MAX } from "./project.ts";
 import {
@@ -603,6 +604,9 @@ export const OrchestrationV2AppThread = Schema.Struct({
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
+  /** The Bot this thread runs as, and the display snapshot kept for history after edits or deletion. */
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
+  botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
   /** Local branches from a previous move. The original child threads stay on the source. */
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
   lineage: OrchestrationV2AppThreadLineage,
@@ -923,6 +927,8 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
+  botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
   id: RunId,
   threadId: ThreadId,
   ordinal: PositiveInt,
@@ -1156,6 +1162,9 @@ export const OrchestrationV2Subagent = Schema.Struct({
   prompt: Schema.String,
   title: Schema.NullOr(Schema.String),
   specialty: Schema.optionalKey(DelegatedTaskSpecialty),
+  coordinatorBotSnapshot: Schema.optionalKey(BotDisplaySnapshot),
+  botId: Schema.optionalKey(BotId),
+  botSnapshot: Schema.optionalKey(BotDisplaySnapshot),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
@@ -1493,6 +1502,9 @@ export const OrchestrationV2ProviderTurn = Schema.Struct({
   turnTokenUsage: Schema.optional(TurnTokenUsage),
   /** The model the provider reported running this turn's root agent, which can differ from the requested one. */
   model: Schema.optional(TrimmedNonEmptyString),
+  /** The Bot that answered this turn; kept so past replies still show who wrote them after a handoff. */
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
+  botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
   /** True when the provider dropped this turn's request before persisting it to native history. */
   promptDropped: Schema.optional(Schema.Literal(true)),
 });
@@ -1673,6 +1685,9 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),
   linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  /** The Bot identity that authored an assistant message, captured when the turn ran. */
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
+  botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
   idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
   /**
    * The message is the script a provider-native workflow run executes, not prose. Clients show
@@ -2170,6 +2185,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       text: Schema.String,
       textOmitted: DedupedBodyMarker,
       attachments: Schema.optional(Schema.Array(ChatAttachment)),
+      botId: Schema.optionalKey(Schema.NullOr(BotId)),
+      botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
       streaming: Schema.Boolean,
     }),
     Schema.Struct({
@@ -2677,6 +2694,9 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
+  /** The Bot bound to this thread and the lightweight display snapshot for history. */
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
+  botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
   latestRunId: Schema.NullOr(RunId),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2776,6 +2796,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   delegatedFrom: OrchestrationV2ThreadShell.fields.delegatedFrom,
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
+  botId: OrchestrationV2ThreadShell.fields.botId,
+  botSnapshot: OrchestrationV2ThreadShell.fields.botSnapshot,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),
   latestRunRequestedAt: OrchestrationV2ThreadShell.fields.latestRunRequestedAt,
   latestRunStartedAt: OrchestrationV2ThreadShell.fields.latestRunStartedAt,
@@ -3499,6 +3521,8 @@ export const OrchestrationV2Command = Schema.Union([
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
+    botId: Schema.optionalKey(Schema.NullOr(BotId)),
+    botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this; a client's thread.create never carries one. */
@@ -3669,6 +3693,9 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
+    modelSelection: Schema.optional(ModelSelection),
+    botId: Schema.optional(Schema.NullOr(BotId)),
+    botSnapshot: Schema.optional(Schema.NullOr(BotDisplaySnapshot)),
     regenerateTitle: Schema.optional(Schema.Boolean),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -4543,6 +4570,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   ]),
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
+  /** The Bot this launch binds to, or null for a plain thread. */
+  botId: Schema.optionalKey(Schema.NullOr(BotId)),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

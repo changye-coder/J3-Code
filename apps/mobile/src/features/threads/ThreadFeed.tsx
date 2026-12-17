@@ -17,6 +17,7 @@ import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
+import { BotAvatar, botAvatarPixelSizeForChat } from "../../components/BotAvatar";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -93,6 +94,7 @@ import {
   type OrchestrationMessageContext,
   type ReviewCommentContextRecord,
   ThreadId,
+  type BotChatAvatarSize,
   type ChatAttachment,
   type ChatFileAttachment,
   type ChatImageAttachment,
@@ -480,6 +482,7 @@ export interface ThreadFeedProps {
   readonly dispatchingMessageId: MessageId | null;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
   readonly environmentId: EnvironmentId;
+  readonly botChatAvatarSize?: BotChatAvatarSize | undefined;
   readonly threadId: ThreadId;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
   readonly detailRef: ScopedThreadRef | null;
@@ -2191,6 +2194,7 @@ function renderFeedEntry(
   props: Pick<
     ThreadFeedProps,
     | "environmentId"
+    | "botChatAvatarSize"
     | "onOpenAgents"
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
@@ -2552,6 +2556,7 @@ function renderFeedEntry(
       props.terminalAssistantMessageIds.has(message.id) &&
       !assistantTurnStillInProgress &&
       !message.streaming;
+    const botSnapshot = message.role === "assistant" ? (message.botSnapshot ?? null) : null;
 
     if (isUser && props.workflowOpening?.messageId === message.id) {
       return (
@@ -2963,6 +2968,41 @@ function renderFeedEntry(
         )}
         {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
       >
+        {botSnapshot ? (
+          <View
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={[botSnapshot.name, botSnapshot.role].filter(Boolean).join(" · ")}
+            className={cn(
+              "flex-row items-center px-0.5",
+              props.botChatAvatarSize === "sm"
+                ? "mb-1 gap-1.5"
+                : props.botChatAvatarSize === "md" || props.botChatAvatarSize === undefined
+                  ? "mb-1.5 gap-2"
+                  : "mb-2 gap-2.5",
+            )}
+          >
+            <BotAvatar
+              environmentId={props.environmentId}
+              snapshot={botSnapshot}
+              size={botAvatarPixelSizeForChat(props.botChatAvatarSize ?? "md")}
+            />
+            <Text
+              className={cn(
+                "shrink font-t3-medium text-foreground",
+                props.botChatAvatarSize === "sm" ? "text-xs" : "text-sm",
+              )}
+              numberOfLines={1}
+            >
+              {botSnapshot.name}
+            </Text>
+            {botSnapshot.role ? (
+              <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
+                {botSnapshot.role}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
@@ -5126,6 +5166,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,
             environmentId: props.environmentId,
+            botChatAvatarSize: props.botChatAvatarSize,
             dispatchingMessageId: props.dispatchingMessageId,
             pendingFoldMessageId,
             setupFoldRowId,

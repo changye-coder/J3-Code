@@ -1921,6 +1921,35 @@ export const layer: Layer.Layer<
                 ? event.providerTurn.id
                 : undefined;
           firstRootProviderTurnId ??= rootProviderTurnId;
+          if (input.appThread.botId != null) {
+            const identity = {
+              botId: input.appThread.botId,
+              botSnapshot: input.appThread.botSnapshot ?? null,
+            };
+            if (deliveredEvent.type === "provider_turn.updated" && !nativeChildTurn)
+              deliveredEvent = {
+                ...deliveredEvent,
+                providerTurn: { ...deliveredEvent.providerTurn, ...identity },
+              };
+            if (
+              deliveredEvent.type === "message.updated" &&
+              deliveredEvent.message.threadId === input.appThread.id &&
+              deliveredEvent.message.role === "assistant"
+            )
+              deliveredEvent = {
+                ...deliveredEvent,
+                message: { ...deliveredEvent.message, ...identity },
+              };
+            if (
+              deliveredEvent.type === "turn_item.updated" &&
+              deliveredEvent.turnItem.threadId === input.appThread.id &&
+              deliveredEvent.turnItem.type === "assistant_message"
+            )
+              deliveredEvent = {
+                ...deliveredEvent,
+                turnItem: { ...deliveredEvent.turnItem, ...identity },
+              };
+          }
           const storedEvents = yield* providerEventIngestor.ingestNormalized({
             analyticsContext: nativeChildTurn
               ? {

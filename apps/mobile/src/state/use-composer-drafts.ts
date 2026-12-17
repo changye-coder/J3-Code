@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
+  BotId as BotIdSchema,
   EnvironmentId as EnvironmentIdSchema,
   ModelSelection as ModelSelectionSchema,
   CollaborationConfirmationPolicy as CollaborationConfirmationPolicySchema,
@@ -15,6 +16,7 @@ import {
   ProviderInteractionMode as ProviderInteractionModeSchema,
   ProviderOptionSelection as ProviderOptionSelectionSchema,
   RuntimeMode as RuntimeModeSchema,
+  type BotId,
   type CollaborationConfirmationPolicy,
   type EnvironmentId,
   type ModelSelection,
@@ -58,6 +60,7 @@ import {
 } from "../lib/composerAttachmentPreviewRetention";
 import type { DraftComposerAttachment, FileBackedComposerAttachment } from "../lib/composerImages";
 import { SerializedAsyncQueue } from "../lib/serialized-async-queue";
+import { isBotSelectableInSettings, type BotSelectableSettings } from "../lib/newTaskBot";
 import { appAtomRegistry } from "./atom-registry";
 import {
   abortComposerDraftOperations,
@@ -494,6 +497,7 @@ export interface ComposerDraft {
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   readonly collaborationPolicy?: CollaborationConfirmationPolicy | null;
+  readonly botId?: BotId | null;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
@@ -538,6 +542,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "runtimeMode"
   | "interactionMode"
   | "collaborationPolicy"
+  | "botId"
   | "freshContext"
   | "workspaceSelection"
   | "project"
@@ -574,6 +579,7 @@ const ComposerDraftSchema = Schema.Struct({
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   collaborationPolicy: Schema.optional(Schema.NullOr(CollaborationConfirmationPolicySchema)),
+  botId: Schema.optional(Schema.NullOr(BotIdSchema)),
   freshContext: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
   project: Schema.optional(ComposerDraftProjectSchema),
@@ -759,6 +765,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.collaborationPolicy === undefined &&
+    draft.botId == null &&
     draft.freshContext !== true &&
     draft.workspaceSelection === undefined
   );
@@ -827,6 +834,7 @@ export function decodePersistedComposerState(value: unknown): {
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
               draft.collaborationPolicy === undefined &&
+              draft.botId === undefined &&
               draft.workspaceSelection === undefined
               ? { ...draft, modelSelection: undefined }
               : draft,
@@ -1326,6 +1334,7 @@ export async function removeDeliveredCloudQueuedMessage(
         archived.runtimeMode,
         archived.interactionMode,
         archived.collaborationPolicy,
+        archived.botId,
         archived.creation,
       ]) !==
       JSON.stringify([
@@ -1333,6 +1342,7 @@ export async function removeDeliveredCloudQueuedMessage(
         message.runtimeMode,
         message.interactionMode,
         message.collaborationPolicy,
+        message.botId,
         message.creation,
       ])
     )
@@ -1345,6 +1355,7 @@ export async function removeDeliveredCloudQueuedMessage(
         !sameDraftAttachmentIds(editor.attachments, message.attachments) ||
         (editor.modelSelection !== undefined &&
           JSON.stringify(editor.modelSelection) !== JSON.stringify(message.modelSelection)) ||
+        (editor.botId !== undefined && editor.botId !== message.botId) ||
         (editor.runtimeMode !== undefined && editor.runtimeMode !== message.runtimeMode) ||
         (editor.interactionMode !== undefined &&
           editor.interactionMode !== message.interactionMode) ||
@@ -1703,10 +1714,17 @@ export function updateComposerDraftSettings(
   settings: Partial<ComposerDraftSettingsUpdate>,
 ): void {
   updateComposerDrafts((current) => {
-    const draft = {
+    const merged = {
       ...normalizeDraft(current[draftKey]),
       ...settings,
     };
+    const draft: ComposerDraft =
+      merged.botId === null
+        ? (() => {
+            const { botId: _botId, ...rest } = merged;
+            return rest;
+          })()
+        : merged;
     return withComposerDraft(current, draftKey, draft);
   });
 }
@@ -1819,6 +1837,7 @@ export function clearComposerDraftContentState(
     modelSelection,
     interactionMode,
     collaborationPolicy,
+    botId,
     workspaceSelection,
     project: _project,
     ...retained
@@ -1826,6 +1845,7 @@ export function clearComposerDraftContentState(
   const draft = {
     ...retained,
     ...(options?.clearModelSelection || modelSelection === undefined ? {} : { modelSelection }),
+    ...(options?.clearModelSelection || botId == null ? {} : { botId }),
     ...(options?.clearInteractionSettings || interactionMode === undefined
       ? {}
       : { interactionMode }),
@@ -1992,6 +2012,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.collaborationPolicy === b.collaborationPolicy &&
+    (a.botId ?? null) === (b.botId ?? null) &&
     a.freshContext === b.freshContext &&
     a.workspaceSelection === b.workspaceSelection
   );
@@ -2023,6 +2044,7 @@ export function undoComposerDraftMergeState(
       | "runtimeMode"
       | "interactionMode"
       | "collaborationPolicy"
+      | "botId"
       | "freshContext"
       | "workspaceSelection",
   >(
@@ -2045,6 +2067,7 @@ export function undoComposerDraftMergeState(
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
     collaborationPolicy: undoSetting("collaborationPolicy"),
+    botId: undoSetting("botId"),
     freshContext: undoSetting("freshContext"),
     workspaceSelection: undoSetting("workspaceSelection"),
   };
@@ -2156,7 +2179,11 @@ export function newWorktreeBase(selection: ComposerDraftWorkspaceSelection | und
 export function retargetNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
-  options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepWorktreeBase?: boolean },
+  options?: {
+    readonly keepPullRequestWorkspace?: boolean;
+    readonly keepWorktreeBase?: boolean;
+    readonly botSettings?: BotSelectableSettings | null | undefined;
+  },
 ): void {
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
@@ -2168,7 +2195,12 @@ export function retargetNewTaskDraft(
     ) {
       return current;
     }
-    const { workspaceSelection, ...retained } = normalizeDraft(existing);
+    const { workspaceSelection, botId, ...retained } = normalizeDraft(existing);
+    const environmentChanged = stamp !== undefined && stamp.environmentId !== project.environmentId;
+    const nextBotId =
+      botId != null && !environmentChanged && isBotSelectableInSettings(options?.botSettings, botId)
+        ? botId
+        : undefined;
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
     const base = options?.keepWorktreeBase ? newWorktreeBase(workspaceSelection) : null;
     const keptWorkspaceSelection =
@@ -2196,6 +2228,7 @@ export function retargetNewTaskDraft(
       ...current,
       [draftKey]: {
         ...retained,
+        ...(nextBotId === undefined ? {} : { botId: nextBotId }),
         ...(keptWorkspaceSelection ? { workspaceSelection: keptWorkspaceSelection } : {}),
         attachments,
         project: {
@@ -2213,11 +2246,12 @@ export async function retargetSavedNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
   signal?: AbortSignal,
+  options?: { readonly botSettings?: BotSelectableSettings | null | undefined },
 ): Promise<boolean> {
   await waitForComposerDraftsLoaded();
   if (signal?.aborted || appAtomRegistry.get(composerDraftsAtom)[draftKey] === undefined)
     return false;
-  retargetNewTaskDraft(draftKey, project);
+  retargetNewTaskDraft(draftKey, project, options);
   return true;
 }
 
@@ -2319,7 +2353,12 @@ export const composerDraftUploadSourcesAtom = Atom.make((get): ComposerDraftUplo
 
 type ComposerDraftSettings = Pick<
   ComposerDraft,
-  "modelSelection" | "runtimeMode" | "interactionMode" | "collaborationPolicy" | "freshContext"
+  | "modelSelection"
+  | "runtimeMode"
+  | "interactionMode"
+  | "collaborationPolicy"
+  | "botId"
+  | "freshContext"
 >;
 const EMPTY_DRAFT_SETTINGS: ComposerDraftSettings = {};
 const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
@@ -2330,6 +2369,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
       runtimeMode: draft.runtimeMode,
       interactionMode: draft.interactionMode,
       collaborationPolicy: draft.collaborationPolicy,
+      botId: draft.botId,
       freshContext: draft.freshContext,
     };
   }).pipe(
@@ -2339,6 +2379,7 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
         a.runtimeMode === b.runtimeMode &&
         a.interactionMode === b.interactionMode &&
         a.collaborationPolicy === b.collaborationPolicy &&
+        (a.botId ?? null) === (b.botId ?? null) &&
         a.freshContext === b.freshContext,
     ),
   ),

@@ -1478,6 +1478,67 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
   });
 
+  it("persists botId with the draft model and clears Bots invalid for the target environment", () => {
+    const envOne = EnvironmentId.make("environment-1");
+    const envTwo = EnvironmentId.make("environment-2");
+    const key = createNewTaskDraft({
+      environmentId: envOne,
+      projectId: ProjectId.make("project-1"),
+    });
+    const selection: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6-sol",
+    };
+    updateComposerDraftSettings(key, { modelSelection: selection, botId: "lead-bot" });
+
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: { [key]: getComposerDraftSnapshot(key) },
+    }).drafts[key];
+    expect(decoded).toMatchObject({ modelSelection: selection, botId: "lead-bot" });
+
+    const enabledSettings = {
+      botModeEnabled: true,
+      collaboration: { bots: { "lead-bot": { enabled: true } } },
+    };
+    retargetNewTaskDraft(
+      key,
+      { environmentId: envOne, projectId: ProjectId.make("project-2") },
+      { botSettings: enabledSettings },
+    );
+    expect(getComposerDraftSnapshot(key).botId).toBe("lead-bot");
+
+    // A slug from Environment A never leaks to Environment B, even with the same id there.
+    retargetNewTaskDraft(
+      key,
+      { environmentId: envTwo, projectId: ProjectId.make("project-3") },
+      { botSettings: enabledSettings },
+    );
+    expect(getComposerDraftSnapshot(key).botId).toBeUndefined();
+    expect(getComposerDraftSnapshot(key).modelSelection).toEqual(selection);
+
+    updateComposerDraftSettings(key, { botId: "lead-bot" });
+    retargetNewTaskDraft(
+      key,
+      { environmentId: envTwo, projectId: ProjectId.make("project-4") },
+      {
+        botSettings: {
+          botModeEnabled: true,
+          collaboration: { bots: { "lead-bot": { enabled: false } } },
+        },
+      },
+    );
+    expect(getComposerDraftSnapshot(key).botId).toBeUndefined();
+
+    updateComposerDraftSettings(key, { botId: "lead-bot" });
+    retargetNewTaskDraft(
+      key,
+      { environmentId: envTwo, projectId: ProjectId.make("project-5") },
+      { botSettings: { ...enabledSettings, botModeEnabled: false } },
+    );
+    expect(getComposerDraftSnapshot(key).botId).toBeUndefined();
+  });
+
   it("keeps a new worktree's base when a new-task draft switches machine", () => {
     const from = {
       environmentId: EnvironmentId.make("environment-1"),

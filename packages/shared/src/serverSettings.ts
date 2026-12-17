@@ -558,6 +558,10 @@ export function applyServerSettingsPatch(
                     current.collaboration.modelProfiles,
                     collaboration.modelProfiles,
                   ),
+            bots:
+              collaboration.bots === undefined
+                ? current.collaboration.bots
+                : mergeSettingsEntries(current.collaboration.bots, collaboration.bots),
           },
         }),
     disabledAgentMcpServers:

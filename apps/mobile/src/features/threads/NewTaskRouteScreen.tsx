@@ -284,6 +284,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
             routeDraftId,
             { environmentId: project.environmentId, projectId: project.id },
             signal,
+            { botSettings: serverConfigs.get(project.environmentId)?.settings },
           ).then(
             (found) => found,
             () => null,

@@ -807,6 +807,9 @@ export default function ChatView(props: ChatViewProps) {
   const composerModelSelectionExplicit = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.modelSelectionExplicit === true,
   );
+  const composerDraftBotId = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.botId ?? null,
+  );
   const composerSelectedModelSelection = useComposerDraftStore((store) => {
     const draft = store.getComposerDraft(composerDraftTarget);
     return draft?.activeProvider
@@ -1241,6 +1244,12 @@ export default function ChatView(props: ChatViewProps) {
     (isServerThread ? activeThread?.runtimeMode : undefined) ??
     defaultRuntimeMode;
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
+  const effectiveComposerBotId = (() => {
+    const candidate = isLocalDraftThread ? composerDraftBotId : (activeThread?.botId ?? null);
+    if (settings.botModeEnabled !== true || candidate === null) return null;
+    const bot = settings.collaboration.bots[candidate];
+    return bot?.enabled ? candidate : null;
+  })();
   const canCheckoutPullRequestIntoThread = canWriteSourceControl && isLocalDraftThread;
   const activeThreadId = activeThread?.id ?? null;
   // Turn items can lag projection hydration; keep the environment locked through that gap.
@@ -3496,6 +3505,7 @@ export default function ChatView(props: ChatViewProps) {
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
+    onBotSelectStable,
     onStartFromOriginChange,
     openProviderSetupStable,
   } = useComposerSelection({
@@ -3544,6 +3554,7 @@ export default function ChatView(props: ChatViewProps) {
     currentRouteThreadKeyRef,
     draftId,
     draftThread,
+    draftBotId: effectiveComposerBotId,
     activeThread,
     activeThreadKey,
     activeThreadBranch,
@@ -4524,6 +4535,7 @@ export default function ChatView(props: ChatViewProps) {
                                   onChangeActivePendingUserInputCustomAnswer
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
+                                onBotSelect={onBotSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}

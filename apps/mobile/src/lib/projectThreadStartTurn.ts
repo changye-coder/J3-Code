@@ -1,6 +1,7 @@
 import {
   CommandId,
   MessageId,
+  type BotId,
   ThreadId,
   type ChatAttachment,
   type CollaborationConfirmationPolicy,
@@ -36,6 +37,7 @@ export interface ProjectThreadStartTurnSpec {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly collaborationPolicy?: CollaborationConfirmationPolicy | null;
+  readonly botId?: BotId | null;
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
@@ -75,6 +77,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
         ...(spec.collaborationPolicy == null
           ? {}
           : { collaborationPolicy: spec.collaborationPolicy }),
+        ...(spec.botId == null ? {} : { botId: spec.botId }),
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,

@@ -89,4 +89,32 @@ describe("project thread title", () => {
       collaborationPolicy: "autonomous",
     });
   });
+
+  it("binds a new task launch to the selected Bot, or leaves plain tasks unbound", () => {
+    const spec = {
+      projectId: ProjectId.make("project"),
+      projectCwd: "/workspace",
+      threadId: "thread",
+      commandId: "command",
+      messageId: "message",
+      createdAt: "2026-09-04T00:00:00Z",
+      text: "Fix the build",
+      uploadedAttachments: [],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      workspaceMode: "local" as const,
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+    };
+    const botLaunch = buildProjectThreadStartTurnInput({ ...spec, botId: "reviewer" });
+    expect(botLaunch.bootstrap.createThread).toMatchObject({ botId: "reviewer" });
+    expect(buildProjectThreadStartTurnInput(spec).bootstrap.createThread).not.toHaveProperty(
+      "botId",
+    );
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, botId: null }).bootstrap.createThread,
+    ).not.toHaveProperty("botId");
+  });
 });

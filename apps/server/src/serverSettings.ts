@@ -348,6 +348,13 @@ export class ServerSettingsService extends Context.Service<
     readonly managedPolicy?: ManagedPolicySummary | undefined;
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly getBotSettings?: Effect.Effect<
+      Pick<ServerSettings, "botModeEnabled" | "collaboration">,
+      ServerSettingsError
+    >;
+    readonly observeBotProfiles?: (
+      observe: (bots: ServerSettings["collaboration"]["bots"]) => Effect.Effect<void>,
+    ) => Effect.Effect<void, ServerSettingsError, Scope.Scope>;
 
     readonly updateSettings: (
       patch: ServerSettingsPatch,
@@ -381,6 +388,29 @@ export class ServerSettingsService extends Context.Service<
   ) => layerTest(overrides, managedPolicy);
 }
 
+// Removal and immediate recreation of the same id must observe the intervening deletion under the settings write lock.
+function botProfileObservers() {
+  type Observer = Parameters<
+    NonNullable<ServerSettingsService["Service"]["observeBotProfiles"]>
+  >[0];
+  const observers = new Set<Observer>();
+  return {
+    notify: (settings: ServerSettings) =>
+      Effect.forEach(observers, (observe) => observe(settings.collaboration.bots), {
+        discard: true,
+      }),
+    register: (observe: Observer) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          observers.add(observe);
+        }),
+        () =>
+          Effect.sync(() => {
+            observers.delete(observe);
+          }),
+      ),
+  };
+}
 const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
@@ -397,6 +427,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       ? { providerHealthRefreshInterval: providerHealthRefreshInterval as Duration.Duration }
       : {}),
   });
+  const profiles = botProfileObservers();
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
@@ -409,6 +440,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.flatMap(update),
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
+        Effect.tap(profiles.notify),
         Effect.map(resolveTextGenerationProvider),
       ),
     );
@@ -418,6 +450,13 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
+    observeBotProfiles: (observe) =>
+      writeSemaphore.withPermits(1)(
+        getSettings.pipe(
+          Effect.flatMap((value) => observe(value.collaboration.bots)),
+          Effect.andThen(profiles.register(observe)),
+        ),
+      ),
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -942,6 +981,7 @@ const make = Effect.gen(function* () {
     );
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
+  const profiles = botProfileObservers();
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const startedRef = yield* Ref.make(false);
   const startedDeferred = yield* Deferred.make<void, ServerSettingsError>();
@@ -1566,6 +1606,7 @@ const make = Effect.gen(function* () {
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
+        yield* profiles.notify(next);
         yield* emitChange(resolved);
         return resolved;
       }),
@@ -1577,7 +1618,8 @@ const make = Effect.gen(function* () {
   // Changes carry secrets read under the lock, so a late consumer can't pair them with a later save.
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
-      const { settings } = yield* reloadSettings;
+      const { settings, parseFailure } = yield* reloadSettings;
+      if (Option.isNone(parseFailure)) yield* profiles.notify(settings);
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to materialize settings secrets", {
@@ -1728,6 +1770,17 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    // Profile cleanup runs under the settings write lock. Reading Bot policy under a profile lock must never wait on secret materialization.
+    getBotSettings: getSettingsFromCache.pipe(Effect.map(toEffective)),
+    observeBotProfiles: (observe) =>
+      writeSemaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const loaded = yield* Cache.get(settingsCache, cacheKey);
+          if (Option.isNone(loaded.parseFailure))
+            yield* observe(loaded.settings.collaboration.bots);
+          yield* profiles.register(observe);
+        }),
+      ),
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(

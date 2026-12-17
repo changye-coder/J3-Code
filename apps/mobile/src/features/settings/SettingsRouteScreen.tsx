@@ -180,10 +180,20 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
+  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const botModeSupported = selectedTargets.some(
+    (target) => target.serverConfig.environment.capabilities.botMode === true,
+  );
+  const botModeEnabled = selectedTargets.some(
+    (target) =>
+      target.serverConfig.environment.capabilities.botMode === true &&
+      target.serverConfig.settings.botModeEnabled === true,
+  );
   const sections = filterSettingsSections(
     [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
     query,
     m,
+    { botModeEnabled, botModeSupported },
   );
 
   return (

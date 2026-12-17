@@ -1664,6 +1664,9 @@ function ThreadDetailBody(
                     toolCallVisibility={toolCallVisibility}
                     windowsHost={props.serverConfig?.environment.platform.os === "windows"}
                     environmentId={props.environmentId}
+                    botChatAvatarSize={
+                      props.serverConfig?.settings.collaboration.botChatAvatarSize ?? "md"
+                    }
                     threadId={props.selectedThread.id}
                     detailRef={props.selectedThreadDetailRef}
                     workspaceRoot={props.threadCwd}

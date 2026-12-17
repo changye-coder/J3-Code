@@ -3,21 +3,21 @@ import {
   sideThreadOpenIntentOf,
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
-import type {
-  CollaborationFlow,
-  CollaborationFlowNode,
-} from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import type { CollaborationFlow } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type {
   EnvironmentId,
   OrchestrationV2TurnItemStatus,
-  ProviderDriverKind,
   ScopedThreadRef,
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
+import { BOT_AVATAR_PRESET_URLS } from "~/assets/botAvatars";
+import { normalizeBotAccentColor } from "../botDisplay";
+import { useBotAvatarUrl } from "../useBotAvatarUrl";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { linkedThreadSurface } from "~/linkedThreadSurface";
@@ -27,6 +27,7 @@ import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 
+import { FlowProviderGlyph } from "./FlowProviderGlyph";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import {
   deriveFlowGraphLayout,
@@ -42,40 +43,6 @@ function truncateSvgText(text: string, maxChars: number): string {
     .slice(0, maxChars - 1)
     .join("")
     .trimEnd()}…`;
-}
-
-function driverShortGlyph(
-  kind: CollaborationFlowNode["identity"]["kind"],
-  driver: ProviderDriverKind | null,
-): string {
-  if (kind === "coordinator") return "★";
-  switch (driver) {
-    case "codex":
-      return "CX";
-    case "claudeAgent":
-    case "anthropic":
-      return "CL";
-    case "antigravity":
-      return "AG";
-    case "cursor":
-      return "CR";
-    case "opencode":
-      return "OC";
-    case "grok":
-      return "GK";
-    case "kiro":
-      return "KR";
-    case "pi":
-      return "PI";
-    case "openai":
-      return "OA";
-    case "muse":
-      return "MS";
-    case "fx":
-      return "FX";
-    default:
-      return "AI";
-  }
 }
 
 function nodeStatusColor(input: {
@@ -106,8 +73,13 @@ function FlowNode(props: {
   const gt = useGT();
   const m = useMessages();
   const trigger = useSideThreadTrigger();
+  const avatarId = useId().replaceAll(":", "");
   const { node, x, y, width, height } = props.entry;
-  const rawLabel = node.identity.kind === "coordinator" ? gt`Coordinator` : node.identity.label;
+  const avatarClipId = `${avatarId}-avatar-${node.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  const rawLabel =
+    node.identity.kind === "coordinator" && (node.identity.botId ?? null) === null
+      ? gt`Coordinator`
+      : node.identity.label;
   const remoteChild = node.childThreadId === null ? node.remoteChild : null;
   const remoteRef = remoteChild
     ? scopeThreadRef(remoteChild.environmentId, remoteChild.threadId)
@@ -158,6 +130,24 @@ function FlowNode(props: {
       ? effectiveProviders?.find((entry) => entry.instanceId === node.identity.providerInstanceId)
       : undefined;
   const resolvedDriver = node.identity.driverKind ?? provider?.driver ?? null;
+  const providerIconUrl = provider?.iconUrl ?? null;
+  const rawAvatarUrl = node.identity.avatarUrl?.trim() || null;
+  const resolvedAvatarUrl = useBotAvatarUrl(
+    remoteChild?.environmentId ?? props.threadRef.environmentId,
+    rawAvatarUrl,
+  );
+  const botAvatarSrc =
+    resolvedAvatarUrl ??
+    (node.identity.avatarPresetId ? BOT_AVATAR_PRESET_URLS[node.identity.avatarPresetId] : null);
+  const badgeLabel = node.identity.badgeText?.trim() || null;
+  const badgeAccent = normalizeBotAccentColor(node.identity.accentColor);
+  const badgeFill = badgeAccent ?? "var(--primary)";
+  const badgeForeground = badgeAccent
+    ? providerAccentForegroundColor(badgeAccent)
+    : "var(--primary-foreground)";
+  const badgeText = badgeLabel === null ? null : truncateSvgText(badgeLabel, 2);
+  const badgeWidth =
+    badgeText === null ? 0 : Math.max(11, Math.ceil(Array.from(badgeText).length * 4.8 + 4));
   const { modelLabel, effort } = resolveCollaboratorModelDisplay(node.identity, effectiveProviders);
   const roleLabel =
     node.identity.role !== "subagent" &&
@@ -242,11 +232,19 @@ function FlowNode(props: {
                 ? "var(--destructive)"
                 : "var(--border)"
         }
-        strokeWidth={isSelected ? 1.75 : 1}
+        strokeWidth={
+          isSelected
+            ? 2
+            : node.needsAttention || node.status === "failed"
+              ? 1.25
+              : node.id === "coordinator"
+                ? 1.25
+                : 1
+        }
         className={cn(
-          "transition-colors",
+          "transition-colors duration-150 motion-reduce:transition-none",
           interactive &&
-            "group-hover/flow-node:stroke-primary group-focus-visible/flow-node:stroke-ring",
+            "group-hover/flow-node:stroke-primary/80 group-focus-visible/flow-node:stroke-ring",
         )}
       />
 
@@ -258,19 +256,70 @@ function FlowNode(props: {
         fill="var(--muted)"
         stroke={statusColor}
         strokeWidth={1.5}
+        className="transition-colors duration-150 motion-reduce:transition-none"
       />
-      <text
-        aria-hidden="true"
-        x={avatarCx}
-        y={avatarCy}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={8}
-        fontWeight={700}
-        fill="var(--foreground)"
-      >
-        {driverShortGlyph(node.identity.kind, resolvedDriver)}
-      </text>
+      {botAvatarSrc !== null ? (
+        <>
+          <defs>
+            <clipPath id={avatarClipId}>
+              <circle cx={avatarCx} cy={avatarCy} r={11} />
+            </clipPath>
+          </defs>
+          <image
+            href={botAvatarSrc}
+            x={avatarCx - 11}
+            y={avatarCy - 11}
+            width={22}
+            height={22}
+            preserveAspectRatio="xMidYMid slice"
+            clipPath={`url(#${avatarClipId})`}
+            aria-hidden="true"
+          />
+          <circle
+            aria-hidden="true"
+            cx={avatarCx}
+            cy={avatarCy}
+            r={11}
+            fill="none"
+            stroke={statusColor}
+            strokeWidth={1.5}
+            className="transition-colors duration-150 motion-reduce:transition-none"
+          />
+        </>
+      ) : (
+        <FlowProviderGlyph
+          driverKind={resolvedDriver}
+          iconUrl={providerIconUrl}
+          cx={avatarCx}
+          cy={avatarCy}
+          size={14}
+        />
+      )}
+      {badgeText !== null ? (
+        <g aria-hidden="true" transform={`translate(${avatarCx + 8}, ${avatarCy - 8})`}>
+          <rect
+            x={-badgeWidth / 2}
+            y={-5}
+            width={badgeWidth}
+            height={10}
+            rx={5}
+            fill={badgeFill}
+            stroke="var(--card)"
+            strokeWidth={1}
+          />
+          <text
+            x={0}
+            y={0}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={6.5}
+            fontWeight={700}
+            fill={badgeForeground}
+          >
+            {badgeText}
+          </text>
+        </g>
+      ) : null}
       <circle
         aria-hidden="true"
         cx={avatarCx + 8}
@@ -425,6 +474,14 @@ export function SubagentsFlowTab(props: {
                 : edge.status === "failed"
                   ? arrowFailedId
                   : arrowMutedId;
+            const isTrunk = edge.fromId === "coordinator";
+            const strokeWidth = needsAttention || edge.isActive ? 2 : isTrunk ? 1.75 : 1.25;
+            const strokeOpacity =
+              needsAttention || edge.isActive || edge.status === "failed"
+                ? 1
+                : isTrunk
+                  ? 0.9
+                  : 0.65;
             return (
               <g
                 key={edge.id}
@@ -435,10 +492,15 @@ export function SubagentsFlowTab(props: {
                   d={entry.path}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth={edge.isActive ? 1.75 : 1.5}
+                  strokeWidth={strokeWidth}
+                  strokeOpacity={strokeOpacity}
                   strokeLinecap="round"
+                  strokeLinejoin="round"
                   markerEnd={`url(#${marker})`}
-                  className={runningEdge ? "subagents-flow-edge-active" : undefined}
+                  className={cn(
+                    runningEdge && "subagents-flow-edge-active",
+                    "transition-[stroke,stroke-width,stroke-opacity] duration-150 motion-reduce:transition-none",
+                  )}
                 />
               </g>
             );

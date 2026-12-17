@@ -221,3 +221,61 @@ describe("searchSettings", () => {
     }
   });
 });
+
+describe("bot settings search", () => {
+  const availability = {
+    hasCloudPublicConfig: true,
+    hasEnvironment: true,
+    hasProviderSettingsEnvironment: true,
+    canManageLocalBackend: true,
+    isWslSettingsRowVisible: true,
+    hasThreadAutoSettlement: true,
+    hasPrimaryEnvironment: true,
+    managedTunnelActive: true,
+    hasPeerLinkHost: true,
+    hasFastWorktreeCheckoutEnvironment: true,
+    hasAgentFeedbackEnvironment: true,
+    hasTextGeneratorsEnvironment: true,
+    hasSecretProvidersEnvironment: true,
+    hasMcpGatewayEnvironment: true,
+  };
+
+  it("keeps the Labs Bot mode switch searchable on environments with the capability", () => {
+    const withoutCapability = filterAvailableSettingsSearchItems({
+      ...availability,
+      hasBotModeEnvironment: false,
+      hasBotModeEnabledEnvironment: false,
+    });
+    expect(withoutCapability.map((item) => item.id)).not.toContain("bot-mode-beta");
+    const withCapability = filterAvailableSettingsSearchItems({
+      ...availability,
+      hasBotModeEnvironment: true,
+      hasBotModeEnabledEnvironment: false,
+    });
+    expect(withCapability.map((item) => item.id)).toContain("bot-mode-beta");
+    expect(withCapability.map((item) => item.id)).not.toContain("collaboration-bots");
+    expect(withCapability.map((item) => item.id)).not.toContain("collaboration-project-memory");
+  });
+
+  it("gates Bot management and Project shared memory behind Bot mode being on", () => {
+    const disabled = filterAvailableSettingsSearchItems({
+      ...availability,
+      hasBotModeEnvironment: true,
+      hasBotModeEnabledEnvironment: false,
+    });
+    expect(disabled.map((item) => item.id)).not.toContain("collaboration-bots");
+    expect(disabled.map((item) => item.id)).not.toContain("collaboration-project-memory");
+
+    const enabled = filterAvailableSettingsSearchItems({
+      ...availability,
+      hasBotModeEnvironment: true,
+      hasBotModeEnabledEnvironment: true,
+    });
+    expect(enabled.map((item) => item.id)).toContain("collaboration-bots");
+    expect(enabled.map((item) => item.id)).toContain("collaboration-project-memory");
+    expect(searchSettings("bot management").map((item) => item.id)).toContain("collaboration-bots");
+    expect(searchSettings("shared memory").map((item) => item.id)).toContain(
+      "collaboration-project-memory",
+    );
+  });
+});

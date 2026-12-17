@@ -239,6 +239,10 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     archivedByItemKey,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden,
+    bots:
+      serverConfig?.settings?.botModeEnabled === true
+        ? serverConfig.settings.collaboration.bots
+        : undefined,
     resolve: m,
     nowMs,
   };

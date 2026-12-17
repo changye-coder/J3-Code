@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -148,6 +148,47 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(toolHandlerServices),
 );
 
+it.effect(
+  "advertises Bot parameters and memory only in a Bot request, leaving the default context unchanged",
+  () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpServer.McpServer;
+      const advertised = Effect.sync(() => ({
+        delegate: mcp.tools.find(({ tool }) => tool.name === "delegate_task")?.tool.inputSchema
+          .properties,
+        memory: mcp.tools
+          .filter(
+            ({ annotations }) =>
+              Context.getOrUndefined(annotations, McpSchema.EnabledWhen) ===
+                McpInvocationContext.botThreadOnly && McpInvocationContext.botThreadOnly(),
+          )
+          .map(({ tool }) => tool.name)
+          .sort(),
+      }));
+      const caller = {
+        environmentId: EnvironmentId.make("env"),
+        requestNamespace: "test",
+        issuedAt: 0,
+        thread: {
+          threadId: ThreadId.make("main"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerSessionId: "session",
+        },
+        client: undefined,
+        capabilities: new Set<"orchestration">(["orchestration"]),
+      };
+      for (const botMode of [false, true, false]) {
+        const result = yield* advertised.pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, { ...caller, botMode }),
+        );
+        expect(Object.hasOwn(result.delegate ?? {}, "botId")).toBe(botMode);
+        expect(result.memory).toEqual(
+          botMode ? ["t3_bot_memory_read", "t3_bot_memory_update"] : [],
+        );
+      }
+    }).pipe(Effect.provide(layerAdvertisedTools)),
+);
+
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
 it.effect("loads user interaction and background waiting tools up front in Claude Code", () =>
   Effect.gen(function* () {
@@ -201,6 +242,7 @@ it.effect("agent context matches the committed budget", () =>
             .filter(({ annotations }) => {
               const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
               return (
+                enabledWhen !== McpInvocationContext.botThreadOnly &&
                 enabledWhen !== McpInvocationContext.hiddenFromThreads &&
                 enabledWhen !== McpInvocationContext.linkedCallersOnly
               );

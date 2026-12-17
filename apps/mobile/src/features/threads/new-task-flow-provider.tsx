@@ -11,6 +11,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type {
+  BotId,
   EnvironmentId,
   ModelSelection,
   ProviderOptionSelection,
@@ -74,6 +75,7 @@ import {
 } from "../../state/use-model-option-memory";
 import { useBranches, usePaginatedBranches } from "../../state/queries";
 import { vcsEnvironment } from "../../state/vcs";
+import { isBotSelectableInSettings } from "../../lib/newTaskBot";
 import { type QueuedThreadMessage } from "../../state/thread-outbox";
 import {
   setPendingConnectionError,
@@ -156,6 +158,8 @@ type NewTaskFlowContextValue = {
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
   readonly selectedModelKey: string | null;
+  readonly selectedBotId: BotId | null;
+  readonly setSelectedBotId: (botId: BotId | null) => void;
   readonly workspaceMode: WorkspaceMode;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
@@ -531,6 +535,12 @@ export function NewTaskFlowProvider(
     selectedEnvironmentServerConfig?.providers.find(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
+  const selectedBotId = isBotSelectableInSettings(
+    selectedEnvironmentServerConfig?.settings,
+    selectedProjectDraft.botId,
+  )
+    ? selectedProjectDraft.botId
+    : null;
   const setSelectedModelKey = (
     key: string | null,
     options?: ReadonlyArray<ProviderOptionSelection>,
@@ -566,6 +576,15 @@ export function NewTaskFlowProvider(
       modelSelection: nextSelection,
     });
     setStickyComposerModelSelection(nextSelection);
+  };
+
+  const setSelectedBotId = (botId: BotId | null) => {
+    if (!selectedProjectDraftKey) return;
+    const valid =
+      botId !== null && isBotSelectableInSettings(selectedEnvironmentServerConfig?.settings, botId)
+        ? botId
+        : null;
+    updateComposerDraftSettings(selectedProjectDraftKey, { botId: valid });
   };
 
   const providerGroups = groupByProvider(modelOptions);
@@ -614,7 +633,10 @@ export function NewTaskFlowProvider(
     const target = { environmentId: project.environmentId, projectId: project.id };
     const current = readFlow().draftKey;
     if (current !== null && isNewTaskDraftKey(current)) {
-      retargetNewTaskDraft(current, target, options);
+      retargetNewTaskDraft(current, target, {
+        ...options,
+        botSettings: serverConfigs.get(project.environmentId)?.settings,
+      });
       return current;
     }
     return createNewTaskDraft(target);
@@ -862,6 +884,12 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
+    const selectedBotId = isBotSelectableInSettings(
+      selectedEnvironmentServerConfig?.settings,
+      draft.botId,
+    )
+      ? draft.botId
+      : null;
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -880,6 +908,7 @@ export function NewTaskFlowProvider(
       ...(draft.collaborationPolicy === undefined
         ? {}
         : { collaborationPolicy: draft.collaborationPolicy }),
+      ...(selectedBotId === null ? {} : { botId: selectedBotId }),
       creation: {
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
@@ -1028,6 +1057,8 @@ export function NewTaskFlowProvider(
     modelOptions,
     selectedModel,
     selectedModelOption,
+    selectedBotId,
+    setSelectedBotId,
     interactionMode: selectedProjectDraft.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
     collaborationPolicy: selectedProjectDraft.collaborationPolicy ?? null,
     selectedProviderStatus,

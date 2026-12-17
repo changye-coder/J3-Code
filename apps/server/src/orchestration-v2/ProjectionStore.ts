@@ -2289,6 +2289,10 @@ export function threadShellFromProjection(
     modelSelection: projection.thread.modelSelection,
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
+    ...(projection.thread.botId === undefined ? {} : { botId: projection.thread.botId }),
+    ...(projection.thread.botSnapshot === undefined
+      ? {}
+      : { botSnapshot: projection.thread.botSnapshot }),
     ...(projection.thread.collaborationPolicy === undefined
       ? {}
       : { collaborationPolicy: projection.thread.collaborationPolicy }),
@@ -2630,6 +2634,10 @@ function shellFromState(input: {
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
     ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
+    ...(input.state.thread.botId === undefined ? {} : { botId: input.state.thread.botId }),
+    ...(input.state.thread.botSnapshot === undefined
+      ? {}
+      : { botSnapshot: input.state.thread.botSnapshot }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,

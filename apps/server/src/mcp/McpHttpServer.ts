@@ -338,11 +338,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
+      bots: settings.botModeEnabled ? settings.collaboration.bots : undefined,
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
+      bots: undefined,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -372,6 +374,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   const lookupScope = yield* Effect.scope;
+  const botOfThread = yield* Cache.make({
+    capacity: 1000,
+    timeToLive: Duration.seconds(1),
+    lookup: (threadId: ThreadId) =>
+      Option.isNone(projections)
+        ? Effect.undefined
+        : projections.value.getThreadShell(threadId).pipe(
+            Effect.map((thread) => thread?.botId),
+            Effect.orElseSucceed(() => undefined),
+          ),
+  });
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
   const forgeOfThread = yield* Cache.make({
     capacity: 1_000,
@@ -421,7 +434,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const { agentFeedback, workflows, threadGroups, bots } = yield* settingsFlags;
+    const botId =
+      bots && limited.thread ? yield* Cache.get(botOfThread, limited.thread.threadId) : undefined;
+    const botMode = botId != null && bots?.[botId]?.enabled === true;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
@@ -444,6 +460,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      botMode,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1490,6 +1507,20 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const tool = tools[options.tool.name];
+      if (tool?.name === "delegate_task") {
+        const full = advertisedJsonSchema(tool);
+        const properties = Object.fromEntries(
+          Object.entries(full.properties ?? {}).filter(([name]) => name !== "botId"),
+        );
+        const plain = { ...full, properties };
+        const declaration = new McpSchema.Tool({ ...options.tool, inputSchema: plain });
+        // One registration serves concurrent requests. Resolve the schema in the listing/search fiber.
+        Object.defineProperty(declaration, "inputSchema", {
+          enumerable: true,
+          get: () => (McpInvocationContext.botThreadOnly() ? full : plain),
+        });
+        return server.addTool({ ...options, tool: declaration });
+      }
       return server.addTool(
         tool === undefined
           ? options

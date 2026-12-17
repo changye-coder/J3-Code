@@ -16,6 +16,7 @@ import {
   TurnItemId,
   ScheduledTaskId,
   ThreadId,
+  type BotChatAvatarSize,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
 import { type LegendListRef } from "@legendapp/list/react";
@@ -136,6 +137,24 @@ vi.mock(import("~/browser/previewRuntime"), async (original) => {
     isPreviewAvailableFor: ((...args) =>
       previewAccess.granted ||
       actual.isPreviewAvailableFor(...args)) as typeof actual.isPreviewAvailableFor,
+  };
+});
+const chatAvatarSizeState = vi.hoisted(() => ({ value: "md" as BotChatAvatarSize }));
+vi.mock(import("~/hooks/useSettings"), async (original) => {
+  const actual = await original();
+  const { DEFAULT_UNIFIED_SETTINGS } = await import("@t3tools/contracts");
+  return {
+    ...actual,
+    useEnvironmentSettings: ((_environmentId, selector) => {
+      const settings = {
+        ...DEFAULT_UNIFIED_SETTINGS,
+        collaboration: {
+          ...DEFAULT_UNIFIED_SETTINGS.collaboration,
+          botChatAvatarSize: chatAvatarSizeState.value,
+        },
+      };
+      return selector ? selector(settings) : settings;
+    }) as typeof actual.useEnvironmentSettings,
   };
 });
 vi.mock(import("~/state/session"), async (original) => {
@@ -2954,4 +2973,109 @@ it("keeps custom command links intact inside GFM tables, lone CR args, and conte
   // Unmatched t3-custom-command:// link must degrade to inert text, not a clickable <a>.
   expect(bubble?.textContent).toContain("spoofed");
   expect(bubble?.querySelector('a[href^="t3-custom-command:"]')).toBeNull();
+});
+
+describe("MessagesTimeline Bot attribution", () => {
+  it("stays visually unchanged for a plain assistant reply", async () => {
+    await using screen = await renderTimeline([
+      message("Plain assistant reply", { role: "assistant" }, "plain-assistant"),
+    ]);
+    expect(screen.container.querySelector('[data-bot-response-attribution="true"]')).toBeNull();
+    expect(screen.text()).toContain("Plain assistant reply");
+  });
+
+  it("scales the Bot attribution row from the configured chat avatar size", async () => {
+    onTestFinished(() => {
+      chatAvatarSizeState.value = "md";
+    });
+    const entries = [
+      message(
+        "Sized reply",
+        {
+          role: "assistant",
+          botId: "reviewer-bot",
+          botSnapshot: {
+            name: "Reviewer",
+            role: "Independent reviewer",
+            avatarPresetId: "claude",
+          },
+        },
+        "sized-bot-assistant",
+      ),
+    ] as Entry[];
+    for (const [size, expectedClass] of [
+      ["sm", "chat-sm"],
+      ["md", "chat-md"],
+      ["lg", "chat-lg"],
+      ["xl", "chat-xl"],
+    ] as const) {
+      chatAvatarSizeState.value = size;
+      await using screen = await renderTimeline(entries);
+      const attribution = screen.container.querySelector('[data-bot-response-attribution="true"]');
+      expect(
+        attribution?.querySelector(`[data-bot-avatar-size="${expectedClass}"]`),
+      ).not.toBeNull();
+      if (size === "sm") {
+        const name = [...(attribution?.querySelectorAll("span") ?? [])].find(
+          (element) => element.textContent === "Reviewer",
+        );
+        expect(attribution?.className).toContain("mb-1");
+        expect(name?.className).toContain("text-xs");
+      } else if (size === "md") {
+        expect(attribution?.className).toContain("mb-1.5");
+      } else {
+        expect(attribution?.className).toContain("mb-2");
+      }
+    }
+  });
+
+  it("renders the Bot avatar, name, role, and badge from the turn snapshot", async () => {
+    await using screen = await renderTimeline([
+      message(
+        "Reviewed the change",
+        {
+          role: "assistant",
+          botId: "reviewer-bot",
+          botSnapshot: {
+            name: "Reviewer",
+            role: "Independent reviewer",
+            avatarPresetId: "claude",
+            badgeText: "审",
+            accentColor: "#123456",
+          },
+        },
+        "bot-assistant",
+      ),
+    ]);
+    const attribution = screen.container.querySelector('[data-bot-response-attribution="true"]');
+    expect(attribution).not.toBeNull();
+    expect(attribution?.textContent).toContain("Reviewer");
+    expect(attribution?.textContent).toContain("Independent reviewer");
+    expect(attribution?.querySelector('[data-bot-avatar="true"]')).not.toBeNull();
+    expect(attribution?.querySelector('[data-bot-avatar-badge="true"]')?.textContent).toBe("审");
+  });
+
+  it("attributes each reply from its own snapshot instead of the thread's current Bot", async () => {
+    await using screen = await renderTimeline([
+      message("Older plain reply", { role: "assistant" }, "plain-older"),
+      message(
+        "Bot reply",
+        {
+          role: "assistant",
+          botId: "reviewer-bot",
+          botSnapshot: {
+            name: "Reviewer",
+            role: "Independent reviewer",
+            avatarPresetId: "claude",
+          },
+        },
+        "bot-reply",
+      ),
+    ]);
+    const attributions = screen.container.querySelectorAll(
+      '[data-bot-response-attribution="true"]',
+    );
+    expect(attributions).toHaveLength(1);
+    expect(attributions[0]?.textContent).toContain("Reviewer");
+  });
 });

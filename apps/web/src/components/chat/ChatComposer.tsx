@@ -35,6 +35,7 @@ import type {
   AssistantCitation,
   ComposerContextId,
   ResponseContextRecord,
+  BotId,
   ChatAttachment as ContractChatAttachment,
   ChatFileAttachment,
   EnvironmentId,
@@ -639,6 +640,7 @@ export interface ChatComposerProps {
     model: string,
     options?: { focusComposer?: boolean },
   ) => void;
+  onBotSelect?: ((botId: BotId) => void) | undefined;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
@@ -803,6 +805,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPreviousActivePendingUserInputQuestion,
     onChangeActivePendingUserInputCustomAnswer,
     onProviderModelSelect,
+    onBotSelect,
     onOpenProviderSetup,
     getModelDisabledReason,
     handleRuntimeModeChange,
@@ -860,6 +863,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
+  const enabledBots =
+    settings.botModeEnabled === true
+      ? Object.values(settings.collaboration.bots).filter((bot) => bot.enabled)
+      : [];
+  const requestedBotId =
+    routeKind === "server" ? (activeThread?.botId ?? null) : (composerDraft.botId ?? null);
+  const activeBot =
+    requestedBotId === null ? null : (enabledBots.find((bot) => bot.id === requestedBotId) ?? null);
+  const botPicker =
+    onBotSelect !== undefined && enabledBots.length > 0
+      ? { bots: enabledBots, activeBotId: activeBot?.id ?? null, onBotSelect }
+      : undefined;
   const interactionMode =
     composerDraft.interactionMode ?? activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE;
   const collaborationPolicy = composerDraft.collaborationPolicy;
@@ -3469,6 +3484,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
         selectedModelSelection={selectedModelSelection}
         onProviderModelSelect={onProviderModelSelect}
+        botPicker={botPicker}
         activeThreadModelSelection={activeThreadModelSelection}
         selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
         lockedProvider={lockedProvider}

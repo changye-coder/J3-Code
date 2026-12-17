@@ -622,6 +622,32 @@ function assistantMessage(updatedAt = "2026-06-20T00:00:03.000Z") {
 }
 
 describe("buildThreadFeed", () => {
+  it("keeps the authored Bot identity and snapshot on assistant messages", () => {
+    const botSnapshot = {
+      name: "Reviewer",
+      role: "Independent reviewer",
+      avatarPresetId: "claude" as const,
+      badgeText: "R",
+      accentColor: "#3b82f6",
+    };
+    const reply: OrchestrationV2TurnItem = {
+      ...assistantMessage(),
+      botId: "reviewer",
+      botSnapshot,
+    };
+    const feed = buildThreadFeed([projected(userMessage(), 0), projected(reply, 1)]);
+    expect(feed).toContainEqual(
+      expect.objectContaining({
+        type: "message",
+        message: expect.objectContaining({
+          role: "assistant",
+          botId: "reviewer",
+          botSnapshot,
+        }),
+      }),
+    );
+  });
+
   it("hides a withdrawn reply after its replacement completes", () => {
     const reply = assistantMessage();
     const withdrawn: OrchestrationV2TurnItem = {

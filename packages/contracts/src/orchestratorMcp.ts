@@ -59,6 +59,14 @@ import {
   ProviderOptionSelectionValue,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import {
+  BOT_PROJECT_MEMORY_MAX_CHARS,
+  BotId,
+  BotMemoryMode,
+  BotMemoryErrorReason,
+  BotModelBinding,
+  BotRoleKind,
+} from "./bot.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { CollaborationModelProfile, CollaborationModelProfileKey } from "./settings.ts";
 
@@ -213,6 +221,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   specialty: Schema.optional(
     DelegatedTaskSpecialty.annotate({ description: "Optional short specialty for this task." }),
   ),
+  botId: Schema.optional(
+    BotId.annotate({
+      description:
+        "Delegate to this Bot in the current environment. Only available in a Bot thread with Bot mode enabled.",
+    }),
+  ),
   isolation: Schema.optional(
     CollaborationWorkerIsolation.annotate({
       description:
@@ -285,6 +299,8 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   taskId: NodeId,
+  /** The Bot this task runs as, when delegated with `botId`. */
+  botId: Schema.optional(BotId),
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
   childThreadId: Schema.NullOr(ThreadId),
   /** The linked environment and thread a remote task runs as. */
@@ -1030,6 +1046,65 @@ export const OrchestratorMcpEnvironmentLinksResult = Schema.Struct({
 export type OrchestratorMcpEnvironmentLinksResult =
   typeof OrchestratorMcpEnvironmentLinksResult.Type;
 
+export const OrchestratorMcpBotSummary = Schema.Struct({
+  id: BotId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(32)),
+  role: TrimmedNonEmptyString.check(Schema.isMaxLength(48)),
+  roleKind: BotRoleKind,
+  modelBinding: BotModelBinding,
+  fixedModel: Schema.optional(ModelSelection),
+  memoryMode: BotMemoryMode,
+  specialties: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(48))).check(
+    Schema.isMaxLength(6),
+  ),
+  mountedSkills: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(64))).check(
+    Schema.isMaxLength(8),
+  ),
+  hasPersonalMemory: Schema.Boolean,
+});
+export type OrchestratorMcpBotSummary = typeof OrchestratorMcpBotSummary.Type;
+
+export const OrchestratorMcpBotMemoryScope = Schema.Literals([
+  "bot_global",
+  "bot_project",
+  "project_shared",
+]);
+export type OrchestratorMcpBotMemoryScope = typeof OrchestratorMcpBotMemoryScope.Type;
+
+export const OrchestratorMcpBotMemoryReadInput = Schema.Struct({
+  scope: OrchestratorMcpBotMemoryScope.annotate({
+    description:
+      "bot_global: current Bot's personal memory; bot_project: this project's Bot memory; project_shared: project-wide handoff memory.",
+  }),
+});
+export type OrchestratorMcpBotMemoryReadInput = typeof OrchestratorMcpBotMemoryReadInput.Type;
+
+export const OrchestratorMcpBotMemoryReadResult = Schema.Struct({
+  scope: OrchestratorMcpBotMemoryScope,
+  content: Schema.String,
+  updatedAt: Schema.NullOr(IsoDateTime),
+});
+export type OrchestratorMcpBotMemoryReadResult = typeof OrchestratorMcpBotMemoryReadResult.Type;
+
+export const OrchestratorMcpBotMemoryUpdateMode = Schema.Literals(["append", "replace"]);
+export type OrchestratorMcpBotMemoryUpdateMode = typeof OrchestratorMcpBotMemoryUpdateMode.Type;
+
+export const OrchestratorMcpBotMemoryUpdateInput = Schema.Struct({
+  scope: OrchestratorMcpBotMemoryScope,
+  mode: OrchestratorMcpBotMemoryUpdateMode,
+  content: Schema.String.check(Schema.isMaxLength(BOT_PROJECT_MEMORY_MAX_CHARS)),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpBotMemoryUpdateInput = typeof OrchestratorMcpBotMemoryUpdateInput.Type;
+
+export const OrchestratorMcpBotMemoryUpdateResult = Schema.Struct({
+  scope: OrchestratorMcpBotMemoryScope,
+  mode: OrchestratorMcpBotMemoryUpdateMode,
+  content: Schema.String,
+  updatedAt: Schema.NullOr(IsoDateTime),
+});
+export type OrchestratorMcpBotMemoryUpdateResult = typeof OrchestratorMcpBotMemoryUpdateResult.Type;
+
 export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
@@ -1038,6 +1113,8 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   providers: Schema.Array(OrchestratorMcpProviderCapability),
+  /** Enabled Bots, present only in a Bot thread while Bot mode is enabled. */
+  bots: Schema.optional(Schema.Array(OrchestratorMcpBotSummary)),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
     asyncPolling: Schema.Boolean,
@@ -1374,6 +1451,8 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "thread_credential_required",
       "target_required",
     ]),
+    reason: Schema.optionalKey(BotMemoryErrorReason),
+    maxChars: Schema.optionalKey(Schema.Int),
     message: Schema.String,
   },
 ) {}

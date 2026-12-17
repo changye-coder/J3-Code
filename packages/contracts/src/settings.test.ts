@@ -56,6 +56,8 @@ describe("collaboration settings", () => {
       defaultWorker: null,
       confirmationPolicy: "adaptive",
       modelProfiles: {},
+      bots: {},
+      botChatAvatarSize: "md",
       dispatchStrategy: "auto",
       quotaRouting: "balanced",
       maxConcurrentWorkers: 4,
@@ -67,6 +69,8 @@ describe("collaboration settings", () => {
     const settings = decodeServerSettings({ collaboration: { defaultWorker: config } });
     expect(settings.collaboration.defaultWorker).toEqual({ ...config, isolation: "shared" });
     expect(settings.collaboration.modelProfiles).toEqual({});
+    expect(settings.collaboration.bots).toEqual({});
+    expect(settings.collaboration.botChatAvatarSize).toBe("md");
     expect(settings.collaboration).toMatchObject({
       dispatchStrategy: "auto",
       quotaRouting: "balanced",
@@ -87,6 +91,10 @@ describe("collaboration settings", () => {
       },
     } as const;
     expect(decodeServerSettingsPatch(encodeServerSettingsPatch(patch))).toEqual(patch);
+    expect(
+      decodeServerSettingsPatch({ collaboration: { botChatAvatarSize: "xl" } }).collaboration
+        ?.botChatAvatarSize,
+    ).toBe("xl");
   });
 
   it("accepts only integer worker limits from 1 through 8 in settings and patches", () => {

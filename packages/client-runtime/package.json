@@ -431,6 +431,14 @@
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"
     },
+    "./state/bot-memory": {
+      "types": "./src/state/botMemory.ts",
+      "default": "./src/state/botMemory.ts"
+    },
+    "./state/bot-avatar-url": {
+      "types": "./src/state/botAvatarUrl.ts",
+      "default": "./src/state/botAvatarUrl.ts"
+    },
     "./state/outdatedServerUpdate": {
       "types": "./src/state/outdatedServerUpdate.ts",
       "default": "./src/state/outdatedServerUpdate.ts"

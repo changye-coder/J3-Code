@@ -5,8 +5,10 @@ import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useApplyThreadBotPick } from "./useApplyThreadBotPick";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
+  type BotId,
   type EnvironmentId,
   type ModelSelection,
   ProviderInstanceId,
@@ -92,9 +94,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     (store) => store.setStickyModelSelection,
   );
   const setComposerDraftModelSelection = useComposerDraftStore((store) => store.setModelSelection);
+  const setComposerDraftBotId = useComposerDraftStore((store) => store.setBotId);
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const applyThreadModelPick = useApplyThreadModelPick();
+  const applyThreadBotPick = useApplyThreadBotPick();
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -191,6 +195,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       activeThread.modelSelection.instanceId;
     const shownSelection =
       draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
+    const currentBotId = isLocalDraftThread
+      ? (storedDraft?.botId ?? null)
+      : (activeThread.botId ?? null);
     if (
       !resolvedModel ||
       (instanceId === shownInstanceId &&
@@ -198,7 +205,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.model === resolvedModel)
     ) {
       // Re-picking the shown model keeps its options and saves it again if that save failed.
-      if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
+      if (currentBotId !== null) {
+        if (isLocalDraftThread) setComposerDraftBotId(composerDraftTarget, null);
+        else void applyThreadBotPick(composerDraftTarget, null);
+      } else if (resolvedModel && !isLocalDraftThread) {
+        applyThreadModelPick(composerDraftTarget);
+      }
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
@@ -244,10 +256,122 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
-    if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
+    if (isLocalDraftThread) {
+      if (currentBotId !== null) setComposerDraftBotId(composerDraftTarget, null);
+    } else if (currentBotId !== null) {
+      void applyThreadBotPick(composerDraftTarget, null, { includeModelSelection: true });
+    } else {
+      applyThreadModelPick(composerDraftTarget);
+    }
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
   const onProviderModelSelectStable = useStableCallback(onProviderModelSelect);
+  const onBotSelect = (botId: BotId) => {
+    if (!activeThread || settings.botModeEnabled !== true) return;
+    const bot = settings.collaboration.bots[botId];
+    if (!bot?.enabled) return;
+    cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+    const storedDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const currentBotId = isLocalDraftThread
+      ? (storedDraft?.botId ?? null)
+      : (activeThread.botId ?? null);
+    if (currentBotId === bot.id) {
+      scheduleComposerFocus();
+      return;
+    }
+    const draft = draftModelSelectionApplies(storedDraft, threadHasStarted(activeThread))
+      ? storedDraft
+      : null;
+    const shownInstanceId =
+      draft?.activeProvider ??
+      activeRuntime?.providerInstanceId ??
+      activeThread.modelSelection.instanceId;
+    const shownSelection =
+      draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
+    const targetSelection = bot.modelSelection ?? shownSelection;
+    const targetInstanceId = targetSelection.instanceId;
+    const entry = providerStatuses.find((snapshot) => snapshot.instanceId === targetInstanceId);
+    const resolvedDriverKind = entry?.driver ?? null;
+    const targetResolved = resolveAppModelSelectionForInstance(
+      targetInstanceId,
+      settings,
+      providerStatuses,
+      targetSelection.model,
+      { preserveUnavailableSelection: true, preserveHiddenSelection: true },
+    );
+    if (!targetResolved) {
+      scheduleComposerFocus();
+      return;
+    }
+    const sameModel =
+      targetInstanceId === shownSelection.instanceId && targetResolved === shownSelection.model;
+    let nextModelSelection: ModelSelection = shownSelection;
+    if (!sameModel) {
+      if (
+        !supportsProviderSwitchingViaHandoff &&
+        lockedProvider !== null &&
+        resolvedDriverKind !== null &&
+        resolvedDriverKind !== lockedProvider
+      ) {
+        scheduleComposerFocus();
+        return;
+      }
+      if (
+        !supportsProviderSwitchingViaHandoff &&
+        lockedProvider !== null &&
+        activeRuntime?.providerInstanceId
+      ) {
+        const currentEntry = providerStatuses.find(
+          (snapshot) => snapshot.instanceId === activeRuntime.providerInstanceId,
+        );
+        if (
+          currentEntry?.continuation?.groupKey &&
+          entry?.continuation?.groupKey &&
+          currentEntry.continuation.groupKey !== entry.continuation.groupKey
+        ) {
+          scheduleComposerFocus();
+          return;
+        }
+      }
+      nextModelSelection = normalizeSelectionOptions(
+        createModelSelection(targetInstanceId, targetResolved, targetSelection.options),
+        entry?.driver,
+        entry?.models.find((candidate) => candidate.slug === targetResolved)?.capabilities,
+      );
+      const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
+        hasStartedSession: activeRuntime !== null,
+        supportsProviderSwitchingViaHandoff,
+        currentModelSelection: activeThread.modelSelection,
+        currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
+        nextModelSelection,
+      });
+      if (modelChangeBlockReason) {
+        toastManager.add({
+          type: "warning",
+          title: modelChangeBlockReason.title,
+          description: modelChangeBlockReason.description,
+        });
+        scheduleComposerFocus();
+        return;
+      }
+    }
+    if (!sameModel) {
+      setComposerDraftModelSelection(composerDraftTarget, nextModelSelection, {
+        explicit: true,
+        replaceOptions: true,
+      });
+      setStickyComposerModelSelection(nextModelSelection);
+    }
+    if (isLocalDraftThread) {
+      setComposerDraftBotId(composerDraftTarget, bot.id);
+    } else if (!sameModel) {
+      void applyThreadBotPick(composerDraftTarget, bot.id, { includeModelSelection: true });
+    } else {
+      void applyThreadBotPick(composerDraftTarget, bot.id);
+    }
+    scheduleComposerFocus();
+  };
+  const onBotSelectStable = useStableCallback(onBotSelect);
   const onEnvModeChange = (mode: DraftThreadEnvMode) => {
     if (multipleModelSelections !== null) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
@@ -296,6 +420,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
+    onBotSelectStable,
     onStartFromOriginChange,
     openProviderSetupStable,
   };

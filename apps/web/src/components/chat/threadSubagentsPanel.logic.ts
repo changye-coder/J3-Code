@@ -225,6 +225,8 @@ export interface CollaborationProjectionSource {
     readonly title: string;
     readonly providerInstanceId?: ProviderInstanceIdType | null | undefined;
     readonly modelSelection?: CollaborationProjectionInput["thread"]["modelSelection"] | undefined;
+    readonly botId?: CollaborationProjectionInput["thread"]["botId"];
+    readonly botSnapshot?: CollaborationProjectionInput["thread"]["botSnapshot"];
   };
   readonly runs?: ReadonlyArray<OrchestrationV2Run> | undefined;
   readonly subagents?: ReadonlyArray<OrchestrationV2Subagent> | undefined;
@@ -244,6 +246,8 @@ interface CollaborationShellFallback {
   readonly title: string;
   readonly providerInstanceId?: ProviderInstanceIdType | null | undefined;
   readonly modelSelection?: CollaborationProjectionInput["thread"]["modelSelection"] | undefined;
+  readonly botId?: CollaborationProjectionInput["thread"]["botId"];
+  readonly botSnapshot?: CollaborationProjectionInput["thread"]["botSnapshot"];
 }
 
 /**
@@ -269,12 +273,16 @@ export function toCollaborationProjectionInput(input: {
       instanceId: (providerInstanceId ?? undefined) as unknown as ProviderInstanceIdType,
       model: "",
     } as unknown as CollaborationProjectionInput["thread"]["modelSelection"]);
+  const botId = input.currentShell?.botId ?? thread?.botId ?? null;
+  const botSnapshot = input.currentShell?.botSnapshot ?? thread?.botSnapshot ?? null;
   return {
     thread: {
       id: thread?.id ?? input.threadId,
       title,
       providerInstanceId,
       modelSelection,
+      botId,
+      botSnapshot,
     },
     runs: input.projection?.runs ?? [],
     subagents: input.projection?.subagents ?? [],

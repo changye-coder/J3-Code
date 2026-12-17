@@ -177,11 +177,12 @@ function DirectiveCard(props: {
           <CollaboratorAvatar
             identity={item.to}
             environmentId={props.threadRef.environmentId}
+            providers={effectiveProviders}
             remote={item.remoteChild}
             className="size-5"
           />
           <span className="shrink-0 text-muted-foreground">
-            <T>Coordinator</T>
+            {item.from.botId == null ? <T>Coordinator</T> : item.from.label}
           </span>
           <ArrowRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           {openProps !== null ? (
@@ -277,6 +278,10 @@ function ReportCard(props: {
   readonly threadRef: ScopedThreadRef;
   readonly activeStartedAt: string | null;
   readonly timestampFormat: TimestampFormat;
+  readonly providers: ReadonlyArray<ServerProvider> | undefined;
+  readonly providersByEnvironment?:
+    | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
+    | undefined;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
@@ -307,6 +312,10 @@ function ReportCard(props: {
     trimmedDetail.includes("\n");
   const displayText = props.expanded && hasFullReport ? item.fullText : detailText;
   const remoteChild = item.childThreadId === null ? item.remoteChild : null;
+  const effectiveProviders =
+    remoteChild !== null
+      ? props.providersByEnvironment?.get(remoteChild.environmentId)
+      : props.providers;
   const { remoteTitle, opener: remoteOpener } = useRemoteSubagentOpener(
     props.threadRef,
     remoteChild,
@@ -338,6 +347,7 @@ function ReportCard(props: {
           <CollaboratorAvatar
             identity={item.from}
             environmentId={props.threadRef.environmentId}
+            providers={effectiveProviders}
             remote={item.remoteChild}
             className="size-5"
           />
@@ -361,7 +371,7 @@ function ReportCard(props: {
           ) : null}
           <ArrowRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-muted-foreground">
-            <T>Coordinator</T>
+            {item.to.botId == null ? <T>Coordinator</T> : item.to.label}
           </span>
         </div>
         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
@@ -564,6 +574,8 @@ export function SubagentsFeedTab(props: {
                           props.activeStartedAtBySubagentId.get(item.subagentId) ?? null
                         }
                         timestampFormat={timestampFormat}
+                        providers={props.providers}
+                        providersByEnvironment={props.providersByEnvironment}
                         expanded={expandedIds.has(item.id)}
                         onToggleExpand={() => toggleExpanded(item.id)}
                         onOpenSideThread={props.onOpenSideThread}

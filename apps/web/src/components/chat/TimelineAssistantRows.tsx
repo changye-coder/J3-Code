@@ -6,7 +6,7 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { MessageId, type BotDisplaySnapshot, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
@@ -30,11 +30,24 @@ import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import { BotAvatar, botAvatarSizeForChat } from "../BotAvatar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
+  const projectedItem = row.projectedItem?.item;
+  const itemBotSnapshot: BotDisplaySnapshot | null =
+    projectedItem?.type === "assistant_message" ? (projectedItem.botSnapshot ?? null) : null;
+  const botSnapshot = row.message.botSnapshot ?? itemBotSnapshot ?? null;
+  const chatAvatarSize = botAvatarSizeForChat(ctx.botChatAvatarSize);
+  const attributionSpacing =
+    ctx.botChatAvatarSize === "sm"
+      ? "mb-1 gap-1.5 text-xs"
+      : ctx.botChatAvatarSize === "md"
+        ? "mb-1.5 gap-2"
+        : "mb-2 gap-2.5";
+  const attributionNameSize = ctx.botChatAvatarSize === "sm" ? "text-xs" : "text-sm";
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
     row.message.streaming ? ctx.threadRef : null,
@@ -50,7 +63,29 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        {botSnapshot !== null ? (
+          <div
+            data-bot-response-attribution="true"
+            className={cn("flex min-w-0 items-center", attributionSpacing)}
+          >
+            <BotAvatar
+              environmentId={ctx.threadRef?.environmentId ?? null}
+              snapshot={botSnapshot}
+              size={chatAvatarSize}
+            />
+            <span
+              className={cn("min-w-0 truncate font-medium text-foreground", attributionNameSize)}
+            >
+              {botSnapshot.name}
+            </span>
+            {botSnapshot.role ? (
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {botSnapshot.role}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <MessageAuthorHeading>{botSnapshot?.name ?? "T3 Code"}</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}

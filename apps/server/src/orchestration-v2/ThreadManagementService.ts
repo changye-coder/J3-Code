@@ -521,6 +521,7 @@ export interface ThreadManagementServiceShape {
     readonly json: string;
   }) => Effect.Effect<{ readonly runId: RunId }, ThreadManagementFailure>;
   readonly assertProviderInstanceEnabled: (input: {
+    readonly autoBotId?: string | null | undefined;
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
     readonly instanceId: ProviderInstanceId;
@@ -682,6 +683,10 @@ const make = Effect.gen(function* () {
             : serverSettings.getSettings.pipe(
                 Effect.orDie,
                 Effect.flatMap((current) =>
+                  (input.autoBotId &&
+                    current.botModeEnabled &&
+                    current.collaboration.bots[input.autoBotId]?.enabled &&
+                    current.collaboration.bots[input.autoBotId]?.modelBinding === "auto") ||
                   resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId)
                     ? Effect.void
                     : new ThreadManagementProviderInstanceDisabledError({
@@ -814,14 +819,22 @@ const make = Effect.gen(function* () {
   const assertDispatchTargetEnabled = (command: OrchestrationV2ServerCommand) => {
     switch (command.type) {
       case "thread.metadata.update":
-        return command.continuation === undefined
+        return command.continuation === undefined && command.modelSelection === undefined
           ? Effect.void
           : orchestrator.getThreadRecords(command.threadId, []).pipe(
               Effect.flatMap((projection) =>
                 assertProviderInstanceEnabled({
                   projectId: projection.thread.projectId,
                   commandId: command.commandId,
-                  instanceId: projection.thread.modelSelection.instanceId,
+                  instanceId: (command.modelSelection ?? projection.thread.modelSelection)
+                    .instanceId,
+                  autoBotId:
+                    projection.thread.lineage.parentThreadId === null &&
+                    (command.modelSelection !== undefined || command.botId != null)
+                      ? command.botId === undefined
+                        ? projection.thread.botId
+                        : command.botId
+                      : undefined,
                 }),
               ),
             );
@@ -832,6 +845,10 @@ const make = Effect.gen(function* () {
               projectId: projection.thread.projectId,
               commandId: command.commandId,
               instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
+              autoBotId:
+                projection.thread.lineage.parentThreadId === null
+                  ? projection.thread.botId
+                  : undefined,
             }),
           ),
         );

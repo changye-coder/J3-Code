@@ -3,6 +3,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts";
 const MODEL_KEY_PREFIX = "model:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";
 const SUB_PROVIDER_SECTION_KEY_PREFIX = "sub-provider:";
+const BOT_KEY_PREFIX = "bot:";
 
 export function modelPickerModelKey(instanceId: ProviderInstanceId, slug: string): string {
   return `${MODEL_KEY_PREFIX}${instanceId.length}:${instanceId}${slug}`;
@@ -52,4 +53,12 @@ export function modelPickerSubProviderSectionKey(
   subProvider: string,
 ): string {
   return `${SUB_PROVIDER_SECTION_KEY_PREFIX}${instanceId.length}:${instanceId}${subProvider}`;
+}
+
+export function botPickerBotKey(botId: string): string {
+  return `${BOT_KEY_PREFIX}${botId}`;
+}
+
+export function parseBotPickerBotKey(key: string): string | null {
+  return key.startsWith(BOT_KEY_PREFIX) ? key.slice(BOT_KEY_PREFIX.length) : null;
 }

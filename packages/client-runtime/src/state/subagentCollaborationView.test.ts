@@ -127,6 +127,9 @@ function makeProjection(input: {
   readonly runs?: ReadonlyArray<OrchestrationV2Run>;
   readonly subagents?: ReadonlyArray<OrchestrationV2Subagent>;
   readonly messages?: ReadonlyArray<CollaborationMessageInput>;
+  readonly botId?: string | null;
+  readonly botSnapshot?: CollaborationProjectionInput["thread"]["botSnapshot"];
+  readonly model?: string;
 }): CollaborationProjectionInput {
   return {
     thread: {
@@ -135,8 +138,10 @@ function makeProjection(input: {
       providerInstanceId: ProviderInstanceId.make("codex"),
       modelSelection: {
         instanceId: ProviderInstanceId.make("codex"),
-        model: "gpt-5.4",
+        model: input.model ?? "gpt-5.4",
       },
+      ...(input.botId === undefined ? {} : { botId: input.botId }),
+      ...(input.botSnapshot === undefined ? {} : { botSnapshot: input.botSnapshot }),
     },
     runs: input.runs ?? [],
     subagents: input.subagents ?? [],
@@ -1285,5 +1290,246 @@ describe("collaboration archive watermarks", () => {
       turn.items.filter((item) => item.kind === "directive").map((item) => item.subagentId),
     );
     expect(feedSubagentIds).toEqual(["agent-1", "agent-2"]);
+  });
+});
+
+describe("collaboration bot identity projection", () => {
+  const updatedAt = "2026-12-14T00:00:00.000Z";
+
+  it("projects a coordinator Bot from its historical snapshot even after live edits", () => {
+    const overview = deriveCollaborationOverview({
+      projection: makeProjection({
+        botId: "lead-bot",
+        botSnapshot: {
+          name: "Old Lead",
+          role: "Project lead",
+          avatarPresetId: "claude",
+          badgeText: "前",
+          accentColor: "#123456",
+        },
+      }),
+      bots: {
+        "lead-bot": {
+          id: "lead-bot",
+          name: "New Lead",
+          role: "Chief",
+          roleKind: "lead",
+          enabled: true,
+          favorited: false,
+          modelBinding: "fixed",
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gemini-2.5" },
+          memoryMode: "persistent",
+          avatar: { mode: "model" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt,
+        },
+      },
+      nowMs,
+    });
+    expect(overview.coordinator.identity).toMatchObject({
+      kind: "coordinator",
+      label: "Old Lead",
+      role: "Project lead",
+      botId: "lead-bot",
+      avatarPresetId: "claude",
+      badgeText: "前",
+      accentColor: "#123456",
+      avatarUrl: null,
+    });
+  });
+
+  it("falls back to the live Bot registry when a thread has no snapshot", () => {
+    const overview = deriveCollaborationOverview({
+      projection: makeProjection({ botId: "lead-bot", model: "gemini-2.5" }),
+      bots: {
+        "lead-bot": {
+          id: "lead-bot",
+          name: "Live Lead",
+          role: "Project lead",
+          roleKind: "lead",
+          enabled: true,
+          favorited: false,
+          modelBinding: "fixed",
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gemini-2.5" },
+          memoryMode: "persistent",
+          avatar: { mode: "model" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt,
+        },
+      },
+      nowMs,
+    });
+    expect(overview.coordinator.identity).toMatchObject({
+      label: "Live Lead",
+      role: "Project lead",
+      botId: "lead-bot",
+      avatarPresetId: "gemini",
+    });
+  });
+
+  it("projects subagent Bot snapshots and auto-numbers duplicate avatars across the panel", () => {
+    const overview = deriveCollaborationOverview({
+      projection: makeProjection({
+        runs: [makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z")],
+        botId: "lead-bot",
+        botSnapshot: {
+          name: "Lead",
+          role: "Project lead",
+          avatarPresetId: "claude",
+        },
+        subagents: [
+          makeSubagent({
+            id: "agent-bot",
+            botId: "review-bot",
+            botSnapshot: {
+              name: "Reviewer",
+              role: "Independent reviewer",
+              avatarPresetId: "claude",
+            },
+            childThreadId: ThreadId.make("thread-reviewer"),
+          }),
+          makeSubagent({
+            id: "agent-plain",
+            childThreadId: ThreadId.make("thread-plain"),
+            updatedAt: at("2026-06-20T00:03:00.000Z"),
+          }),
+        ],
+      }),
+      nowMs,
+    });
+    expect(overview.coordinator.identity).toMatchObject({
+      label: "Lead",
+      role: "Project lead",
+      badgeText: "1",
+    });
+    const allMembers = [...overview.buckets.settled, ...overview.archived];
+    const reviewer = allMembers.find((member) => member.key === "thread:thread-reviewer");
+    expect(reviewer?.identity).toMatchObject({
+      label: "Reviewer",
+      role: "Independent reviewer",
+      botId: "review-bot",
+      avatarPresetId: "claude",
+      badgeText: "2",
+    });
+    const plain = allMembers.find((member) => member.key === "thread:thread-plain");
+    expect(plain?.identity).toMatchObject({
+      avatarPresetId: null,
+      badgeText: null,
+    });
+  });
+
+  it("keeps an explicit subagent badge while numbering the unbadged twin", () => {
+    const overview = deriveCollaborationOverview({
+      projection: makeProjection({
+        botId: "lead-bot",
+        botSnapshot: {
+          name: "Lead",
+          role: "Project lead",
+          avatarPresetId: "claude",
+        },
+        subagents: [
+          makeSubagent({
+            id: "agent-bot",
+            botId: "review-bot",
+            botSnapshot: {
+              name: "Reviewer",
+              role: "Independent reviewer",
+              avatarPresetId: "claude",
+              badgeText: "审",
+            },
+            childThreadId: ThreadId.make("thread-reviewer"),
+          }),
+        ],
+      }),
+      nowMs,
+    });
+    expect(overview.coordinator.identity.badgeText).toBe("1");
+    const reviewer = overview.buckets.settled.find(
+      (member) => member.key === "thread:thread-reviewer",
+    );
+    expect(reviewer?.identity.badgeText).toBe("审");
+  });
+});
+
+describe("collaboration feed historical coordinator identity", () => {
+  it("uses coordinatorBotSnapshot, then the matching run snapshot, then the thread Bot", () => {
+    const coordinatorSnapshot = {
+      name: "Historical Lead",
+      role: "Project lead",
+      avatarPresetId: "claude" as const,
+      badgeText: "前",
+      accentColor: "#123456",
+    };
+    const runSnapshot = {
+      name: "Run Lead",
+      role: "Worker",
+      avatarPresetId: "gemini" as const,
+    };
+    const projection = makeProjection({
+      botId: "lead-bot",
+      botSnapshot: {
+        name: "Current Lead",
+        role: "Project lead",
+        avatarPresetId: "deepseek",
+      },
+      runs: [
+        {
+          ...makeRun("run-1", 1, "completed", "2026-06-20T00:00:00.000Z"),
+          botSnapshot: runSnapshot,
+        },
+        makeRun("run-2", 2, "completed", "2026-06-20T00:10:00.000Z"),
+      ],
+      subagents: [
+        makeSubagent({
+          id: "agent-direct-snapshot",
+          runId: RunId.make("run-1"),
+          coordinatorBotSnapshot: coordinatorSnapshot,
+          childThreadId: ThreadId.make("thread-direct"),
+        }),
+        makeSubagent({
+          id: "agent-run-snapshot",
+          runId: RunId.make("run-1"),
+          childThreadId: ThreadId.make("thread-run"),
+        }),
+        makeSubagent({
+          id: "agent-thread-fallback",
+          runId: RunId.make("run-2"),
+          childThreadId: ThreadId.make("thread-fallback"),
+        }),
+      ],
+    });
+
+    const feed = deriveCollaborationFeed({ projection, nowMs });
+    const items = feed.flatMap((turn) => turn.items);
+    const directive = (id: string) => items.find((item) => item.id === `directive:${id}`);
+    const report = (id: string) => items.find((item) => item.id === `report:${id}`);
+
+    expect(directive("agent-direct-snapshot")?.from).toMatchObject({
+      label: "Historical Lead",
+      role: "Project lead",
+      avatarPresetId: "claude",
+      badgeText: "前",
+      accentColor: "#123456",
+      botId: null,
+    });
+    expect(report("agent-direct-snapshot")?.to).toMatchObject({
+      label: "Historical Lead",
+      avatarPresetId: "claude",
+    });
+    expect(directive("agent-run-snapshot")?.from).toMatchObject({
+      label: "Run Lead",
+      role: "Worker",
+      avatarPresetId: "gemini",
+    });
+    expect(report("agent-run-snapshot")?.to).toMatchObject({
+      label: "Run Lead",
+      avatarPresetId: "gemini",
+    });
+    expect(directive("agent-thread-fallback")?.from).toMatchObject({
+      label: "Current Lead",
+      avatarPresetId: "deepseek",
+    });
   });
 });

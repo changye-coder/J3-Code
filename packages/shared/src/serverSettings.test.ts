@@ -91,6 +91,22 @@ describe("collaboration settings patches", () => {
     ).toEqual({ "gpt-6.3-astra": profileA });
   });
 
+  it("defaults and patches the chat Bot avatar size", () => {
+    expect(DEFAULT_SERVER_SETTINGS.collaboration.botChatAvatarSize).toBe("md");
+    const large = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      collaboration: { botChatAvatarSize: "lg" },
+    });
+    expect(large.collaboration.botChatAvatarSize).toBe("lg");
+    expect(
+      applyServerSettingsPatch(large, { collaboration: { botChatAvatarSize: "xl" } }).collaboration
+        .botChatAvatarSize,
+    ).toBe("xl");
+    expect(
+      applyServerSettingsPatch(large, { collaboration: { quotaRouting: "off" } }).collaboration
+        .botChatAvatarSize,
+    ).toBe("lg");
+  });
+
   it("merges independent routing, worker limit, and model profile patches", () => {
     const defaults = DEFAULT_SERVER_SETTINGS.collaboration;
     const preferred = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
@@ -123,6 +139,49 @@ describe("collaboration settings patches", () => {
       applyServerSettingsPatch(settings, { collaboration: { quotaRouting: "balanced" } })
         .collaboration,
     ).toEqual({ ...settings.collaboration, quotaRouting: "balanced" });
+  });
+
+  it("merges bot profile upserts and removes deleted bots with null", () => {
+    const lead = {
+      id: "lead-bot",
+      name: "Lead",
+      role: "Project lead",
+      roleKind: "lead" as const,
+      enabled: true,
+      favorited: false,
+      modelBinding: "fixed" as const,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      memoryMode: "persistent" as const,
+      avatar: { mode: "model" as const },
+      specialties: ["planning"],
+      mountedSkills: [],
+      updatedAt: "2026-12-14T00:00:00.000Z",
+    };
+    const reviewer = {
+      ...lead,
+      id: "reviewer-bot",
+      name: "Reviewer",
+      role: "Independent reviewer",
+      roleKind: "worker" as const,
+      specialties: ["review"],
+      updatedAt: "2026-12-14T00:00:01.000Z",
+    };
+    const withBots = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      collaboration: { bots: { "lead-bot": lead, "reviewer-bot": reviewer } },
+    });
+    expect(withBots.collaboration.bots).toEqual({
+      "lead-bot": lead,
+      "reviewer-bot": reviewer,
+    });
+    const renamedLead = { ...lead, name: "Chief", updatedAt: "2026-12-14T00:00:02.000Z" };
+    const updated = applyServerSettingsPatch(withBots, {
+      collaboration: { bots: { "lead-bot": renamedLead, "reviewer-bot": null } },
+    });
+    expect(updated.collaboration.bots).toEqual({ "lead-bot": renamedLead });
+    expect(
+      applyServerSettingsPatch(updated, { collaboration: { modelProfiles: {} } }).collaboration
+        .bots,
+    ).toEqual({ "lead-bot": renamedLead });
   });
 });
 

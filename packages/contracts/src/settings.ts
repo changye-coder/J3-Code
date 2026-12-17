@@ -1,3 +1,4 @@
+import { BotChatAvatarSize, CollaborationBots, CollaborationBotsPatch } from "./bot.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1551,6 +1552,10 @@ export const CollaborationSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_CONFIRMATION_POLICY)),
   ),
   modelProfiles: CollaborationModelProfiles.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  bots: CollaborationBots.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  botChatAvatarSize: BotChatAvatarSize.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("md" as const)),
+  ),
   dispatchStrategy: CollaborationDispatchStrategy.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_COLLABORATION_DISPATCH_STRATEGY)),
   ),
@@ -1698,6 +1703,8 @@ export const ServerSettings = Schema.Struct({
    * groups and refuses agent edits; threads keep their group.
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Beta: Bot mode (persistent AI teammates and two-tier memory). Off hides Bot UI and injects nothing. */
+  botModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
@@ -2304,6 +2311,8 @@ export const ServerSettingsPatch = Schema.Struct({
       modelProfiles: Schema.optionalKey(
         Schema.Record(CollaborationModelProfileKey, Schema.NullOr(CollaborationModelProfile)),
       ),
+      bots: Schema.optionalKey(CollaborationBotsPatch),
+      botChatAvatarSize: Schema.optionalKey(BotChatAvatarSize),
       confirmationPolicy: Schema.optionalKey(CollaborationConfirmationPolicy),
       dispatchStrategy: Schema.optionalKey(CollaborationDispatchStrategy),
       quotaRouting: Schema.optionalKey(CollaborationQuotaRouting),
@@ -2430,6 +2439,7 @@ export const ServerSettingsPatch = Schema.Struct({
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
+  botModeEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),

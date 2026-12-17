@@ -23,6 +23,7 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { CollaborationBotsSection } from "./CollaborationBotsSection";
 import { CollaborationModelProfilesSection } from "./CollaborationModelProfilesSection";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
@@ -80,6 +81,7 @@ function CollaborationSettings({
     quotaRouting,
     maxConcurrentWorkers,
     modelProfiles,
+    bots,
   } = settings.collaboration;
   const isolationLabels = { shared: gt`Shared`, worktree: gt`Worktree` };
   const dispatchStrategyLabels = {
@@ -368,6 +370,16 @@ function CollaborationSettings({
         canWrite={canWrite}
         managedPolicy={managedPolicy}
       />
+      {settings.botModeEnabled === true ? (
+        <CollaborationBotsSection
+          environmentId={environmentId}
+          bots={bots}
+          botChatAvatarSize={settings.collaboration.botChatAvatarSize}
+          entries={entries}
+          canWrite={canWrite}
+          managedPolicy={managedPolicy}
+        />
+      ) : null}
     </>
   );
 }

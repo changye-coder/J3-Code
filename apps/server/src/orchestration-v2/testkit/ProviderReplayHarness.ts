@@ -1,3 +1,4 @@
+import * as BotMemoryService from "../../bots/BotMemoryService.ts";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -395,6 +396,7 @@ export function layerWithRegistry<Error>(
       }),
     ),
     Layer.provide(ProviderTurnStartServiceTestkit.layer),
+    Layer.provide(options.settings?.botModeEnabled ? BotMemoryService.layer : Layer.empty),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(

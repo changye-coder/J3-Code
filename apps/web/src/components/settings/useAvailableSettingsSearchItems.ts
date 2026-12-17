@@ -69,6 +69,15 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.agentFeedback === true,
     ) === true;
+  const botModeEnvironments = environments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      environment.serverConfig?.environment.capabilities.botMode === true,
+  );
+  const hasBotModeEnvironment = botModeEnvironments.length > 0;
+  const hasBotModeEnabledEnvironment = botModeEnvironments.some(
+    (environment) => environment.serverConfig?.settings.botModeEnabled === true,
+  );
   const hasTextGeneratorsEnvironment =
     environments.some(
       (environment) =>
@@ -109,6 +118,8 @@ export function useAvailableSettingsSearchItems() {
     hasPeerLinkHost,
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,
+    hasBotModeEnvironment,
+    hasBotModeEnabledEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,

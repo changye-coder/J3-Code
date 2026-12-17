@@ -1,3 +1,4 @@
+import * as BotMemoryService from "./bots/BotMemoryService.ts";
 import { expect, it } from "@effect/vitest";
 import { describe } from "vite-plus/test";
 import * as NodeUtil from "node:util";
@@ -36,6 +37,7 @@ import {
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import {
+  AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthSessionId,
   ORCHESTRATION_PROTOCOL_HEADER,
@@ -1563,3 +1565,44 @@ describe("downloadContentDisposition", () => {
     expect(downloadContentDisposition('we"ird\n.pdf')).toBe('attachment; filename="we_ird_.pdf"');
   });
 });
+
+it.effect("requires orchestration read access before returning private immutable Bot avatars", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const route = yield* HttpRouter.toHttpEffect(ServerHttp.layerBotAvatarRoute);
+    for (const allowed of [false, true]) {
+      const response = yield* route.pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("https://backend.example/api/bot-avatars/" + "a".repeat(64) + ".png"),
+          ),
+        ),
+        Effect.provide([
+          Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+            authenticateHttpRequest: () =>
+              Effect.succeed({
+                sessionId: AuthSessionId.make("avatar"),
+                subject: "avatar",
+                method: "bearer-access-token",
+                scopes: allowed ? [AuthOrchestrationReadScope] : [],
+              }),
+          }),
+          Layer.mock(BotMemoryService.BotMemoryService, {
+            hasIdentity: () => false,
+            restoreOnRefusal: () => Effect.void,
+            markSeen: () => {},
+            readAvatar: () =>
+              Effect.sync(() => {
+                reads++;
+                return { bytes: new Uint8Array([1]), contentType: "image/png" };
+              }),
+          }),
+        ]),
+      );
+      expect(response.status).toBe(allowed ? 200 : 403);
+      expect(reads).toBe(allowed ? 1 : 0);
+      if (allowed) expect(response.headers["cache-control"]).toContain("immutable");
+    }
+  }),
+);

@@ -14,6 +14,7 @@ import {
 import {
   canCommitPendingModel,
   favoriteCatalogModels,
+  filterBotPickerEntries,
   pendingModelAfterPress,
 } from "./thread-settings-sheet-state";
 
@@ -123,5 +124,26 @@ describe("thread settings sheet state", () => {
         },
       ]),
     ).toBe(false);
+  });
+});
+
+describe("filterBotPickerEntries", () => {
+  const bots = [
+    { id: "lead", name: "Lead", role: "Project lead", favorited: true },
+    { id: "engineer", name: "Engineer", role: "Implementation", favorited: false },
+  ];
+
+  it("limits results to favorited Bots while searching from the Favorites rail", () => {
+    expect(filterBotPickerEntries(bots, "eng", true)).toEqual([]);
+    expect(filterBotPickerEntries(bots, "lead", true).map((bot) => bot.id)).toEqual(["lead"]);
+    expect(filterBotPickerEntries(bots, "eng", false).map((bot) => bot.id)).toEqual(["engineer"]);
+  });
+
+  it("shows all favorited Bots when the search query is empty", () => {
+    expect(filterBotPickerEntries(bots, "", true).map((bot) => bot.id)).toEqual(["lead"]);
+    expect(filterBotPickerEntries(bots, "", false).map((bot) => bot.id)).toEqual([
+      "lead",
+      "engineer",
+    ]);
   });
 });

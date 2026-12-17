@@ -23,6 +23,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-fi
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import { shouldShowBotModeRow } from "./botModeRowLogic";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
   SettingResetButton,
@@ -123,6 +124,7 @@ function LabsSettings() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <BotModeRow />
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <AgentFeedbackRow />
       </SettingsSection>
@@ -469,6 +471,32 @@ const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
     "Agents also report J3 Code problems they hit on their own, such as a T3 tool that failed.",
   ),
 };
+
+/** Bot mode needs server support and its memory RPCs, so it hides on older environments. */
+function BotModeRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  if (!shouldShowBotModeRow({ scopeKind: scope.kind, connectedEnvironments })) return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("bot-mode-beta")}
+      settingKeys={["botModeEnabled"]}
+      description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["botModeEnabled"]}
+          checked={settings.botModeEnabled}
+          onCheckedChange={(checked) => updateSettings({ botModeEnabled: Boolean(checked) })}
+          aria-label={gt`Bot mode`}
+        />
+      }
+    />
+  );
+}
 
 function AgentFeedbackRow() {
   const searchableSetting = useSearchableSetting();

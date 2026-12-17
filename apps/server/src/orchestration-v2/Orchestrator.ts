@@ -1,3 +1,8 @@
+import * as BotMemoryService from "../bots/BotMemoryService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as Clock from "effect/Clock";
+import { selectAutoBotModel, isBotEffort } from "../bots/botRouting.ts";
+import { resolveBalancedProviderInstance } from "../mcp/quotaRouting.ts";
 import type {
   OrchestrationMessageContext,
   OrchestrationV2ThreadLinkMetadata,
@@ -493,6 +498,7 @@ type DelegatedTaskRequest = Extract<
   { readonly type: "delegated_task.request" }
 > & {
   readonly resumeWorker?: OrchestrationV2ThreadShell;
+  readonly botId?: string;
 };
 type ThreadStopCommand = Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }> & {
   readonly cancelQueued?: true;
@@ -1925,6 +1931,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const botStore = Option.getOrUndefined(
+    yield* Effect.serviceOption(BotMemoryService.BotMemoryService),
+  );
+  const providerRegistry = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+  );
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -2015,13 +2027,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   const providerSessionIdFor = (input: {
+    readonly forceNew?: boolean;
     readonly adapter: ProviderAdapter.ProviderAdapterV2["Service"];
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
   }) =>
     input.adapter.getCapabilities().pipe(
       Effect.flatMap((capabilities) =>
-        capabilities.sessions.supportsMultipleProviderThreadsPerSession
+        !input.forceNew && capabilities.sessions.supportsMultipleProviderThreadsPerSession
           ? Effect.succeed(
               idAllocator.derive.providerSession({
                 providerInstanceId: input.providerInstanceId,
@@ -2884,7 +2897,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const modelSelection = yield* resolveBotSelection(
+        { type: "message.dispatch", commandId: CommandId.make("queue:" + storedQueuedRun.id) },
+        {
+          botId: projection.thread.botId,
+          projectId: projection.thread.projectId,
+          current: projection.thread.modelSelection,
+          requested: projection.thread.botId
+            ? undefined
+            : queuedRunModelSelection(projection, storedQueuedRun),
+          fresh:
+            projection.thread.activeProviderThreadId === null ||
+            storedQueuedRun.freshContext === true,
+          delegated: isDelegatedAppThread(projection.thread),
+          task: queuedMessage?.text ?? "",
+        },
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Queued Bot model selection failed", cause).pipe(Effect.as(undefined)),
+        ),
+      );
+      if (!modelSelection) {
+        yield* writeSystemEvents([
+          {
+            type: "run.updated",
+            threadId,
+            runId: storedQueuedRun.id,
+            providerInstanceId: storedQueuedRun.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...storedQueuedRun, queueHeld: true },
+          },
+        ]);
+        return;
+      }
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -3047,7 +3092,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (followsCurrent ||
           storedProviderThread.providerInstanceId !== queuedRun.providerInstanceId ||
           providerThreadPredatesBoundary(storedProviderThread, contextBoundary));
-      const targetProviderThread = followsLatestContext
+      const candidateProviderThread = followsLatestContext
         ? activeProviderThread?.providerInstanceId === queuedRun.providerInstanceId &&
           !providerThreadPredatesBoundary(activeProviderThread, contextBoundary)
           ? activeProviderThread
@@ -3059,16 +3104,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               storedProviderThread.nativeThreadRef !== null)
           ? undefined
           : storedProviderThread;
+      const identityChanged =
+        (yield* sessionIdentityChanged(projection, activeProviderThread)) ||
+        (candidateProviderThread !== activeProviderThread &&
+          (yield* sessionIdentityChanged(projection, candidateProviderThread)));
+      const targetProviderThread = identityChanged ? undefined : candidateProviderThread;
       const queuedProviderThread: OrchestrationV2ProviderThread = targetProviderThread ?? {
         id: idAllocator.derive.providerThread({
           driver: targetAdapter.driver,
           // The queue reserved `pending:<run>` for this run; another run may have taken it. An edit
           // that moved the run to another instance of the same driver must not replace that row.
-          nativeThreadId: freshContext
-            ? `pending:${queuedRun.id}:fresh`
-            : storedProviderThread.providerInstanceId === queuedRun.providerInstanceId
-              ? `pending:${queuedRun.id}`
-              : `pending:${queuedRun.id}:${queuedRun.providerInstanceId}`,
+          nativeThreadId:
+            freshContext || identityChanged
+              ? `pending:${queuedRun.id}:fresh`
+              : storedProviderThread.providerInstanceId === queuedRun.providerInstanceId
+                ? `pending:${queuedRun.id}`
+                : `pending:${queuedRun.id}:${queuedRun.providerInstanceId}`,
         }),
         driver: targetAdapter.driver,
         providerInstanceId: queuedRun.providerInstanceId,
@@ -3097,6 +3148,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // Another provider is handed what ran since it last saw the thread, so a provider switch
       // reads the whole history before planning the handoff.
       if (
+        identityChanged ||
         switchFromActiveProvider ||
         (selectionChanged &&
           projection.thread.modelSelection.instanceId !== queuedRun.providerInstanceId)
@@ -3139,7 +3191,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             session.status !== "stopped" &&
             session.status !== "error",
         ),
-        ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
+        ...(freshContext || identityChanged
+          ? sessionsReleasedByFreshContext(projection, activeProviderThread)
+          : []),
       ]);
       // A busy session left behind by a user's fresh run would wake on its background work and
       // take turns outside the new conversation, so it ends; its release reports that work.
@@ -3180,6 +3234,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (session) => !busySessionIds.has(session.id),
       );
       const canResumeAcrossInstances =
+        !identityChanged &&
         !freshContext &&
         switchPlan?.instanceChanged === true &&
         switchPlan.transition.type === "restart_and_resume" &&
@@ -3214,7 +3269,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         freshContext ||
         canResumeAcrossInstances ||
         latestHandoffRun === undefined ||
-        latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
+        (!identityChanged && latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId)
           ? []
           : projection.runs.filter(
               (run) =>
@@ -3376,6 +3431,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           Effect.flatMap((adapter) =>
             providerSessionIdFor({
               adapter,
+              forceNew: identityChanged,
               providerInstanceId: queuedRun.providerInstanceId,
               threadId,
             }),
@@ -3419,6 +3475,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : "automatic-queue";
       const startingRun: OrchestrationV2Run = {
         ...queuedRun,
+        ...(yield* runIdentity(projection.thread, modelSelection)),
         providerThreadId: queuedProviderThread.id,
         ordinal,
         status: "starting",
@@ -4521,6 +4578,177 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nativeThreadId: ref.nativeId,
     });
 
+  const resolveBotSelection = Effect.fn("Orchestrator.resolveBotSelection")(function* (
+    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    input: {
+      botId: string | null | undefined;
+      projectId: ProjectId;
+      current: ModelSelection;
+      requested: ModelSelection | undefined;
+      fresh: boolean;
+      task?: string;
+      delegated?: boolean;
+      binding?: boolean;
+    },
+  ): Effect.fn.Return<ModelSelection, OrchestratorDispatchError> {
+    const selection = input.requested ?? input.current;
+    if (!input.botId) return selection;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const bot = settings.collaboration.bots[input.botId];
+    const refuse = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    if (!settings.botModeEnabled || !bot?.enabled) {
+      if (input.binding) return yield* refuse("Bot mode is disabled or the Bot is unavailable.");
+      return selection;
+    }
+    const preferred = bot.modelSelection;
+    if (bot.modelBinding === "auto") {
+      if (input.delegated) return selection;
+      if (!providerRegistry) return preferred ?? selection;
+      const providers = yield* providerRegistry.getProviders;
+      const selected = selectAutoBotModel({
+        providers,
+        registered: new Set(yield* providerAdapters.list()),
+        settings,
+        preferred,
+        projectId: input.projectId,
+        task: input.task ?? "",
+        nowMs: yield* Clock.currentTimeMillis,
+      });
+      if (!selected) return yield* refuse("No available model for this Bot.");
+      return selected;
+    }
+    if (!preferred) return yield* refuse("Fixed Bot requires a model.");
+    const providers = providerRegistry ? yield* providerRegistry.getProviders : [];
+    const original = providers.find((p) => p.instanceId === preferred.instanceId);
+    const assigned = providers.find((p) => p.instanceId === input.current.instanceId);
+    const pooled =
+      !input.binding &&
+      input.current.model === preferred.model &&
+      original &&
+      assigned?.driver === original.driver &&
+      (input.delegated || settings.collaboration.quotaRouting === "balanced") &&
+      assigned.models.some((model) => model.slug === preferred.model);
+    const requested = input.requested;
+    if (
+      requested &&
+      (requested.model !== preferred.model ||
+        (requested.instanceId !== preferred.instanceId &&
+          !(pooled && requested.instanceId === input.current.instanceId)))
+    )
+      return yield* refuse(
+        "A fixed Bot requires its bound provider and model. Clear or change the Bot to switch.",
+      );
+    const options = new Map((preferred.options ?? []).map((option) => [option.id, option]));
+    for (const option of (requested ?? (input.binding ? preferred : input.current)).options ?? []) {
+      if (isBotEffort(option.id)) options.set(option.id, option);
+      else if (requested && options.get(option.id)?.value !== option.value)
+        return yield* refuse("A fixed Bot accepts effort overrides only.");
+    }
+    let instanceId = pooled ? input.current.instanceId : preferred.instanceId;
+    if (
+      input.fresh &&
+      !input.delegated &&
+      original &&
+      settings.collaboration.quotaRouting === "balanced"
+    ) {
+      const registered = new Set(yield* providerAdapters.list());
+      instanceId = resolveBalancedProviderInstance({
+        original,
+        modelSlug: preferred.model,
+        providers,
+        profiles: settings.collaboration.modelProfiles,
+        nowMs: yield* Clock.currentTimeMillis,
+        quotaRouting: "balanced",
+        delegation: {},
+        defaultWorkerSelected: true,
+        isRetryOfAcceptedDelegation: false,
+        enabledForProject: (p) =>
+          !instanceDisabledForProject(settings, input.projectId, p.instanceId),
+        canRunChildTask: (p) => registered.has(p.instanceId),
+      }).instanceId;
+    }
+    if (instanceDisabledForProject(settings, input.projectId, instanceId))
+      return yield* refuse("The Bot provider is disabled for this project.");
+    return {
+      ...preferred,
+      instanceId,
+      ...(options.size ? { options: [...options.values()] } : {}),
+    };
+  });
+  const runIdentity = Effect.fn("Orchestrator.runIdentity")(function* (
+    thread: OrchestrationV2AppThread,
+    selection: ModelSelection,
+  ) {
+    if (!thread.botId) return { botId: null, botSnapshot: null };
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const bot = settings.collaboration.bots[thread.botId];
+    if (!settings.botModeEnabled || !bot?.enabled) return { botId: null, botSnapshot: null };
+    return {
+      botId: bot.id,
+      botSnapshot: botStore
+        ? yield* botStore
+            .snapshot(bot, selection)
+            .pipe(Effect.orElseSucceed(() => BotMemoryService.displaySnapshot(bot, selection)))
+        : BotMemoryService.displaySnapshot(bot, selection),
+    };
+  });
+  const bindBot = Effect.fn("Orchestrator.bindBot")(function* (
+    command: Pick<OrchestrationV2Command, "type" | "commandId"> & {
+      readonly botId?: string | null | undefined;
+    },
+    selection: OrchestrationV2AppThread["modelSelection"],
+  ) {
+    if (command.botId === undefined) return {};
+    if (command.botId === null) return { botId: null, botSnapshot: null };
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const bot = settings.collaboration.bots[command.botId];
+    if (!settings.botModeEnabled || !bot?.enabled)
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Bot mode is disabled or the Bot is unavailable.",
+      });
+    return {
+      botId: bot.id,
+      botSnapshot: botStore
+        ? yield* botStore.snapshot(bot, selection).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause,
+                }),
+            ),
+          )
+        : BotMemoryService.displaySnapshot(bot, selection),
+    };
+  });
+  const sessionIdentityChanged = Effect.fn("Orchestrator.sessionIdentityChanged")(function* (
+    projection: OrchestrationV2ThreadProjection,
+    active: OrchestrationV2ProviderThread | undefined,
+  ) {
+    if (!active) return false;
+    const previous = projection.providerTurns.findLast(
+      (turn) => turn.providerThreadId === active.id,
+    );
+    const previousId = previous
+      ? previous.botId
+      : projection.runs.findLast((run) => run.providerThreadId === active.id && isActiveRun(run))
+          ?.botId;
+    const id = projection.thread.botId;
+    if (id == null) return previousId != null;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    return (
+      (previousId ?? null) !==
+      (settings.botModeEnabled && settings.collaboration.bots[id]?.enabled ? id : null)
+    );
+  });
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -4549,15 +4777,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
         ? command.group
         : undefined;
+    const selected = yield* resolveBotSelection(command, {
+      botId: command.botId,
+      projectId: command.projectId,
+      current: command.modelSelection,
+      requested: command.modelSelection,
+      fresh: true,
+      binding: true,
+      task: command.initialMessage?.text ?? "",
+    });
     const thread: OrchestrationV2AppThread = {
+      ...(yield* bindBot(command, selected)),
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
       projectId: command.projectId,
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
-      providerInstanceId: command.modelSelection.instanceId,
-      modelSelection: command.modelSelection,
+      providerInstanceId: selected.instanceId,
+      modelSelection: selected,
       runtimeMode: command.runtimeMode,
       interactionMode: command.interactionMode,
       ...(command.collaborationPolicy === undefined
@@ -4596,7 +4834,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* emitEvent({
       type: "thread.created",
       threadId: command.threadId,
-      providerInstanceId: command.modelSelection.instanceId,
+      providerInstanceId: selected.instanceId,
       occurredAt: now,
       payload: thread,
     });
@@ -5350,32 +5588,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const toolOverridesChanged =
       command.type === "thread.tool-overrides.set" &&
       !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides);
+    const metadata = command.type === "thread.metadata.update" ? command : undefined;
+    const bindingChange = metadata?.botId !== undefined;
+    const nextBotId = bindingChange ? metadata.botId : thread.botId;
+    const requested =
+      command.type === "thread.model-selection.set" || command.type === "provider.switch"
+        ? command.modelSelection
+        : metadata?.modelSelection;
+    const selection =
+      requested !== undefined || (bindingChange && nextBotId != null)
+        ? yield* resolveBotSelection(command, {
+            botId: nextBotId,
+            projectId: thread.projectId,
+            current: thread.modelSelection,
+            requested,
+            fresh: nextBotId !== thread.botId || thread.activeProviderThreadId === null,
+            binding: bindingChange && nextBotId !== thread.botId,
+            delegated: isDelegatedAppThread(thread),
+          })
+        : undefined;
     const needsProviderState =
       toolOverridesChanged ||
       command.type === "thread.runtime-mode.set" ||
-      command.type === "thread.model-selection.set" ||
-      command.type === "provider.switch" ||
+      selection !== undefined ||
       command.type === "thread.archive" ||
       command.type === "thread.settle" ||
       workspaceSessionsDetach;
     const providerContext = needsProviderState
       ? yield* projectionStore
-          .getThreadProviderContext(
-            command.threadId,
-            command.type === "thread.model-selection.set" || command.type === "provider.switch"
-              ? command.modelSelection.instanceId
-              : undefined,
-          )
+          .getThreadProviderContext(command.threadId, selection?.instanceId)
           .pipe(mapDispatchError(command))
       : null;
     let providerSwitchPlan = null;
-    if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
-      yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+    if (selection !== undefined) {
+      yield* providerAdapters.get(selection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestratorProviderAdapterError({
               commandId: command.commandId,
-              providerInstanceId: command.modelSelection.instanceId,
+              providerInstanceId: selection.instanceId,
               cause,
             }),
         ),
@@ -5383,7 +5634,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const plan = yield* providerSwitchService
         .plan({
           projection: providerContext!,
-          targetModelSelection: command.modelSelection,
+          targetModelSelection: selection,
         })
         .pipe(mapDispatchError(command));
       if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
@@ -5623,6 +5874,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    const binding =
+      command.type === "thread.metadata.update"
+        ? yield* bindBot(command, selection ?? thread.modelSelection)
+        : {};
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -5814,6 +6069,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   };
           return {
             ...thread,
+            ...binding,
+            ...(selection
+              ? { modelSelection: selection, providerInstanceId: selection.instanceId }
+              : {}),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -6241,8 +6500,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "provider.switch":
           return {
             ...thread,
-            providerInstanceId: command.modelSelection.instanceId,
-            modelSelection: command.modelSelection,
+            providerInstanceId: selection!.instanceId,
+            modelSelection: selection!,
             updatedAt: now,
           };
       }
@@ -6388,7 +6647,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 type: "provider-session.apply-model-selection",
                 providerSessionId,
                 providerThreadId: providerThread.id,
-                modelSelection: command.modelSelection,
+                modelSelection: updatedThread.modelSelection,
               },
             } satisfies PendingOrchestrationEffectV2,
           ]);
@@ -8199,15 +8458,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    const activeProviderInstanceId = projection.providerThreads.find(
+    const currentProviderThread = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
-    )?.providerInstanceId;
+    );
+    const activeProviderInstanceId = currentProviderThread?.providerInstanceId;
+    const currentIdentityChanged = yield* sessionIdentityChanged(projection, currentProviderThread);
     // Another provider is handed what ran since it last saw the thread, which can be older than
     // the recent runs, so a provider switch reads the whole history.
     if (
-      activeProviderInstanceId !== undefined &&
-      activeProviderInstanceId !==
-        (command.modelSelection ?? projection.thread.modelSelection).instanceId
+      currentIdentityChanged ||
+      (activeProviderInstanceId !== undefined &&
+        activeProviderInstanceId !==
+          (command.modelSelection ?? projection.thread.modelSelection).instanceId)
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
@@ -8499,7 +8761,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    let modelSelection = yield* resolveBotSelection(command, {
+      botId: projection.thread.botId,
+      projectId: projection.thread.projectId,
+      current: projection.thread.modelSelection,
+      requested: command.modelSelection,
+      fresh: currentIdentityChanged || !currentProviderThread || command.freshContext === true,
+      delegated: isDelegatedAppThread(projection.thread),
+      task: command.text,
+    });
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -8533,6 +8803,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 turn.status !== "running"))))
       ) {
         dispatchMode = { type: "start_immediately" };
+      }
+    }
+    if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
+      const { targetRunId } = dispatchMode;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      const identity = yield* runIdentity(projection.thread, modelSelection);
+      if (currentIdentityChanged || (target?.botId ?? null) !== (identity.botId ?? null)) {
+        if (command.dispatchMode.type === "steer_active" && command.deliveryIntent !== "auto")
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "Bot identity changed. Queue the message for a fresh session after the active turn.",
+          });
+        dispatchMode = { type: "queue_after_active" };
       }
     }
     // Stop leaves the run reading as running until its provider stops. A plain
@@ -9025,7 +9310,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !followsCurrentConversation(incomingMessage) &&
       !isBufferedProviderNotification(incomingMessage)
     ) {
-      modelSelection = queueTailModelSelection(projection);
+      if (projection.thread.botId == null) modelSelection = queueTailModelSelection(projection);
     }
     yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
     // Client messages resume held queues; server continuations and scheduled tasks do not.
@@ -9192,6 +9477,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ) + 1;
       }
       const run: OrchestrationV2Run = {
+        ...(yield* runIdentity(projection.thread, modelSelection)),
         id: runId,
         threadId: command.threadId,
         ordinal,
@@ -9485,29 +9771,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
         ? yield* readHandoffItems(command.threadId, [null])
         : [];
+    const identityChanged =
+      activeProviderThread?.id === currentProviderThread?.id
+        ? currentIdentityChanged
+        : yield* sessionIdentityChanged(projection, activeProviderThread);
     const isProviderSwitch =
       activeProviderThread !== undefined &&
-      activeProviderThread.providerInstanceId !== modelSelection.instanceId;
+      (identityChanged || activeProviderThread.providerInstanceId !== modelSelection.instanceId);
     // Account overlays share native history. Selection commands may already
     // have updated the app thread, so classify against the native thread's owner.
-    const providerSwitchPlan = isProviderSwitch
-      ? yield* providerSwitchService
-          .plan({
-            projection: {
-              ...projection,
-              thread: {
-                ...projection.thread,
-                modelSelection: {
-                  ...projection.thread.modelSelection,
-                  instanceId: activeProviderThread.providerInstanceId,
+    const providerSwitchPlan =
+      isProviderSwitch && activeProviderThread.providerInstanceId !== modelSelection.instanceId
+        ? yield* providerSwitchService
+            .plan({
+              projection: {
+                ...projection,
+                thread: {
+                  ...projection.thread,
+                  modelSelection: {
+                    ...projection.thread.modelSelection,
+                    instanceId: activeProviderThread.providerInstanceId,
+                  },
                 },
               },
-            },
-            targetModelSelection: modelSelection,
-          })
-          .pipe(mapDispatchError(command))
-      : null;
+              targetModelSelection: modelSelection,
+            })
+            .pipe(mapDispatchError(command))
+        : null;
     const canResumeAcrossInstances =
+      !identityChanged &&
       !freshContext &&
       isProviderSwitch &&
       activeProviderThread.nativeThreadRef !== null &&
@@ -9519,7 +9811,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           session.status !== "stopped" &&
           session.status !== "error",
       ),
-      ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
+      ...(freshContext || identityChanged
+        ? sessionsReleasedByFreshContext(projection, activeProviderThread)
+        : []),
     ]);
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
     for (const detaching of releasableSessions) {
@@ -9640,6 +9934,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 mapDispatchError(command),
               );
       const run: OrchestrationV2Run = {
+        ...(yield* runIdentity(projection.thread, modelSelection)),
         id: runId,
         threadId: command.threadId,
         ordinal,
@@ -9999,15 +10294,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
       ),
     );
-    const targetProviderThread =
-      isProviderSwitch && !canResumeAcrossInstances
+    const candidateProviderThread = identityChanged
+      ? undefined
+      : isProviderSwitch && !canResumeAcrossInstances
         ? rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0]
         : activeProviderThread;
+    const targetProviderThread =
+      candidateProviderThread !== activeProviderThread &&
+      (yield* sessionIdentityChanged(projection, candidateProviderThread))
+        ? undefined
+        : candidateProviderThread;
     const providerSessionId =
       (canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId) ??
       (yield* mapDispatchError(command)(
         providerSessionIdFor({
           adapter,
+          forceNew: identityChanged,
           providerInstanceId: modelSelection.instanceId,
           threadId: command.threadId,
         }),
@@ -10487,6 +10789,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     const run: OrchestrationV2Run = {
+      ...(yield* runIdentity(projection.thread, modelSelection)),
       id: runId,
       threadId: command.threadId,
       ordinal,
@@ -11071,6 +11374,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      if (command.botId !== undefined && parentProjection.thread.botId == null)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Only Bot threads may delegate to Bots.",
+        });
+      const bound = yield* bindBot(command, command.modelSelection);
+      const botFields =
+        bound.botId && bound.botSnapshot
+          ? { botId: bound.botId, botSnapshot: bound.botSnapshot }
+          : {};
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -11117,6 +11431,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
+        ...botFields,
+        ...(parentRun.botSnapshot ? { coordinatorBotSnapshot: parentRun.botSnapshot } : {}),
         ...(command.specialty === undefined ? {} : { specialty: command.specialty }),
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
@@ -11185,6 +11501,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             createdBy: command.createdBy,
             creationSource: command.creationSource,
           }),
+          ...(bound.botId
+            ? botFields
+            : parentProjection.thread.botId
+              ? { botId: null, botSnapshot: null }
+              : {}),
           runtimeMode: command.runtimeMode,
           interactionMode: command.interactionMode,
           ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
@@ -13858,6 +14179,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? null
         : parsedGoalCommand;
     const target = projection.runs.find((run) => run.id === command.targetRunId);
+    if (
+      target &&
+      (target.botId ?? null) !== (yield* runIdentity(projection.thread, modelSelection)).botId
+    )
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Bot identity changed. Leave this message queued for a fresh session.",
+      });
     const targetMessage = projection.messages.find(
       (message) => message.id === target?.userMessageId,
     );
@@ -19084,6 +19414,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         worker.lineage.parentThreadId !== command.parentThreadId ||
         worker.handoff?.state === "departing" ||
         worker.handoff?.state === "departed" ||
+        (worker.botId ?? null) !== (command.botId ?? null) ||
         worker.latestRunId !== expected.latestRunId ||
         worker.activeRunId !== null ||
         worker.pendingRuntimeRequest !== null ||

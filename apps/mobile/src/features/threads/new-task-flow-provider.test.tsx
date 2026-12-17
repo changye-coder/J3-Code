@@ -7,6 +7,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
+  ProviderInstanceId,
   type VcsListRefsResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -484,4 +485,80 @@ it("saves the effort chosen in the picker over the previously remembered effort"
     ...selection,
     options,
   });
+});
+
+it("validates the draft Bot against the destination environment before submitting", async () => {
+  using screen = setup();
+  const botSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    botModeEnabled: true,
+    collaboration: {
+      ...DEFAULT_SERVER_SETTINGS.collaboration,
+      bots: {
+        "lead-bot": {
+          id: "lead-bot",
+          name: "Lead",
+          role: "Project lead",
+          roleKind: "lead",
+          enabled: true,
+          favorited: false,
+          modelBinding: "auto",
+          modelSelection: null,
+          memoryMode: "persistent",
+          avatar: { mode: "model" },
+          specialties: [],
+          mountedSkills: [],
+          updatedAt: "2026-10-26T00:00:00Z",
+        },
+      },
+    },
+  };
+  mocks.serverConfig.mockReturnValue({
+    settings: botSettings,
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  const draftKey = screen.current.draftKey!;
+  mocks.writeSettings(draftKey, {
+    text: "Run the lead",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test-model" },
+    botId: "lead-bot",
+  });
+  await screen.render(true);
+  expect(screen.current.selectedBotId).toBe("lead-bot");
+  const metadata = {
+    commandId: "command-bot",
+    messageId: "message-bot",
+    threadId: "thread-bot",
+    createdAt: "2026-10-26T00:00:00Z",
+  };
+  expect(screen.current.buildPendingTaskMessage(metadata)?.botId).toBe("lead-bot");
+
+  mocks.serverConfig.mockReturnValue({
+    settings: { ...botSettings, botModeEnabled: false },
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  expect(screen.current.selectedBotId).toBeNull();
+  expect(screen.current.buildPendingTaskMessage(metadata)?.botId).toBeUndefined();
 });
