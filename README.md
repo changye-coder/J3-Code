@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.16-j3-r2)</strong></a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe">Windows 安装包</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r1/J3-Code-Clean-0.1.16-arm64-v8a.apk">Android 干净版 APK</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-Clean-0.1.16-arm64-v8a.apk">Android 干净版 APK</a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
 </p>
@@ -82,11 +82,10 @@
 
 ### Android 手机端（干净直连版）
 
-前往 **[Releases · `0.1.16-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r1)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，可直接覆盖升级并保留 Tailscale 配对）：
+前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，已同步包含协作设置、Labs Bot 双层记忆与 Flow 图标升级，可直接覆盖升级并保留 Tailscale 配对）：
 
-- 直链下载：[`J3-Code-Clean-0.1.16-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r1/J3-Code-Clean-0.1.16-arm64-v8a.apk)
+- 直链下载：[`J3-Code-Clean-0.1.16-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-Clean-0.1.16-arm64-v8a.apk)
 - 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或处于同局域网）→ 电脑端 **设置 → 共享与访问 → 创建链接** → 手机端扫码直连。
-- 需要云端编译包含最新移动端改动的 APK 时，可在仓库 **Actions → Build Custom Clean Android APK → Run workflow** 手动触发。
 
 ### 从源码自行构建
 
