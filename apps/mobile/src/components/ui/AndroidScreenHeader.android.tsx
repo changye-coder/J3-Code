@@ -97,9 +97,29 @@ export function AndroidScreenHeader(props: {
         }
         title={
           props.titleContent ? (
-            <RNHostView matchContents={{ vertical: true }}>
-              <View collapsable={false}>{props.titleContent}</View>
-            </RNHostView>
+            props.subtitle ? (
+              <Column>
+                <RNHostView matchContents={{ vertical: true }}>
+                  <View collapsable={false}>{props.titleContent}</View>
+                </RNHostView>
+                <NativeText
+                  color={
+                    props.subtitleAccent
+                      ? colors["--color-primary-text"]
+                      : colors["--color-foreground-muted"]
+                  }
+                  maxLines={1}
+                  overflow="ellipsis"
+                  style={subtitleTypography}
+                >
+                  {props.subtitle}
+                </NativeText>
+              </Column>
+            ) : (
+              <RNHostView matchContents={{ vertical: true }}>
+                <View collapsable={false}>{props.titleContent}</View>
+              </RNHostView>
+            )
           ) : !props.subtitle ? (
             <NativeText
               color={colors["--color-header-foreground"]}

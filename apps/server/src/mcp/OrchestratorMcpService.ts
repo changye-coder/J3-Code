@@ -1,4 +1,5 @@
 import * as BotMemoryService from "../bots/BotMemoryService.ts";
+import { formatBotProjectDirectory } from "../bots/botProjectDirectory.ts";
 import { selectAutoBotModel, isBotEffort } from "../bots/botRouting.ts";
 import {
   CommandId,
@@ -153,6 +154,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -1602,6 +1604,42 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const homeChatMemoryProjects = Effect.fn("OrchestratorMcpService.homeChatMemoryProjects")(
+    function* (scratchProjectId: ProjectId) {
+      const managedFolders = Option.getOrUndefined(
+        yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+      );
+      const shells = yield* projects
+        .listShells()
+        .pipe(
+          Effect.mapError((error) =>
+            failure("orchestration_error", `Unable to list projects: ${error.message}`),
+          ),
+        );
+      const available: Array<{
+        readonly projectId: ProjectId;
+        readonly title: string;
+        readonly updatedAt: string;
+      }> = [];
+      for (const shell of shells) {
+        if (shell.id === scratchProjectId || shell.archivedAt != null) continue;
+        if (managedFolders !== undefined && (yield* managedFolders.isScratchProject(shell.id))) {
+          continue;
+        }
+        available.push({ projectId: shell.id, title: shell.title, updatedAt: shell.updatedAt });
+      }
+      return available.sort((left, right) =>
+        left.updatedAt === right.updatedAt
+          ? left.projectId < right.projectId
+            ? -1
+            : left.projectId > right.projectId
+              ? 1
+              : 0
+          : right.updatedAt.localeCompare(left.updatedAt),
+      );
+    },
+  );
+
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
   )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
@@ -2952,11 +2990,75 @@ const make = Effect.gen(function* () {
         "invalid_request",
         "Shared memory is read-only for workers. Report updates to the lead Bot.",
       );
+    const homeChat = thread.botHomeChat === true;
+    let projectId = thread.projectId;
+    if (input.scope === "bot_global") {
+      if (input.projectId !== undefined) {
+        return yield* failure(
+          "invalid_request",
+          "projectId applies only to bot_project or project_shared memory, not bot_global.",
+        );
+      }
+    } else if (homeChat) {
+      if (input.projectId === undefined) {
+        const available = yield* homeChatMemoryProjects(thread.projectId);
+        return yield* failure(
+          "invalid_request",
+          formatBotProjectDirectory({
+            projects: available,
+            intro: `projectId is required for ${input.scope} memory in a Bot Home Chat. Pass one of these project ids:`,
+            outro: "Or use scope bot_global for personal memory across projects.",
+            emptyText: `projectId is required for ${input.scope} memory in a Bot Home Chat, but no projects are available. Use scope bot_global for personal memory across projects.`,
+          }),
+        );
+      }
+      if (input.projectId === thread.projectId) {
+        return yield* failure(
+          "invalid_request",
+          "The built-in No project scratch project has no project memory. Pass a real project's projectId, or use scope bot_global.",
+        );
+      }
+      const managedFolders = Option.getOrUndefined(
+        yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+      );
+      if (
+        managedFolders !== undefined &&
+        (yield* managedFolders.isScratchProject(input.projectId))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "The built-in No project scratch project has no project memory. Pass a real project's projectId, or use scope bot_global.",
+        );
+      }
+      const project = yield* projects
+        .getById(input.projectId)
+        .pipe(
+          Effect.mapError((error) =>
+            failure(
+              "orchestration_error",
+              `Unable to read project ${input.projectId}: ${error.message}`,
+            ),
+          ),
+        );
+      if (Option.isNone(project) || project.value.deletedAt !== null) {
+        return yield* failure(
+          "invalid_request",
+          `Project ${input.projectId} was not found or was deleted.`,
+        );
+      }
+      projectId = input.projectId;
+    } else if (input.projectId !== undefined && input.projectId !== thread.projectId) {
+      return yield* failure(
+        "invalid_request",
+        "projectId for another project is only available in a Bot Home Chat.",
+      );
+    }
     return {
       memory,
       botId: bot.id,
-      projectId: thread.projectId,
+      projectId,
       session: thread.activeProviderThreadId,
+      homeChat,
     };
   });
   return OrchestratorMcpService.of({
@@ -2966,6 +3068,7 @@ const make = Effect.gen(function* () {
         botId,
         projectId,
         session,
+        homeChat,
       } = yield* memoryAccess(caller, input, false);
       const scope = input.scope;
       let result;
@@ -2980,11 +3083,23 @@ const make = Effect.gen(function* () {
             ? { content: profile.globalMemory, updatedAt: profile.globalMemoryUpdatedAt }
             : { content: profile.projectMemory, updatedAt: profile.projectMemoryUpdatedAt };
       }
-      if (session) store.markSeen(session, scope, result.updatedAt);
+      if (session) {
+        if (homeChat && scope !== "bot_global") {
+          store.markSeen(session, scope, result.updatedAt, projectId);
+        } else {
+          store.markSeen(session, scope, result.updatedAt);
+        }
+      }
       return { scope, content: result.content, updatedAt: result.updatedAt };
     }),
     updateBotMemory: Effect.fn("OrchestratorMcpService.updateBotMemory")(function* (caller, input) {
-      const { memory: store, botId, projectId, session } = yield* memoryAccess(caller, input, true);
+      const {
+        memory: store,
+        botId,
+        projectId,
+        session,
+        homeChat,
+      } = yield* memoryAccess(caller, input, true);
       const { scope, mode, content, clientRequestId } = input;
       const common = {
         mode,
@@ -3009,7 +3124,13 @@ const make = Effect.gen(function* () {
             ? { content: profile.globalMemory, updatedAt: profile.globalMemoryUpdatedAt }
             : { content: profile.projectMemory, updatedAt: profile.projectMemoryUpdatedAt };
       }
-      if (session) store.markSeen(session, scope, result.updatedAt);
+      if (session) {
+        if (homeChat && scope !== "bot_global") {
+          store.markSeen(session, scope, result.updatedAt, projectId);
+        } else {
+          store.markSeen(session, scope, result.updatedAt);
+        }
+      }
       return { scope, mode, content: result.content, updatedAt: result.updatedAt };
     }),
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {

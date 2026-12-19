@@ -217,6 +217,8 @@ export interface EnvironmentThreadShell {
   readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   readonly botId?: OrchestrationV2ThreadShell["botId"];
   readonly botSnapshot?: OrchestrationV2ThreadShell["botSnapshot"];
+  /** True for a Bot's project-less Home Chat thread. Absent reads false. */
+  readonly botHomeChat?: boolean;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
@@ -404,6 +406,7 @@ export function presentThreadShell(
     workflowRun: thread.workflowRun ?? null,
     ...(thread.botId === undefined ? {} : { botId: thread.botId }),
     ...(thread.botSnapshot === undefined ? {} : { botSnapshot: thread.botSnapshot }),
+    ...(thread.botHomeChat === undefined ? {} : { botHomeChat: thread.botHomeChat }),
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,
     runtime,

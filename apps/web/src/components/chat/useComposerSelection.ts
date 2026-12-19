@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import type { UnifiedSettings } from "@t3tools/contracts";
 import {
   createModelSelection,
@@ -145,7 +146,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     model: string,
     options?: { focusComposer?: boolean },
   ) => {
-    if (!activeThread) return;
+    if (!activeThread || isBotHomeChatThread(activeThread)) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
     const resolvedDriverKind = entry?.driver ?? null;
@@ -271,7 +272,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   };
   const onProviderModelSelectStable = useStableCallback(onProviderModelSelect);
   const onBotSelect = (botId: BotId) => {
-    if (!activeThread || settings.botModeEnabled !== true) return;
+    if (!activeThread || isBotHomeChatThread(activeThread) || settings.botModeEnabled !== true)
+      return;
     const bot = settings.collaboration.bots[botId];
     if (!bot?.enabled) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));

@@ -140,6 +140,10 @@ import {
   providerSectionIsCollapsed,
   botPickerUnavailableReason,
   isValidFixedBotQueuedEditSelection,
+  botIdentityLockedForThread,
+  botEditableOptionDescriptors,
+  filterBotEffortOptionSelection,
+  homeChatLockedModelSelection,
   type BotPickerUnavailableReason,
 } from "./thread-settings-sheet-state";
 import { selectableModelOptionForBotSelection } from "../../lib/newTaskBot";
@@ -327,6 +331,7 @@ export interface ThreadSettingsBotPickerEntry {
 type ThreadSettingsSessionProps = {
   readonly selectedBotId?: BotId | null;
   readonly onSelectBot?: (bot: ThreadSettingsBotPickerEntry) => void;
+  readonly botIdentityLocked?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
@@ -360,6 +365,7 @@ type ThreadSettingsSessionValue = {
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly botsModeEnabled: boolean;
+  readonly botIdentityLocked: boolean;
   readonly bots: ReadonlyArray<ThreadSettingsBotPickerEntry>;
   readonly selectedBotId: BotId | null;
   readonly pressBot: (bot: ThreadSettingsBotPickerEntry) => void;
@@ -555,7 +561,10 @@ function ThreadSettingsSessionProvider(
     };
   });
   const botsModeEnabled =
-    settings?.botModeEnabled === true && bots.length > 0 && props.onSelectBot !== undefined;
+    settings?.botModeEnabled === true &&
+    bots.length > 0 &&
+    props.onSelectBot !== undefined &&
+    props.botIdentityLocked !== true;
   const [railChoice, setRailChoice] = useState<string>();
   const railAvailable =
     railChoice === FAVORITES_SECTION_KEY ||
@@ -664,12 +673,17 @@ function ThreadSettingsSessionProvider(
     providerGroups
       .flatMap((group) => group.models)
       .find((option) => matchesSelectedModel(option)) ?? null;
-  const displayedDescriptors =
+  // Bot-bound threads only accept effort options; hide everything else the server rejects or ignores.
+  const botOptionsRestricted = selectedBotId !== null || props.botIdentityLocked === true;
+  const allDescriptors =
     props.optionDescriptors ??
     resolveProviderOptionDescriptors({
       capabilities: appliedModel?.capabilities,
       selections: props.selectedModel?.options,
     });
+  const displayedDescriptors = botEditableOptionDescriptors(allDescriptors, {
+    botBound: botOptionsRestricted,
+  });
   const promptText = props.prompt ?? "";
   const promptTraits = getPromptControlledTraits(displayedDescriptors, promptText);
   // The sheet mounts when it opens, which asks again once the last answer is a few seconds old.
@@ -710,9 +724,17 @@ function ThreadSettingsSessionProvider(
       if (!change) return;
       if (change.prompt !== promptText) props.onPromptChange?.(change.prompt);
     }
-    const next = change
+    const candidate = change
       ? (change.modelOptions ?? [])
       : applyProviderOptionSelection(displayedDescriptors, { id, value });
+    if (!candidate) return;
+    const baselineOptions =
+      (props.selectedModel?.options?.length ?? 0) > 0
+        ? props.selectedModel?.options
+        : props.reportedModelSelection?.options;
+    const next = botOptionsRestricted
+      ? filterBotEffortOptionSelection(baselineOptions, candidate)
+      : candidate;
     if (next) props.onUpdateOptionSelections(next);
   };
 
@@ -775,6 +797,7 @@ function ThreadSettingsSessionProvider(
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
     botsModeEnabled,
+    botIdentityLocked: props.botIdentityLocked === true,
     bots,
     selectedBotId,
     pressBot,
@@ -1577,6 +1600,13 @@ function ThreadSettingsMainContent(props: {
       <ModelRail />
       <View className="my-2 w-px bg-foreground/[0.08]" />
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+        {session.botIdentityLocked ? (
+          <View className="px-4 pt-2">
+            <Text className="text-xs leading-relaxed text-foreground-muted">
+              {gt`Home Chat is bound to this Bot. You can adjust thinking level and options for its model.`}
+            </Text>
+          </View>
+        ) : null}
         <View className="flex-1">
           {
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
@@ -1732,6 +1762,13 @@ export function ExistingThreadSettingsRouteScreen({
         : rawModelSelection
       : null;
   const modelSelection = queuedEditLockSelection ?? rawModelSelection;
+  const botIdentityLocked = botIdentityLockedForThread(selectedThread);
+  const lockedModelSelection =
+    queuedEditLockSelection ??
+    homeChatLockedModelSelection({
+      botIdentityLocked,
+      selection: modelSelection,
+    });
   const lockedProviderInstanceId = threadAllowsProviderSwitch({
     thread: selectedThread,
     projection: structure?.projection,
@@ -1754,11 +1791,12 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
-      {...(queuedEditLockSelection ? { lockedModelSelection: queuedEditLockSelection } : {})}
+      {...(lockedModelSelection ? { lockedModelSelection } : {})}
+      botIdentityLocked={botIdentityLocked}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
       selectedBotId={selectedThread.botId ?? null}
-      {...(isQueuedEdit
+      {...(isQueuedEdit || botIdentityLocked
         ? {}
         : {
             onSelectBot: (bot: ThreadSettingsBotPickerEntry) => {
@@ -1780,6 +1818,7 @@ export function ExistingThreadSettingsRouteScreen({
       onSelectModel={(option) => {
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
         rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+        if (botIdentityLocked) return;
         if (isQueuedEdit) {
           if (
             queuedEditLockSelection &&

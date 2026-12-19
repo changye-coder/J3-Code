@@ -15,6 +15,7 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -863,16 +864,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
-  const enabledBots =
-    settings.botModeEnabled === true
-      ? Object.values(settings.collaboration.bots).filter((bot) => bot.enabled)
-      : [];
+  const isHomeChat =
+    routeKind === "server" && activeThread !== undefined && isBotHomeChatThread(activeThread);
+  const allBots = Object.values(settings.collaboration.bots);
+  const enabledBots = settings.botModeEnabled === true ? allBots.filter((bot) => bot.enabled) : [];
   const requestedBotId =
     routeKind === "server" ? (activeThread?.botId ?? null) : (composerDraft.botId ?? null);
   const activeBot =
-    requestedBotId === null ? null : (enabledBots.find((bot) => bot.id === requestedBotId) ?? null);
-  const botPicker =
-    onBotSelect !== undefined && enabledBots.length > 0
+    requestedBotId === null
+      ? null
+      : (enabledBots.find((bot) => bot.id === requestedBotId) ??
+        (isHomeChat ? (allBots.find((bot) => bot.id === requestedBotId) ?? null) : null));
+  const botPicker = isHomeChat
+    ? {
+        bots: activeBot !== null && !activeBot.enabled ? [...enabledBots, activeBot] : enabledBots,
+        activeBotId: requestedBotId,
+        onBotSelect: onBotSelect ?? (() => {}),
+        botLocked: true,
+        lockedBotLabel: activeBot?.name ?? activeThread?.title ?? null,
+      }
+    : onBotSelect !== undefined && enabledBots.length > 0
       ? { bots: enabledBots, activeBotId: activeBot?.id ?? null, onBotSelect }
       : undefined;
   const interactionMode =
@@ -1377,7 +1388,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const hasStartedThread = threadHasStarted(activeThread);
 
   function applyCollaborationPlanner() {
-    if (!availablePlanner) return;
+    if (!availablePlanner || isHomeChat) return;
     useComposerDraftStore.getState().setModelSelection(composerDraftTarget, availablePlanner, {
       explicit: true,
     });
@@ -1386,7 +1397,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   function handleInteractionModeChange(mode: ProviderInteractionMode) {
     if (mode === interactionMode) return;
     useComposerDraftStore.getState().setInteractionMode(composerDraftTarget, mode);
-    if (mode === "collaborate" && !hasStartedThread) {
+    if (mode === "collaborate" && !hasStartedThread && !isHomeChat) {
       applyCollaborationPlanner();
     }
   }
@@ -3454,6 +3465,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         defaultCollaborationPolicy={settings.collaboration.confirmationPolicy}
         defaultWorker={settings.collaboration.defaultWorker?.modelSelection ?? null}
         plannerSwitch={
+          !isHomeChat &&
           routeKind === "server" &&
           hasStartedThread &&
           availablePlanner &&

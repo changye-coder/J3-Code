@@ -38,6 +38,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "subagents",
+  "bot-work",
   "issue",
   "thread",
   "linked-thread",
@@ -103,6 +104,7 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  | { id: "bot-work"; kind: "bot-work" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -200,6 +202,7 @@ export interface ThreadRightPanelState {
   proactiveDiffTurnId?: RunId;
   proactiveSubagentsKey?: string;
   proactivePullRequestsKey?: string;
+  proactiveBotWorkKey?: string;
 }
 
 export interface ThreadPanelVisibility {
@@ -233,10 +236,13 @@ interface RightPanelStoreState {
       | Extract<RightPanelSurface, { kind: "pull-request" }>
       | (Extract<RightPanelSurface, { kind: "pull-requests" }> & { key?: string })
       | { kind: "subagents"; key: string }
+      | { kind: "bot-work"; key: string }
       | { kind: "diff"; turnId: RunId },
     expectedUserActionRevision: number,
     activateExisting?: boolean,
   ) => boolean;
+  /** Collapses `bot-work` when it was auto-opened and the Bot is now idle. Leaves manual opens alone. */
+  closeProactiveBotWork: (ref: ScopedThreadRef) => void;
   open: (
     ref: ScopedThreadRef,
     kind: Exclude<
@@ -391,6 +397,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "bot-work":
+      return { id: "bot-work", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -578,7 +586,8 @@ const updateThreadStateMap = (
     !next.dismissedDeviceSurfaceIds?.length &&
     next.proactiveDiffTurnId === undefined &&
     next.proactiveSubagentsKey === undefined &&
-    next.proactivePullRequestsKey === undefined
+    next.proactivePullRequestsKey === undefined &&
+    next.proactiveBotWorkKey === undefined
   ) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
     const { [threadKey]: _removed, ...rest } = byThreadKey;
@@ -684,16 +693,18 @@ const userActionOnThread = (
   const updated = updateThread(state, threadKey, (current) => {
     const next = updater(current);
     if (next === current) return current;
+    const { proactiveBotWorkKey: _clearedProactiveBotWork, ...withoutProactiveBotWork } = next;
     const removedDevices = current.surfaces.filter(
       (surface) =>
-        surface.kind === "device" && !next.surfaces.some((entry) => entry.id === surface.id),
+        surface.kind === "device" &&
+        !withoutProactiveBotWork.surfaces.some((entry) => entry.id === surface.id),
     );
-    if (removedDevices.length === 0) return next;
+    if (removedDevices.length === 0) return withoutProactiveBotWork;
     return {
-      ...next,
+      ...withoutProactiveBotWork,
       dismissedDeviceSurfaceIds: [
         ...new Set([
-          ...(next.dismissedDeviceSurfaceIds ?? []),
+          ...(withoutProactiveBotWork.dismissedDeviceSurfaceIds ?? []),
           ...removedDevices.map((surface) => surface.id),
         ]),
       ],
@@ -984,6 +995,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                   ...(typeof validThreadState?.proactivePullRequestsKey === "string"
                     ? { proactivePullRequestsKey: validThreadState.proactivePullRequestsKey }
                     : {}),
+                  ...(typeof validThreadState?.proactiveBotWorkKey === "string"
+                    ? { proactiveBotWorkKey: validThreadState.proactiveBotWorkKey }
+                    : {}),
                   ...(Array.isArray(validThreadState?.dismissedDeviceSurfaceIds)
                     ? {
                         dismissedDeviceSurfaceIds:
@@ -1113,6 +1127,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               proactiveSubagentsKey: mergeSubagentsKeys(thread.proactiveSubagentsKey, request.key),
             }));
           }
+          if (request.kind === "bot-work") {
+            const current = selectThreadRightPanelState(state.byThreadKey, ref);
+            opened =
+              (state.userActionRevisionByThreadKey[threadKey] ?? 0) ===
+                expectedUserActionRevision &&
+              (activateExisting || !current.isOpen);
+            return automaticUpdate(state, threadKey, (thread) => ({
+              ...(opened ? upsertSurface(thread, singletonSurface("bot-work")) : thread),
+              ...(opened ? { proactiveBotWorkKey: request.key } : {}),
+            }));
+          }
           const current = selectThreadRightPanelState(state.byThreadKey, ref);
           const offerKey =
             request.kind === "pull-requests" ? (request.key ?? request.id) : request.id;
@@ -1131,6 +1156,22 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         });
         return opened;
       },
+      closeProactiveBotWork: (ref) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          const current = state.byThreadKey[threadKey];
+          if (
+            !current?.isOpen ||
+            current.activeSurfaceId !== "bot-work" ||
+            current.proactiveBotWorkKey !== "auto"
+          ) {
+            return state;
+          }
+          return automaticUpdate(state, threadKey, (thread) => ({
+            ...thread,
+            isOpen: false,
+          }));
+        }),
       open: (ref, kind) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {

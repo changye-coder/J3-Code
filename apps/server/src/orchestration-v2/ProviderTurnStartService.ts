@@ -3047,6 +3047,7 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
+      let restoreMemoryOnDropped: Effect.Effect<void> | undefined;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
@@ -3109,6 +3110,34 @@ export const layer: Layer.Layer<
             !compact && !slashCommand && activeBot && botMemory
               ? botMemory.restoreOnRefusal(targetThread.id)
               : Effect.void;
+          restoreMemoryOnDropped = restoreMemory;
+          const homeChat = projection.thread.botHomeChat === true;
+          const homeChatProjects =
+            homeChat && freshIdentity && !compact && !slashCommand && activeBot && botMemory
+              ? yield* projects.listShells().pipe(
+                  Effect.map((shells) =>
+                    shells
+                      // Home Chat lives in the scratch project; omit it from the project directory.
+                      .filter(
+                        (project) =>
+                          project.id !== projection.thread.projectId && project.archivedAt == null,
+                      )
+                      .map((project) => ({
+                        projectId: project.id,
+                        title: project.title,
+                        updatedAt: project.updatedAt,
+                      })),
+                  ),
+                  Effect.catch((cause) =>
+                    Effect.logWarning("Could not list projects for Bot Home Chat context", {
+                      threadId: projection.thread.id,
+                      cause,
+                    }).pipe(
+                      Effect.as([] as ReadonlyArray<BotMemoryService.BotMemoryPromptProject>),
+                    ),
+                  ),
+                )
+              : undefined;
           const botContext =
             compact || slashCommand || !activeBot || !botMemory
               ? ""
@@ -3116,9 +3145,15 @@ export const layer: Layer.Layer<
                   .prompt(
                     targetThread.id,
                     activeBot,
-                    projection.thread.projectId,
+                    homeChat ? undefined : projection.thread.projectId,
                     freshIdentity,
                     run.ordinal,
+                    homeChat
+                      ? {
+                          homeChat: true,
+                          ...(homeChatProjects === undefined ? {} : { projects: homeChatProjects }),
+                        }
+                      : undefined,
                   )
                   .pipe(
                     Effect.mapError(
@@ -3429,8 +3464,9 @@ export const layer: Layer.Layer<
         hasWorkspaceMoved: runControls.hasWorkspaceMoved,
         loadDroppedInlineHandoffs: () =>
           inlineDeliveryLock.withPermits(1)(
-            Effect.sync(() => {
+            Effect.gen(function* () {
               promptDroppedOnTerminal = true;
+              if (restoreMemoryOnDropped !== undefined) yield* restoreMemoryOnDropped;
               return inlineDeliveredHandoffs;
             }),
           ),

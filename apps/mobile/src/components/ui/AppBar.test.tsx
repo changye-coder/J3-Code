@@ -79,3 +79,17 @@ it("turns swipe-back on again when a guarded form has nothing left to lose", () 
   render(false);
   expect(header.options).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
 });
+
+it("uses custom title content as the native header title", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const appBarRoot = createRoot(document.createElement("div"));
+  root = appBarRoot;
+  const titleContent = <span data-testid="bot-title">Hero</span>;
+  act(() => appBarRoot.render(<AppBar title="Hero" titleContent={titleContent} />));
+
+  const headerTitle = header.options.headerTitle as
+    | ((props: { readonly children: string }) => unknown)
+    | undefined;
+  expect(typeof headerTitle).toBe("function");
+  expect(headerTitle?.({ children: "Hero" })).toBe(titleContent);
+});

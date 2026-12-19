@@ -551,6 +551,49 @@ describe("compact shell wire codec", () => {
     );
   });
 
+  it("keeps botHomeChat optional for old records and round-trips explicit values", () => {
+    const plain = makeFullThreadShell("thread:plain");
+    const home = makeFullThreadShell("thread:bot-home", {
+      botId: "lead-bot",
+      botSnapshot: { name: "Lead" },
+      botHomeChat: true,
+    });
+    const explicitFalse = makeFullThreadShell("thread:not-home", { botHomeChat: false });
+    const snapshot: OrchestrationV2ShellHttpSnapshot = {
+      schemaVersion: 1,
+      snapshotSequence: 9,
+      projects: [makeProjectShell(projectA)],
+      threads: [plain, home, explicitFalse],
+      archivedThreads: [],
+    };
+
+    const compactWire = JSON.parse(
+      JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true })),
+    ) as { readonly threads: ReadonlyArray<Record<string, unknown>> };
+    expect("botHomeChat" in compactWire.threads[0]!).toBe(false);
+    expect(compactWire.threads[1]?.botHomeChat).toBe(true);
+    expect(compactWire.threads[2]?.botHomeChat).toBe(false);
+
+    const decoded = decodeHttp(compactWire);
+    expect("botHomeChat" in decoded.threads[0]!).toBe(false);
+    expect(decoded.threads[1]?.botHomeChat).toBe(true);
+    expect(decoded.threads[2]?.botHomeChat).toBe(false);
+    expect(decoded).toEqual(snapshot);
+
+    // A plain payload from a server predating botHomeChat decodes without the field.
+    const legacyWire = JSON.parse(JSON.stringify(encodeHttp(snapshot))) as {
+      readonly threads: ReadonlyArray<Record<string, unknown>>;
+    };
+    delete legacyWire.threads[1]!.botHomeChat;
+    const decodedLegacy = decodeHttp(legacyWire);
+    expect("botHomeChat" in decodedLegacy.threads[1]!).toBe(false);
+    expect(
+      decodeHttp(JSON.parse(JSON.stringify(encodeHttp(snapshot)))).threads[1]?.botHomeChat,
+    ).toBe(true);
+
+    expect(decodePatch({ botHomeChat: true })).toEqual({ botHomeChat: true });
+  });
+
   it("preserves pullRequests (omitted, explicit [], and non-empty) across compact round-trips", () => {
     const { pullRequests: _omitted, ...omitted } = makeFullThreadShell("thread:prs-omitted");
     const empty = makeFullThreadShell("thread:prs-empty", { pullRequests: [] });

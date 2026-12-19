@@ -1,4 +1,5 @@
 import * as BotMemoryService from "../bots/BotMemoryService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Clock from "effect/Clock";
 import { selectAutoBotModel, isBotEffort } from "../bots/botRouting.ts";
@@ -91,6 +92,7 @@ import {
   type ProviderSessionId,
   type ProviderThreadId,
   type ProviderDriverKind,
+  type ServerProvider,
   RunId,
   RUN_STOPPED_BY_USER_REASON,
   RuntimeMode,
@@ -104,7 +106,7 @@ import {
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual, normalizeSelectionOptions } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -1260,6 +1262,17 @@ function queuedModelOverride(
 ): ModelSelection | undefined {
   return followsCurrentConversation(message) ? undefined : run.modelSelection;
 }
+
+const mergeBotEffortOptions = (
+  base: ModelSelection["options"],
+  overrides: ModelSelection["options"],
+): ModelSelection["options"] => {
+  const options = new Map((base ?? []).map((option) => [option.id, option] as const));
+  for (const option of overrides ?? []) {
+    if (isBotEffort(option.id)) options.set(option.id, option);
+  }
+  return options.size === 0 ? undefined : [...options.values()];
+};
 
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
@@ -2910,13 +2923,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         storedQueuedRun.freshContext === true,
       );
       const activeIdentityChanged = yield* sessionIdentityChanged(projection, activeProviderThread);
+      const queuedSelection = queuedModelOverride(queuedMessage, storedQueuedRun);
       const modelSelection = yield* resolveBotSelection(
         { type: "message.dispatch", commandId: CommandId.make("queue:" + storedQueuedRun.id) },
         {
           botId: projection.thread.botId,
           projectId: projection.thread.projectId,
           current: projection.thread.modelSelection,
-          requested: queuedModelOverride(queuedMessage, storedQueuedRun),
+          requested: queuedSelection,
+          inheritedRequest: queuedSelection !== undefined,
           fresh:
             activeIdentityChanged || !activeProviderThread || storedQueuedRun.freshContext === true,
           delegated: isDelegatedAppThread(projection.thread),
@@ -4587,6 +4602,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nativeThreadId: ref.nativeId,
     });
 
+  const normalizeBotSelection = (
+    selection: ModelSelection,
+    providers: ReadonlyArray<ServerProvider>,
+  ): ModelSelection => {
+    const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
+    const model = provider?.models.find((candidate) => candidate.slug === selection.model);
+    return normalizeSelectionOptions(selection, provider?.driver, model?.capabilities);
+  };
   const resolveBotSelection = Effect.fn("Orchestrator.resolveBotSelection")(function* (
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
     input: {
@@ -4598,6 +4621,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       task?: string;
       delegated?: boolean;
       binding?: boolean;
+      /** `requested` came from stored queued work rather than a fresh user model pick. */
+      inheritedRequest?: boolean;
     },
   ): Effect.fn.Return<ModelSelection, OrchestratorDispatchError> {
     const selection = input.requested ?? input.current;
@@ -4617,7 +4642,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const preferred = bot.modelSelection;
     if (bot.modelBinding === "auto") {
       if (input.delegated) return selection;
-      if (!providerRegistry) return preferred ?? selection;
+      if (!providerRegistry) {
+        const base = preferred ?? selection;
+        const options = mergeBotEffortOptions(base.options, input.requested?.options);
+        return { ...base, ...(options === undefined ? {} : { options }) };
+      }
       const providers = yield* providerRegistry.getProviders;
       const selected = selectAutoBotModel({
         providers,
@@ -4629,7 +4658,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nowMs: yield* Clock.currentTimeMillis,
       });
       if (!selected) return yield* refuse("No available model for this Bot.");
-      return selected;
+      const options = mergeBotEffortOptions(selected.options, input.requested?.options);
+      return normalizeBotSelection(
+        { ...selected, ...(options === undefined ? {} : { options }) },
+        providers,
+      );
     }
     if (!preferred) return yield* refuse("Fixed Bot requires a model.");
     const providers = providerRegistry ? yield* providerRegistry.getProviders : [];
@@ -4643,20 +4676,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (input.delegated || settings.collaboration.quotaRouting === "balanced") &&
       assigned.models.some((model) => model.slug === preferred.model);
     const requested = input.requested;
-    if (
-      requested &&
-      (requested.model !== preferred.model ||
-        (requested.instanceId !== preferred.instanceId &&
-          !(pooled && requested.instanceId === input.current.instanceId)))
-    )
+    const requestedMatchesBinding =
+      requested !== undefined &&
+      requested.model === preferred.model &&
+      (requested.instanceId === preferred.instanceId ||
+        (pooled && requested.instanceId === input.current.instanceId));
+    const requestedMatchesCurrent =
+      requested !== undefined &&
+      requested.instanceId === input.current.instanceId &&
+      requested.model === input.current.model;
+    // A fixed Bot whose model changed in Settings resolves stored queued/thread selections that
+    // still name the old binding onto the current binding, carrying compatible effort options.
+    const inheritedModelUpgrade =
+      requested !== undefined &&
+      !requestedMatchesBinding &&
+      input.inheritedRequest === true &&
+      requestedMatchesCurrent;
+    if (requested !== undefined && !requestedMatchesBinding && !inheritedModelUpgrade)
       return yield* refuse(
         "A fixed Bot requires its bound provider and model. Clear or change the Bot to switch.",
       );
     const options = new Map((preferred.options ?? []).map((option) => [option.id, option]));
-    for (const option of (requested ?? (input.binding ? preferred : input.current)).options ?? []) {
-      if (isBotEffort(option.id)) options.set(option.id, option);
-      else if (requested && options.get(option.id)?.value !== option.value)
-        return yield* refuse("A fixed Bot accepts effort overrides only.");
+    if (inheritedModelUpgrade) {
+      for (const option of requested.options ?? []) {
+        if (isBotEffort(option.id)) options.set(option.id, option);
+      }
+    } else {
+      for (const option of (requested ?? (input.binding ? preferred : input.current)).options ??
+        []) {
+        if (isBotEffort(option.id)) options.set(option.id, option);
+        else if (requested && options.get(option.id)?.value !== option.value)
+          return yield* refuse("A fixed Bot accepts effort overrides only.");
+      }
     }
     let instanceId = pooled ? input.current.instanceId : preferred.instanceId;
     if (
@@ -4683,11 +4734,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (instanceDisabledForProject(settings, input.projectId, instanceId))
       return yield* refuse("The Bot provider is disabled for this project.");
-    return {
+    const merged: ModelSelection = {
       ...preferred,
       instanceId,
       ...(options.size ? { options: [...options.values()] } : {}),
     };
+    return providerRegistry ? normalizeBotSelection(merged, providers) : merged;
   });
   const runIdentity = Effect.fn("Orchestrator.runIdentity")(function* (
     thread: OrchestrationV2AppThread,
@@ -4785,6 +4837,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
       });
     }
+    if (command.botHomeChat === true) {
+      if (command.botId == null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "A Bot Home Chat requires a Bot.",
+        });
+      }
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const bot = settings.collaboration.bots[command.botId];
+      if (!settings.botModeEnabled || !bot?.enabled) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Bot mode is disabled or the Bot is unavailable.",
+        });
+      }
+      if (bot.memoryMode !== "persistent") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Only persistent Bots have a Home Chat.",
+        });
+      }
+      const managedFolders = Option.getOrUndefined(
+        yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+      );
+      if (
+        managedFolders !== undefined &&
+        !(yield* managedFolders.isScratchProject(command.projectId))
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "A Bot Home Chat must use the built-in scratch project.",
+        });
+      }
+    }
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -4806,6 +4896,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
     const thread: OrchestrationV2AppThread = {
       ...(yield* bindBot(command, selected)),
+      ...(command.botHomeChat === true ? { botHomeChat: true, autoSettleDisabledAt: now } : {}),
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
@@ -5210,6 +5301,43 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    if (
+      command.type === "thread.metadata.update" &&
+      thread.botHomeChat === true &&
+      command.botId !== undefined &&
+      command.botId !== thread.botId
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A Bot Home Chat cannot switch or clear its Bot.",
+      });
+    }
+    if (
+      command.type === "thread.auto-settle.set" &&
+      thread.botHomeChat === true &&
+      command.enabled
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A Bot Home Chat cannot be auto-settled.",
+      });
+    }
+    if (
+      thread.botHomeChat === true &&
+      ((command.type === "thread.workspace.move" &&
+        (command.projectId !== thread.projectId || command.worktreePath !== thread.worktreePath)) ||
+        (command.type === "thread.metadata.update" &&
+          command.worktreePath !== undefined &&
+          command.worktreePath !== thread.worktreePath))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A Bot Home Chat cannot change its workspace.",
       });
     }
     if (
@@ -5620,6 +5748,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             projectId: thread.projectId,
             current: thread.modelSelection,
             requested,
+            inheritedRequest:
+              requested !== undefined &&
+              requested.instanceId === thread.modelSelection.instanceId &&
+              requested.model === thread.modelSelection.model,
             fresh: nextBotId !== thread.botId || thread.activeProviderThreadId === null,
             binding: bindingChange && nextBotId !== thread.botId,
             delegated: isDelegatedAppThread(thread),
@@ -5896,6 +6028,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "thread.metadata.update"
         ? yield* bindBot(command, selection ?? thread.modelSelection)
         : {};
+    const unarchiveDemotesHomeChat =
+      command.type === "thread.unarchive" &&
+      thread.botHomeChat === true &&
+      thread.botId != null &&
+      (yield* projectionStore
+        .getShellSnapshot({ location: "active" })
+        .pipe(mapDispatchError(command))).threads.some(
+        (candidate) =>
+          candidate.id !== thread.id &&
+          candidate.botHomeChat === true &&
+          candidate.botId === thread.botId &&
+          candidate.archivedAt === null &&
+          candidate.deletedAt === null,
+      );
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -5907,8 +6053,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             updatedAt: now,
           };
-        case "thread.unarchive":
-          return { ...thread, archivedAt: null, updatedAt: now };
+        case "thread.unarchive": {
+          if (!unarchiveDemotesHomeChat) {
+            return { ...thread, archivedAt: null, updatedAt: now };
+          }
+          const { botHomeChat: _demotedBotHomeChat, ...restored } = thread;
+          return { ...restored, archivedAt: null, updatedAt: now };
+        }
         case "thread.settle": {
           const wasPinned = thread.pinnedAt != null;
           const alreadySettled =
@@ -7001,6 +7152,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     const thread = projection.thread;
     if (thread.deletedAt !== null) return yield* reject("is deleted.");
+    if (thread.botHomeChat === true) {
+      return yield* reject("is a Bot Home Chat and cannot change project.");
+    }
     if (threadHasUnfinishedWork(projection)) {
       return yield* reject("still has work in progress. Finish or stop it first.");
     }
@@ -8488,6 +8642,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projectId: projection.thread.projectId,
       current: projection.thread.modelSelection,
       requested: command.modelSelection,
+      inheritedRequest:
+        command.modelSelection !== undefined &&
+        command.modelSelection.instanceId === projection.thread.modelSelection.instanceId &&
+        command.modelSelection.model === projection.thread.modelSelection.model,
       fresh: currentIdentityChanged || !currentProviderThread || command.freshContext === true,
       delegated: isDelegatedAppThread(projection.thread),
       task: command.text,
@@ -14193,11 +14351,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // A scheduled delivery steers on the thread's current pick, so /goal must suit that provider.
+    const queuedSelection = queuedModelOverride(queuedMessage, queuedRun);
     const modelSelection = yield* resolveBotSelection(command, {
       botId: projection.thread.botId,
       projectId: projection.thread.projectId,
       current: projection.thread.modelSelection,
-      requested: queuedModelOverride(queuedMessage, queuedRun),
+      requested: queuedSelection,
+      inheritedRequest: queuedSelection !== undefined,
       fresh: false,
       delegated: isDelegatedAppThread(projection.thread),
       task: queuedMessage.text,
@@ -14702,11 +14862,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "A guest's message cannot be edited. Cancel it instead.",
       });
     }
+    const queuedSelection = queuedModelOverride(queuedMessage, queuedRun);
+    const editRequested = command.modelSelection ?? queuedSelection;
     const modelSelection = yield* resolveBotSelection(command, {
       botId: projection.thread.botId,
       projectId: projection.thread.projectId,
       current: projection.thread.modelSelection,
-      requested: command.modelSelection ?? queuedModelOverride(queuedMessage, queuedRun),
+      requested: editRequested,
+      inheritedRequest: command.modelSelection === undefined && queuedSelection !== undefined,
       fresh: false,
       delegated: isDelegatedAppThread(projection.thread),
       task: command.text,

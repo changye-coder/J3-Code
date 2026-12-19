@@ -33,6 +33,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   [WS_METHODS.botUpdateProfileContent]: AuthSettingsWriteScope,
   [WS_METHODS.botUpdateProjectMemory]: AuthSettingsWriteScope,
+  // Creating or restarting a Bot's Home Chat thread acts on threads, like launching one.
+  [WS_METHODS.botOpenHomeThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botResetHomeThread]: AuthOrchestrationOperateScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,

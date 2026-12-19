@@ -1,3 +1,4 @@
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -290,7 +291,11 @@ function CommandPaletteContent() {
   const activeRoute = useAtomValue(activeNavigationRouteAtom);
   const presentations = [...useAtomValue(environmentPresentations.presentationsAtom).values()];
   const projects = useAtomValue(environmentProjects.projectsAtom);
-  const threads = useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+  const allThreads = useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+  const threads = useMemo(
+    () => allThreads.filter((thread) => !isBotHomeChatThread(thread)),
+    [allThreads],
+  );
   const draft = useAtomValue(newChatDraftAtom);
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) =>
     prefs.labsWarningAccepted ? prefs.boringSidebarEnabled : null,

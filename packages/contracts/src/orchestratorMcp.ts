@@ -1076,6 +1076,12 @@ export const OrchestratorMcpBotMemoryReadInput = Schema.Struct({
     description:
       "bot_global: current Bot's personal memory; bot_project: this project's Bot memory; project_shared: project-wide handoff memory.",
   }),
+  projectId: Schema.optional(
+    ProjectId.annotate({
+      description:
+        "Project for bot_project or project_shared memory. Defaults to this thread's project; required for those scopes in a Bot Home Chat.",
+    }),
+  ),
 });
 export type OrchestratorMcpBotMemoryReadInput = typeof OrchestratorMcpBotMemoryReadInput.Type;
 
@@ -1091,6 +1097,12 @@ export type OrchestratorMcpBotMemoryUpdateMode = typeof OrchestratorMcpBotMemory
 
 export const OrchestratorMcpBotMemoryUpdateInput = Schema.Struct({
   scope: OrchestratorMcpBotMemoryScope,
+  projectId: Schema.optional(
+    ProjectId.annotate({
+      description:
+        "Project for bot_project or project_shared memory. Defaults to this thread's project; required for those scopes in a Bot Home Chat.",
+    }),
+  ),
   mode: OrchestratorMcpBotMemoryUpdateMode,
   content: Schema.String.check(Schema.isMaxLength(BOT_PROJECT_MEMORY_MAX_CHARS)),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

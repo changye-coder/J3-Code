@@ -435,6 +435,14 @@
       "types": "./src/state/botMemory.ts",
       "default": "./src/state/botMemory.ts"
     },
+    "./state/bot-home": {
+      "types": "./src/state/botHome.ts",
+      "default": "./src/state/botHome.ts"
+    },
+    "./state/bot-home-work-view": {
+      "types": "./src/state/botHomeWorkView.ts",
+      "default": "./src/state/botHomeWorkView.ts"
+    },
     "./state/bot-avatar-url": {
       "types": "./src/state/botAvatarUrl.ts",
       "default": "./src/state/botAvatarUrl.ts"

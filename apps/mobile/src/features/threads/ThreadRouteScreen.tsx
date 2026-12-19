@@ -146,6 +146,8 @@ import {
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
+import { BotHomeChatHeader } from "./BotHomeChatHeader";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -688,17 +690,38 @@ function ThreadRouteHeader(
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
+    readonly botModeEnabled: boolean;
   },
 ) {
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    environmentLabel,
+    originLabel,
+    botModeEnabled,
+    ...headerProps
+  } = props;
   const projectTitle = project
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
-  const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+  const isBotHome =
+    botModeEnabled && headerProps.thread !== undefined && isBotHomeChatThread(headerProps.thread);
+  const subtitle = isBotHome
+    ? (statusLabel ?? "")
+    : (statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · "));
+  if (isBotHome && headerProps.thread !== undefined) {
+    return (
+      <BotHomeChatHeader
+        {...headerProps}
+        thread={headerProps.thread}
+        subtitle={subtitle}
+        subtitleAccent={statusLabel !== null && statusAccent}
+      />
+    );
+  }
   return (
     <ThreadHeader
       {...headerProps}
@@ -1590,6 +1613,7 @@ function ThreadRouteContent(
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
+              botModeEnabled={serverConfig?.settings.botModeEnabled === true}
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
               hasThreadCwd={selectedThreadCwd !== null}
