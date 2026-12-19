@@ -14,6 +14,8 @@
 <p align="center">
   <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.16-j3-r2)</strong></a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe">Windows 安装包</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-x86_64.AppImage">Linux AppImage</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-amd64.deb">Linux .deb</a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-Clean-0.1.16-arm64-v8a.apk">Android 干净版 APK</a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
@@ -27,7 +29,7 @@
 
 ## J3 Code 是什么？
 
-**J3 Code** 是一个轻量、本地优先的 **AI 编程智能体客户端**（Bring-Your-Own-Subscription / Bring-Your-Own-API）：通过单个本地 Node WebSocket 服务端统一驱动你本机已登录或自接的各类编程 Agent 与大模型，并在 **Windows 桌面端、Web 浏览器、Android 手机端** 间实时共享同一套会话、工作树与终端状态。
+**J3 Code** 是一个轻量、本地优先的 **AI 编程智能体客户端**（Bring-Your-Own-Subscription / Bring-Your-Own-API）：通过单个本地 Node WebSocket 服务端统一驱动你本机已登录或自接的各类编程 Agent 与大模型，并在 **Windows / Linux 桌面端、Web 浏览器、Android 手机端** 间实时共享同一套会话、工作树与终端状态。
 
 - **多智能体统一工作台**：同时支持 **Codex、Claude Code、Antigravity、Cursor、OpenCode、Pi、Muse Code、Kiro、fx、ACP** 以及国产大模型兼容接口，可在同一对话中随时切换模型、开启侧聊（`/side`）或跨提供方委派任务。
 - **内置 Git 工作树与开发闭环**：每个线程可独立运行在专属 worktree 中，内置 Diff 审查、提交、推送、PR 查看与终端集成，不依赖云端中转即可通过局域网或 Tailscale 用手机远程审批与指挥。
@@ -79,6 +81,20 @@
 前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装自动保留历史会话、提供方与配对配置；安装前请先从系统托盘彻底退出正在运行的 J3 Code）：
 
 - 直链下载：[`J3-Code-0.1.16-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe)
+
+### Linux 桌面端（x64，AppImage / `.deb`）
+
+前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)** 下载 Linux x64 安装包（基于 `ubuntu-24.04` / glibc 2.39 兼容构建，默认关闭遥测）：
+
+- **通用 AppImage（推荐，跨发行版免安装，静态 runtime 无需 `libfuse2`）**：[`J3-Code-x86_64.AppImage`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-x86_64.AppImage)
+  ```bash
+  chmod +x J3-Code-x86_64.AppImage && ./J3-Code-x86_64.AppImage
+  ```
+- **Ubuntu / Debian `.deb`**：[`J3-Code-0.1.16-amd64.deb`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-amd64.deb)
+  ```bash
+  sudo apt install ./J3-Code-0.1.16-amd64.deb
+  ```
+- 需要 `arm64` 或重新云端构建时，可在仓库 **Actions → Build Custom Linux Installer → Run workflow** 手动触发。
 
 ### Android 手机端（干净直连版）
 
