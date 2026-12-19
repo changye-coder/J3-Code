@@ -29,6 +29,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { withPreviousProviderTurnUsage } from "@t3tools/shared/orchestrationV2Timeline";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -412,14 +413,11 @@ export const layer: Layer.Layer<
       if (incoming.runAttemptId === null || !isEndedProviderTurn(incoming.status)) return false;
       const stored = yield* storedProviderTurn(event.threadId ?? input.threadId, incoming.id);
       if (stored === undefined || stored.status !== incoming.status) return false;
-      return sameProviderTurn(stored, {
+      const merged = withPreviousProviderTurnUsage([stored], {
         ...incoming,
         completedAt: stored.completedAt,
-        // The projection keeps stored usage when an update omits it.
-        ...(incoming.tokenUsage === undefined && stored.tokenUsage !== undefined
-          ? { tokenUsage: stored.tokenUsage }
-          : {}),
       });
+      return sameProviderTurn(stored, merged);
     });
 
     /** Providers may reveal native subagent models late; lock full-row updates against concurrent thread commands. */

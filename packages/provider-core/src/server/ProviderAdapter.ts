@@ -139,6 +139,8 @@ export const ProviderAdapterV2Event = Schema.Union([
     providerTurn: OrchestrationV2ProviderTurn,
     /** Questions and approvals the adapter keeps open after this turn ends. */
     retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
+    /** Persist late settled-turn updates (such as post-detach usage) independently of a run subscription. */
+    sessionScoped: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("node.updated"),

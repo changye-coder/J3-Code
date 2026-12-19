@@ -24,6 +24,7 @@ import {
   estimateTextTokens,
   formatCachePercent,
   formatTokenRate,
+  resolveCacheHitMetrics,
 } from "./threadTokenMetrics.logic";
 
 const PROVIDER_THREAD_A = ProviderThreadId.make("provider-thread-a");
@@ -350,6 +351,8 @@ describe("computeCacheHitMetrics", () => {
 
     const cache = computeCacheHitMetrics(projection);
     expect(cache).not.toBeNull();
+    expect(cache?.isExact).toBe(true);
+    expect(resolveCacheHitMetrics(cache, { inputTokens: 100, cachedInputTokens: 100 })).toBe(cache);
     expect(cache?.turnCount).toBe(2);
     expect(cache?.latestHitRate).toBeCloseTo(0.8, 5);
     expect(cache?.latestCachedTokens).toBe(16_000);
@@ -357,6 +360,103 @@ describe("computeCacheHitMetrics", () => {
     expect(cache?.sessionHitRate).toBeCloseTo(16_000 / 30_000, 5);
     expect(cache?.sessionCachedTokens).toBe(16_000);
     expect(cache?.sessionInputTokens).toBe(30_000);
+  });
+
+  it("estimates cache from context without speed metrics and clears when the context resets", () => {
+    const usage = { inputTokens: 100, cachedInputTokens: 84 };
+    for (const status of ["running", "failed", "interrupted"] as const) {
+      const projection = makeProjection({
+        activeProviderThreadId: PROVIDER_THREAD_B,
+        providerThreads: [
+          makeProviderThread(PROVIDER_THREAD_A, "archived"),
+          makeProviderThread(PROVIDER_THREAD_B),
+        ],
+        providerTurns: [
+          makeProviderTurn("previous-session", {
+            turnTokenUsage: makeCompleteUsage({ inputTokens: 100, cachedInputTokens: 10 }),
+          }),
+          makeProviderTurn("current-session", {
+            providerThreadId: PROVIDER_THREAD_B,
+            status,
+            turnTokenUsage: makePartialUsage(status === "failed" ? "unavailable" : "partial"),
+          }),
+        ],
+      });
+      const cache = computeCacheHitMetrics(projection);
+      expect(cache).toBeNull();
+      expect(resolveCacheHitMetrics(cache, usage)?.isExact).toBe(false);
+      expect(resolveCacheHitMetrics(cache, usage)?.latestHitRate).toBe(0.84);
+    }
+    expect(resolveCacheHitMetrics(null, { inputTokens: 100, cachedInputTokens: 84 })).toEqual({
+      isExact: false,
+      latestHitRate: 0.84,
+      latestInputTokens: 100,
+      latestCachedTokens: 84,
+    });
+    expect(resolveCacheHitMetrics(null, null)).toBeNull();
+    expect(resolveCacheHitMetrics(null, { inputTokens: 0, cachedInputTokens: 0 })).toBeNull();
+    expect(resolveCacheHitMetrics(null, { inputTokens: 100, cachedInputTokens: null })).toBeNull();
+    expect(
+      resolveCacheHitMetrics(null, { inputTokens: 100, cachedInputTokens: 0 })?.latestHitRate,
+    ).toBe(0);
+    expect(
+      resolveCacheHitMetrics(null, { inputTokens: 100, cachedInputTokens: 110 })?.latestHitRate,
+    ).toBe(1);
+    expect(resolveCacheHitMetrics(null, { inputTokens: NaN, cachedInputTokens: 84 })).toBeNull();
+    expect(
+      resolveCacheHitMetrics(null, { inputTokens: 100, cachedInputTokens: Infinity }),
+    ).toBeNull();
+  });
+
+  it("uses settled partial cache counters after context and before a complete turn", () => {
+    const tracker = createThreadTokenMetricsTracker();
+    const partial = makeProviderTurn("partial-cache", {
+      status: "interrupted",
+      turnTokenUsage: makePartialUsage("partial", { inputTokens: 100, cachedInputTokens: 81 }),
+    });
+    const projection = makeProjection({
+      providerTurns: [
+        partial,
+        makeProviderTurn("running-cache", {
+          status: "running",
+          turnTokenUsage: makePartialUsage("partial", { inputTokens: 100, cachedInputTokens: 99 }),
+        }),
+        makeProviderTurn("local-cache", {
+          turnTokenUsage: {
+            ...makePartialUsage("partial", { inputTokens: 100, cachedInputTokens: 99 }),
+            localCommand: true,
+          },
+        }),
+      ],
+    });
+    const cache = tracker.observe("partial-priority", projection, 0)?.cache ?? null;
+    expect(cache).toEqual({
+      isExact: false,
+      latestHitRate: 0.81,
+      latestInputTokens: 100,
+      latestCachedTokens: 81,
+    });
+    expect(cache).not.toHaveProperty("sessionHitRate");
+    expect(resolveCacheHitMetrics(cache, null)).toBe(cache);
+    expect(resolveCacheHitMetrics(cache, { inputTokens: 100, cachedInputTokens: 90 })).toBe(cache);
+    expect(
+      resolveCacheHitMetrics(cache, { inputTokens: 100, cachedInputTokens: 90 }, true)
+        ?.latestHitRate,
+    ).toBe(0.9);
+    const complete = makeProviderTurn("complete-cache", {
+      turnTokenUsage: makeCompleteUsage({ inputTokens: 100, cachedInputTokens: 50 }),
+    });
+    const exact =
+      tracker.observe("partial-priority", { ...projection, providerTurns: [partial, complete] }, 1)
+        ?.cache ?? null;
+    expect(exact?.isExact).toBe(true);
+    expect(resolveCacheHitMetrics(exact, { inputTokens: 100, cachedInputTokens: 90 })).toBe(exact);
+    const switched = tracker.observe(
+      "partial-priority",
+      makeProjection({ ...projection, activeProviderThreadId: PROVIDER_THREAD_B }),
+      2,
+    );
+    expect(switched).toBeNull();
   });
 
   it("clamps cachedInputTokens to inputTokens and never falls back to per-call tokenUsage snapshots", () => {
@@ -1305,7 +1405,7 @@ describe("createThreadTokenMetricsTracker", () => {
     const readsOnDecayTick = itemReads - readsAfterInitial;
 
     expect(snap?.averageTokPerSec).toBeCloseTo(50, 4);
-    expect(snap?.cache?.turnCount).toBe(500);
+    expect(snap?.cache?.isExact && snap.cache.turnCount).toBe(500);
     expect(repeat?.averageTokPerSec).toBeCloseTo(50, 4);
     // Linear grouping (baseline + single grouping pass = 1,000 reads, not 250,500 quadratic scans).
     expect(readsAfterInitial).toBeLessThanOrEqual(1_500);

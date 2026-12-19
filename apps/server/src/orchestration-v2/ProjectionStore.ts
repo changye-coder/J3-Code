@@ -3540,18 +3540,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "provider-turn.updated": {
-              const existingRows =
-                event.payload.tokenUsage === undefined
-                  ? yield* readProjectionRow(
-                      writes,
-                      sql<PayloadRow>`
+              const isNonTerminal =
+                event.payload.status === "running" || event.payload.status === "pending";
+              const needsExisting =
+                event.payload.tokenUsage === undefined ||
+                (!isNonTerminal && event.payload.turnTokenUsage?.usageStatus !== "complete");
+              const existingRows = needsExisting
+                ? yield* readProjectionRow(
+                    writes,
+                    sql<PayloadRow>`
                     SELECT payload_json
                     FROM orchestration_v2_projection_provider_turns
                     WHERE provider_turn_id = ${event.payload.id}
                     LIMIT 1
                   `,
-                    )
-                  : [];
+                  )
+                : [];
               const existing = existingRows[0];
               const providerTurn =
                 existing === undefined
@@ -3560,9 +3564,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       [yield* decodeProviderTurnPayload(existing.payload_json)],
                       event.payload,
                     );
-              const payloadJson = encoded ?? (yield* encodeProviderTurnPayload(providerTurn));
+              const reuseEncoded = encoded !== undefined && providerTurn === event.payload;
+              const payloadJson = reuseEncoded
+                ? encoded
+                : yield* encodeProviderTurnPayload(providerTurn);
               const payload = parseEncodedPayload(payloadJson);
-              writes.push(sql`
+              writes.push(
+                isNonTerminal && !needsExisting
+                  ? sql`
               INSERT INTO orchestration_v2_projection_provider_turns (
                 provider_turn_id,
                 thread_id,
@@ -3585,7 +3594,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${providerTurn.status},
                 ${nullableStringField(payload, "startedAt")},
                 ${nullableStringField(payload, "completedAt")},
-                ${encoded === undefined ? payloadJson : insertedPayload}
+                ${reuseEncoded ? insertedPayload : payloadJson}
               )
               ON CONFLICT(provider_turn_id)
               DO UPDATE SET
@@ -3598,7 +3607,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 started_at = excluded.started_at,
                 completed_at = excluded.completed_at,
                 payload_json = excluded.payload_json
-            `);
+              WHERE orchestration_v2_projection_provider_turns.status IN ('pending', 'running')
+            `
+                  : sql`
+              INSERT INTO orchestration_v2_projection_provider_turns (
+                provider_turn_id,
+                thread_id,
+                provider_thread_id,
+                node_id,
+                run_attempt_id,
+                ordinal,
+                status,
+                started_at,
+                completed_at,
+                payload_json
+              )
+              VALUES (
+                ${event.payload.id},
+                ${event.threadId},
+                ${providerTurn.providerThreadId},
+                ${providerTurn.nodeId},
+                ${providerTurn.runAttemptId},
+                ${providerTurn.ordinal},
+                ${providerTurn.status},
+                ${nullableStringField(payload, "startedAt")},
+                ${nullableStringField(payload, "completedAt")},
+                ${reuseEncoded ? insertedPayload : payloadJson}
+              )
+              ON CONFLICT(provider_turn_id)
+              DO UPDATE SET
+                thread_id = excluded.thread_id,
+                provider_thread_id = excluded.provider_thread_id,
+                node_id = excluded.node_id,
+                run_attempt_id = excluded.run_attempt_id,
+                ordinal = excluded.ordinal,
+                status = excluded.status,
+                started_at = excluded.started_at,
+                completed_at = excluded.completed_at,
+                payload_json = excluded.payload_json
+            `,
+              );
               break;
             }
             case "runtime-request.updated": {

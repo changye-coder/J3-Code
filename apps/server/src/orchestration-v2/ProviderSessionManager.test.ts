@@ -10,10 +10,13 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
+  NodeId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderSessionId,
+  ProviderTurnId,
+  RunAttemptId,
   ThreadId,
   ServerSettingsError,
   type ThreadToolOverrides,
@@ -793,6 +796,7 @@ function layerTest(input: {
     IdAllocator.layer,
     layerConfiguredMcpRegistry,
     McpProviderSessions.layer,
+    layerProviderEventIngestorTest,
     ThreadCommandExecutor.layer,
     ProviderSessionManager.layerWithOptions({
       ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),
@@ -2530,4 +2534,407 @@ it.effect("ProviderSessionManagerV2 refreshes a pinned idle session on command_o
       Effect.scoped,
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 persists sessionScoped provider_turn.updated without disturbing an active run subscriber",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-session-scoped-turn",
+        });
+        const threadId = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-session-scoped-turn",
+          projectId,
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const providerThreadId = idAllocator.derive.providerThread({
+          driver: CODEX_DRIVER,
+          nativeThreadId: "native-thread-session-scoped-turn",
+        });
+        const nodeId = NodeId.make("node-session-scoped-turn-1");
+        const runAttemptId = RunAttemptId.make("attempt-session-scoped-turn-1");
+        const providerTurnId = ProviderTurnId.make("provider-turn-session-scoped-1");
+        const nextProviderTurnId = ProviderTurnId.make("provider-turn-session-scoped-2");
+
+        const initialTurn = {
+          id: providerTurnId,
+          providerThreadId,
+          nodeId,
+          runAttemptId,
+          nativeTurnRef: {
+            driver: CODEX_DRIVER,
+            nativeId: "native-turn-1",
+            strength: "weak" as const,
+          },
+          ordinal: 1,
+          status: "completed" as const,
+          startedAt: now,
+          completedAt: now,
+          model: "gemini-test-model",
+          tokenUsage: { usedTokens: 9000, maxTokens: 1048576, updatedAt: DateTime.formatIso(now) },
+          turnTokenUsage: {
+            usageScope: "main_agent" as const,
+            usageStatus: "unavailable" as const,
+            hasSubagents: false,
+            models: ["gemini-test-model"],
+          },
+        };
+
+        const storedInitial = yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              threadId,
+              occurredAt: now,
+              type: "provider-turn.updated",
+              nodeId,
+              payload: initialTurn,
+            },
+          ],
+        });
+        const afterInitialSeq = storedInitial.at(-1)!.sequence;
+
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const events = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!;
+
+        // 1. With no active run subscriber, sessionScoped provider_turn.updated backfills usage and keeps tokenUsage.
+        const firstBackfillPersisted = yield* eventSink
+          .stream({
+            threadId,
+            afterSequence: afterInitialSeq,
+            eventType: "provider-turn.updated",
+          })
+          .pipe(Stream.runHead, Effect.forkScoped);
+
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          threadId,
+          sessionScoped: true,
+          providerTurn: {
+            ...initialTurn,
+            tokenUsage: undefined,
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 150,
+              outputTokens: 45,
+              cachedInputTokens: 30,
+              models: ["gemini-test-model"],
+            },
+          },
+        });
+        const firstStored = Option.getOrThrow(yield* Fiber.join(firstBackfillPersisted));
+        const afterFirstSeq = firstStored.sequence;
+
+        const projectionAfterFirst = yield* projectionStore.getThreadProjection(threadId);
+        const turnAfterFirst = projectionAfterFirst.providerTurns.find(
+          (turn) => turn.id === providerTurnId,
+        );
+        assert.isDefined(turnAfterFirst);
+        assert.equal(turnAfterFirst!.status, "completed");
+        assert.deepEqual(turnAfterFirst!.completedAt, now);
+        assert.deepEqual(turnAfterFirst!.tokenUsage, {
+          usedTokens: 9000,
+          maxTokens: 1048576,
+          updatedAt: DateTime.formatIso(now),
+        });
+        assert.deepEqual(turnAfterFirst!.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: 150,
+          outputTokens: 45,
+          cachedInputTokens: 30,
+          models: ["gemini-test-model"],
+        });
+
+        // 2. With a subsequent active run subscriber, sessionScoped provider_turn.updated still persists
+        //    without being delivered to the active run's subscriber queue.
+        const activeRunSub = yield* runtime.subscribeEvents!();
+        const firstSubscriberEvent = yield* activeRunSub.events.pipe(
+          Stream.runHead,
+          Effect.forkScoped,
+        );
+        const secondBackfillPersisted = yield* eventSink
+          .stream({
+            threadId,
+            afterSequence: afterFirstSeq,
+            eventType: "provider-turn.updated",
+          })
+          .pipe(Stream.runHead, Effect.forkScoped);
+
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          threadId,
+          sessionScoped: true,
+          providerTurn: {
+            ...initialTurn,
+            tokenUsage: undefined,
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 200,
+              outputTokens: 60,
+              cachedInputTokens: 30,
+              models: ["gemini-test-model"],
+            },
+          },
+        });
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          threadId,
+          providerTurn: {
+            ...initialTurn,
+            id: nextProviderTurnId,
+            ordinal: 2,
+            status: "running",
+            completedAt: null,
+            tokenUsage: undefined,
+            turnTokenUsage: undefined,
+          },
+        });
+
+        assert.isTrue(Option.isSome(yield* Fiber.join(secondBackfillPersisted)));
+        const subscriberEvent = Option.getOrThrow(yield* Fiber.join(firstSubscriberEvent));
+        assert.equal(subscriberEvent.type, "provider_turn.updated");
+        if (subscriberEvent.type === "provider_turn.updated") {
+          assert.equal(subscriberEvent.providerTurn.id, nextProviderTurnId);
+        }
+
+        const projectionAfterSecond = yield* projectionStore.getThreadProjection(threadId);
+        const turnAfterSecond = projectionAfterSecond.providerTurns.find(
+          (turn) => turn.id === providerTurnId,
+        );
+        assert.deepEqual(turnAfterSecond?.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: 200,
+          outputTokens: 60,
+          cachedInputTokens: 30,
+          models: ["gemini-test-model"],
+        });
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 does not downgrade turnTokenUsage when sessionScoped backfill commits before a queued unavailable update",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-backfill-race",
+        });
+        const threadId = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-backfill-race",
+          projectId,
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const providerThreadId = idAllocator.derive.providerThread({
+          driver: CODEX_DRIVER,
+          nativeThreadId: "native-thread-backfill-race",
+        });
+        const nodeId = NodeId.make("node-backfill-race-1");
+        const runAttemptId = RunAttemptId.make("attempt-backfill-race-1");
+        const providerTurnId = ProviderTurnId.make("provider-turn-backfill-race-1");
+
+        const runningTurn = {
+          id: providerTurnId,
+          providerThreadId,
+          nodeId,
+          runAttemptId,
+          nativeTurnRef: {
+            driver: CODEX_DRIVER,
+            nativeId: "native-turn-race-1",
+            strength: "weak" as const,
+          },
+          ordinal: 1,
+          status: "running" as const,
+          startedAt: now,
+          completedAt: null,
+          tokenUsage: { usedTokens: 9000, maxTokens: 1048576, updatedAt: DateTime.formatIso(now) },
+        };
+
+        const storedInitial = yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              threadId,
+              occurredAt: now,
+              type: "provider-turn.updated",
+              nodeId,
+              payload: runningTurn,
+            },
+          ],
+        });
+        const afterInitialSeq = storedInitial.at(-1)!.sequence;
+
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const events = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!;
+
+        // Original run subscriber receives the queued initial completed(unavailable) update,
+        // but is delayed before ingesting it.
+        const originalRunSub = yield* runtime.subscribeEvents!();
+        const queuedInitialFiber = yield* originalRunSub.events.pipe(
+          Stream.runHead,
+          Effect.forkScoped,
+        );
+        const backfillPersisted = yield* eventSink
+          .stream({
+            threadId,
+            afterSequence: afterInitialSeq,
+            eventType: "provider-turn.updated",
+          })
+          .pipe(Stream.runHead, Effect.forkScoped);
+
+        const staleCompletedUnavailable = {
+          ...runningTurn,
+          status: "completed" as const,
+          completedAt: now,
+          model: "gemini-test-model",
+          tokenUsage: undefined,
+          turnTokenUsage: {
+            usageScope: "main_agent" as const,
+            usageStatus: "unavailable" as const,
+            hasSubagents: false,
+            models: ["gemini-test-model"],
+          },
+        };
+
+        // Adapter emits initial completed(unavailable) to run subscriber, then sessionScoped backfill.
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          threadId,
+          providerTurn: staleCompletedUnavailable,
+        });
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          threadId,
+          sessionScoped: true,
+          providerTurn: {
+            ...staleCompletedUnavailable,
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 150,
+              outputTokens: 45,
+              cachedInputTokens: 30,
+              models: ["gemini-test-model"],
+            },
+          },
+        });
+
+        // Backfill commits first while original run consumer is still holding its queued event.
+        assert.isTrue(Option.isSome(yield* Fiber.join(backfillPersisted)));
+        const queuedEvent = Option.getOrThrow(yield* Fiber.join(queuedInitialFiber));
+        assert.equal(queuedEvent.type, "provider_turn.updated");
+
+        // Now release the delayed original run consumer to ingest its stale unavailable update.
+        const ingested = yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: queuedEvent,
+        });
+        assert.equal(ingested.length, 0);
+
+        // Even if a stale unavailable update also carries fresh tokenUsage, ProjectionStore
+        // preserves the richer complete turnTokenUsage while updating tokenUsage.
+        const updatedTokenUsage = {
+          usedTokens: 9500,
+          maxTokens: 1048576,
+          updatedAt: DateTime.formatIso(now),
+        };
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "provider_turn.updated",
+            driver: CODEX_DRIVER,
+            threadId,
+            providerTurn: {
+              ...staleCompletedUnavailable,
+              tokenUsage: updatedTokenUsage,
+            },
+          },
+        });
+
+        const projection = yield* projectionStore.getThreadProjection(threadId);
+        const turn = projection.providerTurns.find((t) => t.id === providerTurnId);
+        assert.isDefined(turn);
+        assert.equal(turn!.status, "completed");
+        assert.deepEqual(turn!.completedAt, now);
+        assert.deepEqual(turn!.tokenUsage, updatedTokenUsage);
+        assert.deepEqual(turn!.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: 150,
+          outputTokens: 45,
+          cachedInputTokens: 30,
+          models: ["gemini-test-model"],
+        });
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
 );

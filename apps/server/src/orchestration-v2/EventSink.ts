@@ -733,7 +733,11 @@ const layerBase: Layer.Layer<
           event.type === "node.updated" ||
           event.type === "message.updated" ||
           event.type === "plan.updated" ||
-          (event.type === "provider-turn.updated" && event.payload.tokenUsage !== undefined)
+          (event.type === "provider-turn.updated" &&
+            event.payload.tokenUsage !== undefined &&
+            (event.payload.status === "running" ||
+              event.payload.status === "pending" ||
+              event.payload.turnTokenUsage?.usageStatus === "complete"))
         ) {
           const insert = yield* prepareInsert(event, position?.ordinal, input.skipUnchangedNode);
           const projections = yield* projectionStore.prepareProgress(
