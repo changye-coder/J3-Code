@@ -36,7 +36,7 @@ permissions:
 jobs:
   build-linux-installer:
     name: Build Linux Installer (${{ inputs.arch }} / ${{ inputs.target }})
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       BUILD_ARCH: ${{ inputs.arch }}
