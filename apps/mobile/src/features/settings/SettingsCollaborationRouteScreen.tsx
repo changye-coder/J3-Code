@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -384,10 +384,28 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
   );
 }
 
-export function SettingsCollaborationRouteScreen() {
+type SettingsCollaborationParams = { readonly environmentId?: EnvironmentId } | undefined;
+
+export function SettingsCollaborationRouteScreen({
+  route,
+}: StaticScreenProps<SettingsCollaborationParams>) {
   const gt = useGT();
   const menu = useSettingsEnvironmentMenu();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const { availableTargets, selectedTargets, selectEnvironment } = useSettingsEnvironmentFilter();
+  const routeEnvironmentId = route.params?.environmentId;
+  const appliedEnvironmentRef = useRef<EnvironmentId | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- initializes the settings scope to the Bot environment that opened Collaboration
+  useEffect(() => {
+    if (
+      routeEnvironmentId === undefined ||
+      appliedEnvironmentRef.current === routeEnvironmentId ||
+      !availableTargets.some((target) => target.environmentId === routeEnvironmentId)
+    ) {
+      return;
+    }
+    appliedEnvironmentRef.current = routeEnvironmentId;
+    selectEnvironment(routeEnvironmentId);
+  }, [availableTargets, routeEnvironmentId, selectEnvironment]);
   return (
     <SettingsScreen title={gt`Collaboration`} menus={[menu]}>
       <ScreenScrollView

@@ -49,7 +49,7 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1393,5 +1393,134 @@ describe("sidebar thread hover card", () => {
         (element) => element.textContent === machineName,
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");
+  });
+});
+
+describe("sidebar bot home deduplication", () => {
+  it("excludes botHomeChat threads from No project and Settled counts while rendering the Bots section", async () => {
+    using stack = new DisposableStack();
+    const scratchProject = { ...project("scratch"), title: "No project", isScratch: true as const };
+    const regularScratch = {
+      ...threadShell(scratchProject.id, 0),
+      title: "Regular scratch chat",
+    };
+    const homeChatActive = {
+      ...threadShell(scratchProject.id, 1),
+      title: "Alice Home Chat",
+      botId: "alice" as never,
+      botHomeChat: true,
+    };
+    const homeChatSettled = {
+      ...threadShell(scratchProject.id, 2),
+      title: "Bob Settled Home Chat",
+      botId: "bob" as never,
+      botHomeChat: true,
+      settledOverride: "settled" as const,
+    };
+    const aliceBot = {
+      id: "alice",
+      name: "Alice",
+      role: "Lead",
+      roleKind: "lead" as const,
+      enabled: true,
+      favorited: true,
+      modelBinding: "auto" as const,
+      modelSelection: null,
+      memoryMode: "persistent" as const,
+      avatar: { mode: "preset" as const, presetId: "claude" as const },
+      specialties: [],
+      mountedSkills: [],
+      updatedAt: "2026-12-19T00:00:00.000Z",
+    };
+    vi.mocked(useProjects).mockReturnValue([scratchProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      regularScratch,
+      homeChatActive,
+      homeChatSettled,
+    ]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([scratchProject.environmentId]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          scratchProject.environmentId,
+          {
+            settings: {
+              botModeEnabled: true,
+              collaboration: { bots: { alice: aliceBot } },
+            },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => {
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useServerConfigs).mockReset();
+    });
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+
+    await expect.element(screen.getByTestId("sidebar-bots-section")).toBeVisible();
+    await expect.element(screen.getByTestId("sidebar-bot-row-alice")).toBeVisible();
+    await expect.element(screen.getByText("Regular scratch chat")).toBeVisible();
+    expect(screen.getByText("Alice Home Chat").query()).toBeNull();
+    expect(screen.getByText("Bob Settled Home Chat").query()).toBeNull();
+    const settledToggle = screen.getByTestId("sidebar-settled-shelf-toggle").query();
+    if (settledToggle !== null) {
+      expect(settledToggle.textContent).toContain("0");
+    }
+  });
+
+  it("does not mount the Bots section when Labs botModeEnabled is false", async () => {
+    using stack = new DisposableStack();
+    const scratchProject = { ...project("scratch"), title: "No project", isScratch: true as const };
+    const aliceBot = {
+      id: "alice",
+      name: "Alice",
+      role: "Lead",
+      roleKind: "lead" as const,
+      enabled: true,
+      favorited: true,
+      modelBinding: "auto" as const,
+      modelSelection: null,
+      memoryMode: "persistent" as const,
+      avatar: { mode: "preset" as const, presetId: "claude" as const },
+      specialties: [],
+      mountedSkills: [],
+      updatedAt: "2026-12-19T00:00:00.000Z",
+    };
+    vi.mocked(useProjects).mockReturnValue([scratchProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(scratchProject.id, 0)]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([scratchProject.environmentId]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          scratchProject.environmentId,
+          {
+            settings: {
+              botModeEnabled: false,
+              collaboration: { bots: { alice: aliceBot } },
+            },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => {
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useServerConfigs).mockReset();
+    });
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+
+    expect(screen.getByTestId("sidebar-bots-section").query()).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import {
   type Project,
   OrchestratorMcpTarget,
   type OrchestrationV2ThreadShell,
+  type OrchestrationProjectShell,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   ScheduledTaskId,
@@ -1670,6 +1671,272 @@ describe("OrchestratorMcpService provider resolution", () => {
       }).pipe(Effect.provide(layer));
     }),
   );
+  it.effect(
+    "supports cross-project memory from a Bot Home Chat and isolates normal project threads",
+    () =>
+      Effect.gen(function* () {
+        const homeBot = yield* decodeBot({
+          id: "home-bot",
+          name: "Home Bot",
+          role: "Lead",
+          roleKind: "lead",
+          modelBinding: "auto",
+          updatedAt: "2026-01-01T00:00:00Z",
+        });
+        const projectBot = yield* decodeBot({
+          id: "lead",
+          name: "Lead",
+          role: "Lead",
+          roleKind: "lead",
+          modelBinding: "auto",
+          updatedAt: "2026-01-01T00:00:00Z",
+        });
+        const workerBot = yield* decodeBot({
+          id: "worker",
+          name: "Worker",
+          role: "Worker",
+          roleKind: "worker",
+          modelBinding: "auto",
+          updatedAt: "2026-01-01T00:00:00Z",
+        });
+        const settings = ServerSettings.layerTest({
+          botModeEnabled: true,
+          collaboration: {
+            bots: { "home-bot": homeBot, lead: projectBot, worker: workerBot },
+          },
+        });
+        const scratchId = ProjectId.make("scratch");
+        const projectA = ProjectId.make("project-a");
+        const projectB = ProjectId.make("project-b");
+        const deletedProject = ProjectId.make("deleted-project");
+        const makeProject = (id: ProjectId, title: string, deletedAt: string | null = null) =>
+          ({
+            id,
+            title,
+            workspaceRoot: `/workspace/${id}`,
+            repositoryIdentity: null,
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            deletedAt,
+          }) as unknown as Project;
+        const projectById = new Map<ProjectId, Project>([
+          [scratchId, makeProject(scratchId, "No project")],
+          [projectA, makeProject(projectA, "Alpha App")],
+          [projectB, makeProject(projectB, "Beta Service")],
+          [deletedProject, makeProject(deletedProject, "Deleted", "2026-01-02T00:00:00Z")],
+        ]);
+        const projectShells = [
+          makeProject(scratchId, "No project"),
+          makeProject(projectA, "Alpha App"),
+          makeProject(projectB, "Beta Service"),
+        ] as unknown as Array<OrchestrationProjectShell>;
+        const parent = parentProjection([]);
+        let botId: string | null = "home-bot";
+        let botHomeChat = true;
+        let threadProjectId = scratchId;
+        let activeProviderSession: ProviderThreadId | undefined =
+          ProviderThreadId.make("provider-home");
+        let delegated = false;
+        let linked = false;
+        const layer = layerOrchestratorService.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadShell: () =>
+                  Effect.succeed({
+                    ...liveThreadShell(parentThreadId),
+                    botId,
+                    botHomeChat,
+                    projectId: threadProjectId,
+                  }),
+                hasReceipt: () => Effect.succeed(false),
+                getThreadRecords: () =>
+                  Effect.succeed({
+                    ...parent,
+                    thread: {
+                      ...parent.thread,
+                      botId,
+                      botHomeChat,
+                      projectId: threadProjectId,
+                      activeProviderThreadId: activeProviderSession ?? null,
+                      interactionMode: "collaborate",
+                      runtimeMode: "full-access",
+                      ...(linked
+                        ? {
+                            linkOrigin: {
+                              sessionId: "peer",
+                              label: "Remote",
+                              access: "auto" as const,
+                            },
+                          }
+                        : {}),
+                      lineage: {
+                        rootThreadId: parentThreadId,
+                        parentThreadId: delegated ? childThreadId : null,
+                        relationshipToParent: delegated ? "subagent" : null,
+                      },
+                    },
+                  }),
+              }),
+              providerRegistryLayer([]),
+              adapterRegistryLayer([]),
+              Layer.mock(ProjectService.ProjectService)({
+                getById: (id) =>
+                  Effect.succeed(
+                    projectById.has(id) ? Option.some(projectById.get(id)!) : Option.none(),
+                  ),
+                listShells: () => Effect.succeed(projectShells),
+              }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              BotMemoryService.layer,
+            ),
+          ),
+          Layer.provideMerge(settings),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "bot-mcp-home-" })),
+          Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const memory = yield* BotMemoryService.BotMemoryService;
+          const shared = {
+            scope: "project_shared",
+            mode: "replace",
+            content: "milestone",
+          } as const;
+          yield* memory.prompt("provider-home", homeBot, undefined, true, 1, {
+            homeChat: true,
+            projects: [],
+          });
+
+          assert.match(
+            (yield* service
+              .readBotMemory(scope, { scope: "bot_global", projectId: projectA })
+              .pipe(Effect.flip)).message,
+            /projectId applies only to bot_project or project_shared/,
+          );
+          const hint = yield* service.readBotMemory(scope, shared).pipe(Effect.flip);
+          assert.equal(hint.code, "invalid_request");
+          assert.match(hint.message, /projectId is required for project_shared memory/);
+          assert.match(hint.message, /project-a: Alpha App/);
+          assert.match(hint.message, /project-b: Beta Service/);
+          assert.isFalse(/scratch|No project/.test(hint.message));
+          for (const rejected of [scratchId, deletedProject, ProjectId.make("missing")]) {
+            const error = yield* service
+              .readBotMemory(scope, { ...shared, projectId: rejected })
+              .pipe(Effect.flip);
+            assert.equal(error.code, "invalid_request");
+            assert.match(error.message, /scratch|not found or was deleted/);
+          }
+
+          yield* service.updateBotMemory(scope, { ...shared, projectId: projectA });
+          assert.equal(
+            (yield* service.readBotMemory(scope, { ...shared, projectId: projectA })).content,
+            "milestone",
+          );
+          const personal = {
+            scope: "bot_project",
+            mode: "replace",
+            content: "home note",
+          } as const;
+          yield* service.updateBotMemory(scope, { ...personal, projectId: projectA });
+          assert.equal(
+            (yield* service.readBotMemory(scope, { ...personal, projectId: projectA })).content,
+            "home note",
+          );
+          assert.equal(
+            (yield* service.readBotMemory(scope, { ...personal, projectId: projectB })).content,
+            "",
+          );
+          assert.equal(
+            yield* memory.prompt("provider-home", homeBot, undefined, false, 2, {
+              homeChat: true,
+            }),
+            "",
+          );
+          yield* memory.updateProjectMemory({
+            projectId: projectA,
+            mode: "replace",
+            content: "changed elsewhere",
+          });
+          const homeNote = yield* memory.prompt("provider-home", homeBot, undefined, false, 3, {
+            homeChat: true,
+          });
+          assert.match(homeNote, /project_shared \(project-a\) at /);
+          assert.isFalse(/j3_bot_identity/.test(homeNote));
+
+          projectShells.push(
+            ...(Array.from({ length: 30 }, (_, index) => ({
+              ...makeProject(
+                ProjectId.make(`budget-project-${String(index).padStart(2, "0")}`),
+                `Long Project ${String(index).padStart(2, "0")} ${"😀".repeat(120)}`,
+              ),
+              updatedAt: `2026-03-${String(index + 1).padStart(2, "0")}T00:00:00Z`,
+            })) as unknown as Array<OrchestrationProjectShell>),
+          );
+          const boundedHint = yield* service.readBotMemory(scope, shared).pipe(Effect.flip);
+          assert.isAtMost(new TextEncoder().encode(boundedHint.message).length, 2048);
+          assert.ok(boundedHint.message.includes("budget-project-29"));
+          assert.ok(boundedHint.message.includes("…"));
+          projectShells.length = 3;
+
+          botId = "lead";
+          botHomeChat = false;
+          threadProjectId = projectA;
+          activeProviderSession = ProviderThreadId.make("provider-project");
+          yield* memory.prompt("provider-project", projectBot, projectA, true, 1);
+          assert.equal((yield* service.readBotMemory(scope, shared)).content, "changed elsewhere");
+          assert.equal(
+            yield* memory.prompt("provider-project", projectBot, projectA, false, 2),
+            "",
+          );
+          yield* memory.updateProjectMemory({
+            projectId: projectA,
+            mode: "replace",
+            content: "home chat update",
+          });
+          const projectNote = yield* memory.prompt(
+            "provider-project",
+            projectBot,
+            projectA,
+            false,
+            3,
+          );
+          assert.match(projectNote, /project_shared at /);
+          assert.isFalse(/j3_bot_identity/.test(projectNote));
+          assert.match(
+            (yield* service
+              .readBotMemory(scope, { ...shared, projectId: projectB })
+              .pipe(Effect.flip)).message,
+            /only available in a Bot Home Chat/,
+          );
+          yield* service.updateBotMemory(scope, {
+            ...shared,
+            projectId: projectA,
+            content: "same project",
+          });
+          assert.equal(
+            (yield* service.readBotMemory(scope, { ...shared, projectId: projectA })).content,
+            "same project",
+          );
+
+          botId = "worker";
+          botHomeChat = true;
+          threadProjectId = scratchId;
+          activeProviderSession = ProviderThreadId.make("provider-worker-home");
+          delegated = true;
+          linked = false;
+          const forbidden = yield* service
+            .updateBotMemory(scope, { ...shared, projectId: projectA })
+            .pipe(Effect.flip);
+          assert.match(forbidden.message, /lead Bot/);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
   it.effect(
     "refuses an incompatible, busy or inaccessible worker without dispatching a new thread",
     () =>

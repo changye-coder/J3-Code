@@ -4,6 +4,7 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -81,7 +82,10 @@ type Dispatch = (event: SwitcherEvent) => void;
 const threadKeyOf = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
-const listedThreads = () => appAtomRegistry.get(environmentThreadShells.navigationThreadShellsAtom);
+const listedThreads = () =>
+  appAtomRegistry
+    .get(environmentThreadShells.navigationThreadShellsAtom)
+    .filter((thread) => !isBotHomeChatThread(thread));
 
 // Closed popups can stay mounted, so only open ones count.
 const MODAL_SELECTOR = ["dialog-popup", "alert-dialog-popup", "sheet-popup"]
@@ -253,7 +257,7 @@ function RecentThreadList(props: {
 }) {
   const { open, now } = props.view;
   const headingId = useId();
-  const threads = useVisibleThreadShells();
+  const threads = useVisibleThreadShells().filter((thread) => !isBotHomeChatThread(thread));
   const { projectByKey } = useProjectLookups();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const environmentMachineById = useEnvironmentMachines();

@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -13,6 +14,7 @@ import { type ComposerThreadTarget, useComposerDraftStore } from "../../composer
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { filterBotEffortOptionSelection } from "./botOptionGuard";
 
 /** Sets an existing thread's composer pick on the thread, so any next turn runs on it. */
 export function useApplyThreadModelPick() {
@@ -31,9 +33,22 @@ export function useApplyThreadModelPick() {
     // Another instance replaces the live session, which may hold an open question; that pick
     // still waits for a sent message.
     if (pick.instanceId !== thread.modelSelection.instanceId) return;
+    let nextPick = pick;
+    if (isBotHomeChatThread(thread)) {
+      if (pick.model !== thread.modelSelection.model) return;
+      const mergedOptions = filterBotEffortOptionSelection(
+        thread.modelSelection.options,
+        pick.options,
+      );
+      nextPick = {
+        instanceId: thread.modelSelection.instanceId,
+        model: thread.modelSelection.model,
+        ...(mergedOptions === undefined ? {} : { options: mergedOptions }),
+      };
+    }
     const result = await setModelSelection({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, modelSelection: pick },
+      input: { threadId: target.threadId, modelSelection: nextPick },
     });
     if (result._tag === "Success") {
       useComposerDraftStore.getState().releaseModelSelection(target, pick);

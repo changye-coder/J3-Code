@@ -63,6 +63,9 @@ export function WorkspaceThreadSidebar() {
       selectedThreadKey={selectedThread}
       onOpenSettings={() => openWorkspaceTab("settings")}
       onOpenEnvironmentSettings={() => openSettings(navigation, "SettingsEnvironments")}
+      onOpenCollaborationSettings={(environmentId) =>
+        openSettings(navigation, "SettingsCollaboration", { environmentId })
+      }
       onNewThreadInProject={(project: EnvironmentProject) =>
         selectThreadRoute({
           draft: {

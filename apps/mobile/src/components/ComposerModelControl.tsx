@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
+import { botEditableOptionDescriptors } from "../lib/botOptions";
 import { BotAvatar, type MobileBotAvatarProvider } from "./BotAvatar";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
@@ -36,14 +37,18 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  readonly botIdentityLocked?: boolean;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const descriptors = resolveProviderOptionDescriptors({
+  const activeBot = props.activeBot ?? null;
+  const botBound = props.botIdentityLocked === true || activeBot !== null;
+  const allDescriptors = resolveProviderOptionDescriptors({
     capabilities: props.modelOption?.capabilities,
     selections: props.selection?.options,
   });
+  const descriptors = botEditableOptionDescriptors(allDescriptors, { botBound });
   const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
   const summary = props.provider
     ? buildTraitsTriggerDisplay(
@@ -58,7 +63,6 @@ export function ComposerModelControl(props: {
       ).label
     : "";
   const badge = props.modelOption?.providerBadge;
-  const activeBot = props.activeBot ?? null;
   const modelLabel = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
   const label = activeBot ? activeBot.name : modelLabel;
   const providerNameLabel =
@@ -85,6 +89,11 @@ export function ComposerModelControl(props: {
         .join(", ")}
       size={props.size}
       disabled={props.disabled}
+      accessibilityHint={
+        props.botIdentityLocked
+          ? gt`Home Chat is bound to this Bot. You can adjust thinking level and options for its model.`
+          : undefined
+      }
       emphasized
       renderIcon={(size) =>
         activeBot !== null ? (

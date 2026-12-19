@@ -13,6 +13,8 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense } from "react";
+import { useServerConfigs } from "../../state/entities";
+import { BotWorkPanel } from "./BotWorkPanel";
 import { CustomCommandDetailPanel } from "./CustomCommandDetailPanel";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -110,6 +112,9 @@ export function RightPanelSurfaceContent(props: {
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
+  const serverConfigs = useServerConfigs();
+  const botModeEnabled =
+    serverConfigs.get(threadRef.environmentId)?.settings?.botModeEnabled === true;
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":
@@ -266,6 +271,9 @@ export function RightPanelSurfaceContent(props: {
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+    case "bot-work":
+      if (!botModeEnabled) return null;
+      return <BotWorkPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

@@ -42,6 +42,8 @@ export const makeCapturingCodexAdapter = (
     readonly modelSelection: ModelSelection;
     /** Holds each turn open until this completes, so a test can act mid-turn. */
     readonly holdTurn?: Effect.Effect<void>;
+    /** Marks a turn's terminal as dropped before the provider persisted its prompt. */
+    readonly promptDropped?: (turnInput: { readonly runOrdinal: number }) => boolean;
   },
   instanceId = ProviderInstanceId.make("codex"),
 ) =>
@@ -135,6 +137,9 @@ export const makeCapturingCodexAdapter = (
                 status: "completed",
                 failure: null,
                 threadDisposition: "reusable",
+                ...(options.promptDropped?.(turnInput) === true
+                  ? { promptDropped: true as const }
+                  : {}),
               },
             ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>);
           });

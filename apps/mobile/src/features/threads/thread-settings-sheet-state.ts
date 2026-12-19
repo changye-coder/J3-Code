@@ -1,6 +1,28 @@
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
 import type { BotModelBinding, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+
+export {
+  botEditableOptionDescriptors,
+  filterBotEffortOptionSelection,
+  isBotEffortOptionKey,
+} from "../../lib/botOptions";
+
+/** Home Chats keep their Bot bound, so settings cannot switch Bots or clear to No Bot. */
+export function botIdentityLockedForThread(thread: {
+  readonly botHomeChat?: boolean | undefined;
+}): boolean {
+  return isBotHomeChatThread(thread);
+}
+
+/** A locked Home Chat only allows options on its bound model, never another model. */
+export function homeChatLockedModelSelection(input: {
+  readonly botIdentityLocked: boolean;
+  readonly selection: ModelSelection | null | undefined;
+}): ModelSelection | null {
+  return input.botIdentityLocked ? (input.selection ?? null) : null;
+}
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;

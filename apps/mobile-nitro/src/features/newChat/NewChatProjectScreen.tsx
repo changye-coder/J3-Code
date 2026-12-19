@@ -1,3 +1,4 @@
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -131,7 +132,8 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const context = useNewChatContext(props.draft);
   const { allProjects, environmentId, targets } = context;
-  const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
+  const navigationThreads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
+  const threads = navigationThreads.filter((thread) => !isBotHomeChatThread(thread));
   const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   const projectGroupingMode = useAtomValue(preferencesAtom, (p) => p.projectGroupingMode);
   const [query, setQuery] = useState("");

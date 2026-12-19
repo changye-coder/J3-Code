@@ -82,6 +82,7 @@ import { fileRoutePathSegments } from "../files/filePath";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { ThreadInteractionModeControl } from "./ThreadInteractionModeControl";
 import {
   composerStripAttachments,
@@ -785,11 +786,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
-  const activeBotProfile =
-    props.serverConfig?.settings.botModeEnabled === true && props.selectedThread.botId != null
-      ? props.serverConfig.settings.collaboration.bots[props.selectedThread.botId]
+  const isHomeChatThread = isBotHomeChatThread(props.selectedThread);
+  const threadBotProfile =
+    props.selectedThread.botId != null
+      ? props.serverConfig?.settings.collaboration.bots[props.selectedThread.botId]
       : undefined;
-  const activeBot = activeBotProfile?.enabled === true ? activeBotProfile : undefined;
+  const activeBotProfile =
+    props.serverConfig?.settings.botModeEnabled === true ||
+    (isHomeChatThread && threadBotProfile !== undefined)
+      ? threadBotProfile
+      : undefined;
+  const activeBot =
+    activeBotProfile?.enabled === true || isHomeChatThread ? activeBotProfile : undefined;
   const activeBotProviderEntry =
     activeBot?.modelSelection !== null && activeBot?.modelSelection !== undefined
       ? props.serverConfig?.providers.find(
@@ -835,6 +843,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
+        botIdentityLocked={isHomeChatThread}
         onPress={openSettings}
       />
     </View>
