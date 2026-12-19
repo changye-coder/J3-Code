@@ -6,20 +6,54 @@ import type {
   OrchestrationV2UserMessageInputIntent,
 } from "@t3tools/contracts";
 
+function turnTokenUsageRank(usage: OrchestrationV2ProviderTurn["turnTokenUsage"]): number {
+  switch (usage?.usageStatus) {
+    case "complete":
+      return 3;
+    case "partial":
+      return 2;
+    case "unavailable":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 export function withPreviousProviderTurnUsage(
   turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
   next: OrchestrationV2ProviderTurn,
 ): OrchestrationV2ProviderTurn {
-  if (next.tokenUsage !== undefined) return next;
-  // OpenCode's final step report omits the context size if the session compacted after that step.
-  if (
-    next.nativeTurnRef?.driver === "opencode" &&
-    next.completedAt !== null &&
-    next.turnTokenUsage !== undefined
-  )
-    return next;
-  const tokenUsage = turns.find((turn) => turn.id === next.id)?.tokenUsage;
-  return tokenUsage === undefined ? next : { ...next, tokenUsage };
+  const previous = turns.find((turn) => turn.id === next.id);
+  if (previous === undefined) return next;
+
+  const preserveTokenUsage =
+    next.tokenUsage === undefined &&
+    previous.tokenUsage !== undefined &&
+    !(
+      // OpenCode's final step report omits the context size if the session compacted after that step.
+      next.nativeTurnRef?.driver === "opencode" &&
+      next.completedAt !== null &&
+      next.turnTokenUsage !== undefined
+    );
+
+  const preserveTurnTokenUsage =
+    previous.turnTokenUsage !== undefined &&
+    turnTokenUsageRank(previous.turnTokenUsage) > turnTokenUsageRank(next.turnTokenUsage);
+
+  if (!preserveTokenUsage && !preserveTurnTokenUsage) return next;
+
+  const mergedTurnTokenUsage =
+    preserveTurnTokenUsage && previous.turnTokenUsage !== undefined
+      ? previous.turnTokenUsage.models === undefined && next.turnTokenUsage?.models !== undefined
+        ? { ...previous.turnTokenUsage, models: next.turnTokenUsage.models }
+        : previous.turnTokenUsage
+      : next.turnTokenUsage;
+
+  return {
+    ...next,
+    ...(preserveTokenUsage ? { tokenUsage: previous.tokenUsage } : {}),
+    ...(preserveTurnTokenUsage ? { turnTokenUsage: mergedTurnTokenUsage } : {}),
+  };
 }
 
 type TimelineRun = Pick<OrchestrationV2Run, "id" | "status"> &

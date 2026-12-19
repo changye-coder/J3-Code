@@ -599,6 +599,106 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    {
+      label: "normal completion as complete",
+      stopReason: "end_turn" as const,
+      expectedUsageStatus: "complete" as const,
+    },
+    {
+      label: "cancelled resolution as partial",
+      stopReason: "cancelled" as const,
+      expectedUsageStatus: "partial" as const,
+    },
+  ])(
+    "backfills per-turn usage when a detached open prompt later resolves ($label)",
+    ({ stopReason, expectedUsageStatus }) =>
+      Effect.gen(function* () {
+        const releasePrompt = yield* Deferred.make<void>();
+        const acp = yield* openAcpHarness({
+          flavor: {
+            reportsPerTurnPromptUsage: true,
+            geminiPromptUsage: true,
+            replyEndsWithUsageUpdate: true,
+            unsettledReplyVerifyGrace: "10 seconds",
+            postSettleCommandHold: {
+              timeout: "30 minutes",
+              isCommand: (tool) => tool.kind === "execute",
+            },
+            steersWithPrompt: () => true,
+            executedModel: () => Effect.succeed("gemini-test-model"),
+            watchPromptOutcome: () => Effect.succeed(() => Effect.succeed("completed" as const)),
+          },
+          runtime: {
+            onPrompt: () =>
+              Deferred.await(releasePrompt).pipe(
+                Effect.as({
+                  stopReason,
+                  usage: {
+                    inputTokens: 120,
+                    outputTokens: 45,
+                    cachedReadTokens: 30,
+                    thoughtTokens: 10,
+                    totalTokens: 195,
+                  },
+                }),
+              ),
+          },
+        });
+
+        const t1 = yield* acp.thread.startTurn("start background server");
+        yield* emit(
+          acp.controller(),
+          u.tc("cmd_bg", "Run server", "execute", "in_progress"),
+          u.msg("Started in the background."),
+          { sessionUpdate: "usage_update", used: 9000, size: 1048576 },
+        );
+
+        yield* TestClock.adjust("10 seconds");
+        const terminal = yield* t1.awaitTerminal();
+        assert.equal(terminal.status, "completed");
+        const turnId = terminal.providerTurnId;
+
+        const initialTurnEvent = acp
+          .eventsOf("provider_turn.updated")
+          .find((e) => e.providerTurn.id === turnId && e.providerTurn.status === "completed");
+        assert.isDefined(initialTurnEvent);
+        assert.isUndefined(initialTurnEvent!.sessionScoped);
+        assert.equal(initialTurnEvent!.providerTurn.model, "gemini-test-model");
+        assert.isNotNull(initialTurnEvent!.providerTurn.completedAt);
+        assert.deepEqual(initialTurnEvent!.providerTurn.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: "unavailable",
+          hasSubagents: false,
+          models: ["gemini-test-model"],
+        });
+        const initialCompletedAt = initialTurnEvent!.providerTurn.completedAt;
+
+        yield* TestClock.adjust("5 seconds");
+        yield* Deferred.succeed(releasePrompt, undefined);
+        const backfill = yield* acp.harness.awaitEventOf(
+          "provider_turn.updated",
+          (e) => e.providerTurn.id === turnId && e.sessionScoped === true,
+        );
+
+        assert.equal(backfill.threadId, acp.thread.threadId);
+        assert.equal(backfill.providerTurn.status, "completed");
+        assert.deepEqual(backfill.providerTurn.completedAt, initialCompletedAt);
+        assert.equal(backfill.providerTurn.model, "gemini-test-model");
+        assert.deepEqual(backfill.providerTurn.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: expectedUsageStatus,
+          hasSubagents: false,
+          inputTokens: 150,
+          outputTokens: 45,
+          cachedInputTokens: 30,
+          reasoningTokens: 10,
+          models: ["gemini-test-model"],
+        });
+        assert.equal(acp.eventsOf("turn.terminal").length, 1);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("fails an end_turn the outcome check rejects and restarts before the next turn", () =>
     Effect.gen(function* () {
       const checking = yield* Deferred.make<void>();

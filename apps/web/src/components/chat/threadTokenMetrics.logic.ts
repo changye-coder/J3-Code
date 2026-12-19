@@ -1,3 +1,4 @@
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import {
   isDeliveredProviderTurn,
   type OrchestrationV2ProviderTurn,
@@ -98,7 +99,7 @@ interface TurnSummaryCache {
   readonly measuredTurnCount: number;
   readonly latestTurn: LatestTurnTokenMetrics | null;
   readonly latestTtftMs: number | null;
-  readonly cache: CacheHitMetrics | null;
+  readonly cache: CacheHitMetrics | EstimatedCacheHitMetrics | null;
 }
 
 interface ThreadMetricsState {
@@ -118,6 +119,7 @@ interface ThreadMetricsState {
 }
 
 export interface CacheHitMetrics {
+  readonly isExact: true;
   /** Cache hit ratio (0..1) for the most recent settled turn with complete cache counters. */
   readonly latestHitRate: number;
   readonly latestCachedTokens: number;
@@ -127,6 +129,42 @@ export interface CacheHitMetrics {
   readonly sessionCachedTokens: number;
   readonly sessionInputTokens: number;
   readonly turnCount: number;
+}
+
+interface EstimatedCacheHitMetrics {
+  readonly isExact: false;
+  readonly latestHitRate: number;
+  readonly latestCachedTokens: number;
+  readonly latestInputTokens: number;
+}
+
+/** Context snapshots describe the latest call, never session-cumulative cache usage. */
+export function resolveCacheHitMetrics(
+  settled: CacheHitMetrics | EstimatedCacheHitMetrics | null,
+  usage: Pick<ContextWindowSnapshot, "inputTokens" | "cachedInputTokens"> | null,
+  preferLiveUsage = false,
+): CacheHitMetrics | EstimatedCacheHitMetrics | null {
+  if (settled?.isExact) return settled;
+  if (settled !== null && !preferLiveUsage) return settled;
+  const inputTokens = usage?.inputTokens;
+  const cachedInputTokens = usage?.cachedInputTokens;
+  if (
+    inputTokens == null ||
+    !Number.isFinite(inputTokens) ||
+    inputTokens <= 0 ||
+    cachedInputTokens == null ||
+    !Number.isFinite(cachedInputTokens) ||
+    cachedInputTokens < 0
+  ) {
+    return settled;
+  }
+  const cachedTokens = Math.min(cachedInputTokens, inputTokens);
+  return {
+    isExact: false,
+    latestHitRate: cachedTokens / inputTokens,
+    latestCachedTokens: cachedTokens,
+    latestInputTokens: inputTokens,
+  };
 }
 
 export interface ThreadTokenMetricsSnapshot {
@@ -149,7 +187,7 @@ export interface ThreadTokenMetricsSnapshot {
   readonly activeGenerationMs: number;
   readonly turnCount: number;
   readonly ttftMs: number | null;
-  readonly cache: CacheHitMetrics | null;
+  readonly cache: CacheHitMetrics | EstimatedCacheHitMetrics | null;
 }
 
 /**
@@ -278,6 +316,7 @@ function computeCacheHitMetricsFromTurns(
   }
 
   return {
+    isExact: true,
     latestHitRate: Math.max(0, Math.min(1, latestCachedTokens / latestInputTokens)),
     latestCachedTokens,
     latestInputTokens,
@@ -286,6 +325,22 @@ function computeCacheHitMetricsFromTurns(
     sessionInputTokens,
     turnCount,
   };
+}
+
+function computePartialTurnCacheMetrics(
+  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+): EstimatedCacheHitMetrics | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index]!;
+    const usage = turn.turnTokenUsage;
+    if (turn.status === "running" || usage?.usageStatus !== "partial") continue;
+    const cache = resolveCacheHitMetrics(null, {
+      inputTokens: usage.inputTokens ?? null,
+      cachedInputTokens: usage.cachedInputTokens ?? null,
+    });
+    if (cache !== null && !cache.isExact) return cache;
+  }
+  return null;
 }
 
 function getStreamableItemText(
@@ -1107,7 +1162,7 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
           measuredTurnCount,
           latestTurn,
           latestTtftMs,
-          cache: computeCacheHitMetricsFromTurns(turns),
+          cache: computeCacheHitMetricsFromTurns(turns) ?? computePartialTurnCacheMetrics(turns),
         };
         state.lastProjection = projection;
         state.lastTurnSummary = summary;

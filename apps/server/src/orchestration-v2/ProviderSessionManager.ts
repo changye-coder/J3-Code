@@ -434,6 +434,8 @@ function sessionScopedArtifactThreadId(
       return event.sessionScoped === true
         ? (event.providerThread.appThreadId ?? undefined)
         : undefined;
+    case "provider_turn.updated":
+      return event.sessionScoped === true ? event.threadId : undefined;
     case "runtime_request.updated":
       return event.runtimeRequest.providerTurnId === null ? event.threadId : undefined;
     case "node.updated":
@@ -3403,28 +3405,47 @@ export const layerWithOptions = (
                       if (
                         current?.runtime !== entry.runtime ||
                         ((event.type === "provider_thread.updated" ||
+                          (event.type === "provider_turn.updated" &&
+                            event.sessionScoped === true) ||
                           (event.type === "turn_item.updated" && event.sessionScoped === true)) &&
                           !current.attachedThreadIds.has(threadId))
                       )
                         return;
-                      yield* providerEventIngestor
-                        .ingestNormalized({
-                          providerSessionId: entry.runtime.providerSessionId,
-                          providerInstanceId: entry.runtime.instanceId,
-                          threadId,
-                          event,
-                        })
-                        .pipe(
-                          Effect.mapError(
-                            (cause) =>
-                              new ProviderAdapter.ProviderAdapterEventStreamError({
-                                driver: entry.runtime.driver,
+                      const ingest = providerEventIngestor.ingestNormalized({
+                        providerSessionId: entry.runtime.providerSessionId,
+                        providerInstanceId: entry.runtime.instanceId,
+                        threadId,
+                        event,
+                      });
+                      if (event.type === "provider_turn.updated" && event.sessionScoped === true) {
+                        // Historical usage backfill is best-effort; persistence errors must not
+                        // tear down a live session serving an unrelated active run.
+                        yield* ingest.pipe(
+                          Effect.catch((error) =>
+                            Effect.logWarning(
+                              "orchestration-v2.provider-turn-backfill-ingest-failed",
+                              {
                                 providerSessionId: entry.runtime.providerSessionId,
-                                raisedByT3: true,
-                                cause,
-                              }),
+                                threadId,
+                                providerTurnId: event.providerTurn.id,
+                                errorTag: error._tag,
+                              },
+                            ),
                           ),
                         );
+                        return;
+                      }
+                      yield* ingest.pipe(
+                        Effect.mapError(
+                          (cause) =>
+                            new ProviderAdapter.ProviderAdapterEventStreamError({
+                              driver: entry.runtime.driver,
+                              providerSessionId: entry.runtime.providerSessionId,
+                              raisedByT3: true,
+                              cause,
+                            }),
+                        ),
+                      );
                     }).pipe(entry.requestEventPermit.withPermits(1));
                     yield* releaseLiveOutput;
                     return;
