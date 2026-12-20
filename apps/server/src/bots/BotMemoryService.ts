@@ -12,6 +12,7 @@ import {
   type BotDisplaySnapshot,
   type CollaborationBotProfile,
   type OrchestratorMcpBotMemoryScope,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -28,6 +29,10 @@ import { retryWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  formatBotProjectDirectory,
+  type BotProjectDirectoryProject,
+} from "./botProjectDirectory.ts";
 
 export function displaySnapshot(
   bot: CollaborationBotProfile,
@@ -71,17 +76,61 @@ const validId = (id: string) =>
   !id.includes("..") &&
   !/[. ]$|[\\/:*?"<>|\p{Cc}]/u.test(id) &&
   !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(id);
-type Versions = {
-  globalMemoryUpdatedAt: string | null;
-  projectMemoryUpdatedAt: string | null;
-  projectSharedUpdatedAt: string | null;
-};
-const versionKey = {
-  bot_global: "globalMemoryUpdatedAt",
-  bot_project: "projectMemoryUpdatedAt",
-  project_shared: "projectSharedUpdatedAt",
-} as const;
 type ProfileUpdate = BotUpdateProfileContentInput & { mode?: "append" | "replace" };
+
+export type BotMemoryPromptProject = BotProjectDirectoryProject;
+
+export interface BotMemoryPromptOptions {
+  readonly homeChat?: boolean;
+  readonly projects?: ReadonlyArray<BotMemoryPromptProject>;
+}
+
+const MAX_ACKNOWLEDGMENT_HISTORY = 256;
+
+interface AcknowledgmentHistoryEntry {
+  readonly ordinal: number;
+  readonly stamp: string | null;
+}
+
+interface TrackedMemoryVersion {
+  readonly scope: OrchestratorMcpBotMemoryScope;
+  readonly projectId: ProjectId | null;
+  readonly current: string | null;
+  readonly history: ReadonlyArray<AcknowledgmentHistoryEntry>;
+}
+
+interface SessionMemory {
+  readonly identityOrdinal: number;
+  readonly runOrdinal: number;
+  readonly entries: ReadonlyMap<string, TrackedMemoryVersion>;
+}
+
+const trackedMemoryKey = (
+  scope: OrchestratorMcpBotMemoryScope,
+  projectId: ProjectId | null,
+): string => (scope === "bot_global" || projectId === null ? scope : `${scope}\0${projectId}`);
+
+const appendAcknowledgment = (
+  history: ReadonlyArray<AcknowledgmentHistoryEntry>,
+  entry: AcknowledgmentHistoryEntry,
+): ReadonlyArray<AcknowledgmentHistoryEntry> => {
+  const next = [...history, entry];
+  return next.length <= MAX_ACKNOWLEDGMENT_HISTORY
+    ? next
+    : next.slice(next.length - MAX_ACKNOWLEDGMENT_HISTORY);
+};
+
+const initialTrackedVersion = (
+  scope: OrchestratorMcpBotMemoryScope,
+  projectId: ProjectId | null,
+  stamp: string | null,
+  ordinal: number,
+): TrackedMemoryVersion => ({
+  scope,
+  projectId,
+  current: stamp,
+  history: [{ ordinal, stamp }],
+});
 
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -116,12 +165,6 @@ const make = Effect.gen(function* () {
             if (--entry.users === 0) locks.delete(key);
           }),
       );
-  type SessionMemory = {
-    readonly identityOrdinal: number;
-    readonly runOrdinal: number;
-    readonly versions: Partial<Versions>;
-    readonly acknowledged: Record<keyof Versions, number>;
-  };
   const seen = new Map<string, SessionMemory>();
   const remember = (session: string, versions: SessionMemory) => {
     seen.delete(session);
@@ -296,6 +339,28 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  const getBotProjectUpdatedAts = Effect.fn("BotMemoryService.getBotProjectUpdatedAts")(function* (
+    botId: BotGetProfileContentInput["botId"],
+    projectIds: ReadonlyArray<ProjectId>,
+  ) {
+    if (projectIds.length === 0) return new Map<ProjectId, string | null>();
+    return yield* lock(botId)(
+      Effect.gen(function* () {
+        const bot = yield* authorize({ botId });
+        const result = new Map<ProjectId, string | null>();
+        if (bot?.memoryMode !== "persistent") {
+          for (const projectId of projectIds) result.set(projectId, null);
+          return result;
+        }
+        for (const projectId of projectIds) {
+          yield* authorize({ botId, projectId });
+          const file = yield* read(profilePaths({ botId, projectId }).project);
+          result.set(projectId, file.updatedAt);
+        }
+        return result;
+      }),
+    );
+  });
   const versions = Effect.fn("BotMemoryService.versions")(function* (
     input: BotGetProfileContentInput,
     personal = true,
@@ -435,13 +500,27 @@ const make = Effect.gen(function* () {
     session: string,
     scope: OrchestratorMcpBotMemoryScope,
     stamp: string | null,
+    projectId?: ProjectId,
   ) => {
     const current = seen.get(session);
-    const key = versionKey[scope];
-    if (current && current.versions[key] !== stamp) {
-      current.versions[key] = stamp;
-      current.acknowledged[key] = current.runOrdinal;
-    }
+    if (!current) return;
+    const trackedProjectId = scope === "bot_global" || projectId === undefined ? null : projectId;
+    const key = trackedMemoryKey(scope, trackedProjectId);
+    const existing = current.entries.get(key);
+    if (existing !== undefined && existing.current === stamp) return;
+    const updated: TrackedMemoryVersion = {
+      scope,
+      projectId: trackedProjectId,
+      current: stamp,
+      history: appendAcknowledgment(existing?.history ?? [], {
+        ordinal: current.runOrdinal,
+        stamp,
+      }),
+    };
+    seen.set(session, {
+      ...current,
+      entries: new Map(current.entries).set(key, updated),
+    });
   };
   const prompt = Effect.fn("BotMemoryService.prompt")(function* (
     session: string,
@@ -449,41 +528,134 @@ const make = Effect.gen(function* () {
     projectId: BotGetProfileContentInput["projectId"],
     fresh: boolean,
     runOrdinal = 1,
+    options?: BotMemoryPromptOptions,
   ) {
     const input = { botId: bot.id, ...(projectId === undefined ? {} : { projectId }) };
     const personal = bot.memoryMode === "persistent";
+    const homeChat = options?.homeChat === true;
     const prior = seen.get(session);
     if (!fresh) {
-      const current = yield* versions(input, personal);
-      const changed = (Object.keys(versionKey) as OrchestratorMcpBotMemoryScope[]).filter(
-        (scope) => prior && prior.versions[versionKey[scope]] !== current[versionKey[scope]],
-      );
-      if (prior) {
-        const acknowledged = { ...prior.acknowledged };
-        for (const scope of changed) acknowledged[versionKey[scope]] = runOrdinal;
-        remember(session, { ...prior, versions: current, acknowledged, runOrdinal });
+      if (!prior) return "";
+      const entries = new Map(prior.entries);
+      const changed: Array<{ readonly label: string; readonly stamp: string | null }> = [];
+      const flat = yield* versions(input, personal);
+      const foreignBotProjectIds: Array<ProjectId> = [];
+      for (const [key, tracked] of prior.entries) {
+        if (tracked.projectId !== null && !homeChat) {
+          entries.delete(key);
+          continue;
+        }
+        if (tracked.projectId !== null && tracked.scope === "bot_project" && personal) {
+          foreignBotProjectIds.push(tracked.projectId);
+        }
       }
+      const foreignBotProjectStamps = yield* getBotProjectUpdatedAts(bot.id, foreignBotProjectIds);
+      for (const [key, tracked] of entries) {
+        let stamp: string | null;
+        if (tracked.projectId === null) {
+          stamp =
+            tracked.scope === "bot_global"
+              ? flat.globalMemoryUpdatedAt
+              : tracked.scope === "bot_project"
+                ? flat.projectMemoryUpdatedAt
+                : flat.projectSharedUpdatedAt;
+        } else if (tracked.scope === "bot_project") {
+          stamp = personal ? (foreignBotProjectStamps.get(tracked.projectId) ?? null) : null;
+        } else {
+          const shared = yield* getProjectMemory({ projectId: tracked.projectId });
+          stamp = shared.updatedAt;
+        }
+        const label =
+          tracked.projectId === null ? tracked.scope : `${tracked.scope} (${tracked.projectId})`;
+        if (tracked.current !== stamp) {
+          changed.push({ label, stamp });
+          entries.set(key, {
+            ...tracked,
+            current: stamp,
+            history: appendAcknowledgment(tracked.history, { ordinal: runOrdinal, stamp }),
+          });
+        }
+      }
+      remember(session, { ...prior, runOrdinal, entries });
       return changed.length
         ? "Memory changed: " +
-            changed.map((scope) => scope + " at " + current[versionKey[scope]]).join(", ") +
+            changed.map((entry) => entry.label + " at " + entry.stamp).join(", ") +
             ". Use t3_bot_memory_read (via tool_search/tool_call if deferred) if relevant."
         : "";
+    }
+    if (homeChat) {
+      const profile = yield* getProfileContent({ botId: bot.id });
+      remember(session, {
+        identityOrdinal: runOrdinal,
+        runOrdinal,
+        entries: new Map([
+          [
+            trackedMemoryKey("bot_global", null),
+            initialTrackedVersion(
+              "bot_global",
+              null,
+              personal ? profile.globalMemoryUpdatedAt : null,
+              runOrdinal,
+            ),
+          ],
+        ]),
+      });
+      return [
+        "<j3_bot_identity>",
+        bot.name + " (" + bot.role + ")",
+        profile.soul && "SOUL\n" + profile.soul,
+        personal && profile.globalMemory && "Global MEMORY\n" + profile.globalMemory,
+        bot.mountedSkills.length && "Skills: " + bot.mountedSkills.join(", "),
+        formatBotProjectDirectory({
+          projects: options?.projects ?? [],
+          intro:
+            "Projects you can work with (pass projectId to t3_bot_memory_read or t3_bot_memory_update for bot_project or project_shared):",
+          emptyText:
+            "No projects are available yet. Use bot_global for personal memory across projects.",
+        }),
+        personal
+          ? "You have persistent personal memory. Use bot_global across projects and pass projectId with bot_project or project_shared for a specific project."
+          : "You are ephemeral and have no personal memory.",
+        "Read shared project memory with scope project_shared and projectId. Main threads and delegated leads can update it. Delegated workers have read-only access to that scope.",
+        "Use t3_bot_memory_read and t3_bot_memory_update (via tool_search/tool_call if deferred). Writes work outside plan and approval-required modes.",
+        personal
+          ? "When the user asks you to remember something, save a concise note. Also save durable preferences, conventions, gotchas, or milestones worth reusing. Use personal memory unless it is for the whole team."
+          : "Keep personal notes out of project_shared.",
+        "Never store raw logs or real credentials (API keys, passwords, auth tokens).",
+        "</j3_bot_identity>",
+      ]
+        .filter(Boolean)
+        .join("\n");
     }
     const profile = yield* getProfileContent(input);
     const project = projectId === undefined ? undefined : yield* getProjectMemory({ projectId });
     remember(session, {
       identityOrdinal: runOrdinal,
       runOrdinal,
-      acknowledged: {
-        globalMemoryUpdatedAt: runOrdinal,
-        projectMemoryUpdatedAt: runOrdinal,
-        projectSharedUpdatedAt: runOrdinal,
-      },
-      versions: {
-        globalMemoryUpdatedAt: personal ? profile.globalMemoryUpdatedAt : null,
-        projectMemoryUpdatedAt: personal ? profile.projectMemoryUpdatedAt : null,
-        projectSharedUpdatedAt: project?.updatedAt ?? null,
-      },
+      entries: new Map([
+        [
+          trackedMemoryKey("bot_global", null),
+          initialTrackedVersion(
+            "bot_global",
+            null,
+            personal ? profile.globalMemoryUpdatedAt : null,
+            runOrdinal,
+          ),
+        ],
+        [
+          trackedMemoryKey("bot_project", null),
+          initialTrackedVersion(
+            "bot_project",
+            null,
+            personal ? profile.projectMemoryUpdatedAt : null,
+            runOrdinal,
+          ),
+        ],
+        [
+          trackedMemoryKey("project_shared", null),
+          initialTrackedVersion("project_shared", null, project?.updatedAt ?? null, runOrdinal),
+        ],
+      ]),
     });
     return [
       "<j3_bot_identity>",
@@ -518,9 +690,34 @@ const make = Effect.gen(function* () {
         seen.delete(session);
         return;
       }
-      // A discarded notice or tool result is no longer in the provider's history.
-      for (const key of Object.values(versionKey)) {
-        if (entry.acknowledged[key] > retainedOrdinal) delete entry.versions[key];
+      // A discarded notice or tool result is no longer in the provider's history; restore the
+      // last acknowledgment that remains beyond it instead of dropping future change tracking.
+      let changed = false;
+      const entries = new Map<string, TrackedMemoryVersion>();
+      for (const [key, tracked] of entry.entries) {
+        const retained = tracked.history.filter((item) => item.ordinal <= retainedOrdinal);
+        if (retained.length === 0) {
+          changed = true;
+          if (tracked.projectId === null) {
+            entries.set(key, {
+              ...tracked,
+              current: null,
+              history: [{ ordinal: entry.identityOrdinal, stamp: null }],
+            });
+          }
+          continue;
+        }
+        const latest = retained[retained.length - 1]!;
+        if (latest.stamp !== tracked.current || retained.length !== tracked.history.length) {
+          changed = true;
+          entries.set(key, { ...tracked, current: latest.stamp, history: retained });
+        } else {
+          entries.set(key, tracked);
+        }
+      }
+      const nextRunOrdinal = Math.min(entry.runOrdinal, retainedOrdinal);
+      if (changed || nextRunOrdinal !== entry.runOrdinal) {
+        seen.set(session, { ...entry, runOrdinal: nextRunOrdinal, entries });
       }
     },
     restoreOnRefusal: (session: string) => {

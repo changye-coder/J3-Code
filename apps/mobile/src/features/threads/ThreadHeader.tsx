@@ -8,10 +8,17 @@ import {
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  EnvironmentId,
+  type BotId,
+  type CollaborationBotProfile,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
+import { BotAvatar, type MobileBotAvatarProvider } from "../../components/BotAvatar";
+import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
@@ -40,6 +47,24 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
+export interface ThreadHeaderBotHomeProps {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId | null;
+  readonly bot: CollaborationBotProfile | null;
+  readonly badgeText: string | null;
+  readonly model: string | null;
+  readonly driver: string | null;
+  readonly provider: MobileBotAvatarProvider | null;
+  readonly fallbackName: string;
+  readonly attentionCount: number;
+  readonly activeCount: number;
+  readonly canOpenWork: boolean;
+  readonly canReset: boolean;
+  readonly resetting: boolean;
+  readonly onOpenWork: () => void;
+  readonly onReset: () => void;
+}
+
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly title: string;
@@ -53,6 +78,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly botHome?: ThreadHeaderBotHomeProps | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -115,18 +141,70 @@ export function ThreadHeader(props: {
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
   }
+  if (props.botHome !== undefined) {
+    titleMenu.push({
+      id: "bot-home-reset",
+      title: gt`Reset conversation`,
+      subtitle: gt`Clear conversation history and keep memory`,
+      disabled: !props.botHome.canReset,
+      onPress: props.botHome.onReset,
+    });
+  }
   const activeBot =
     thread !== undefined && serverConfig?.settings.botModeEnabled === true && thread.botId != null
       ? serverConfig.settings.collaboration.bots[thread.botId]
       : undefined;
+  const botHome = props.botHome;
+  const botHomeStatus =
+    botHome === undefined
+      ? null
+      : botHome.bot === null && botHome.botId !== null
+        ? gt`Deleted`
+        : botHome.bot !== null && !botHome.bot.enabled
+          ? gt`Disabled`
+          : null;
+  const botHomeWorkSummary =
+    botHome === undefined
+      ? []
+      : [
+          botHome.attentionCount > 0 ? gt`Needs attention` : null,
+          botHome.activeCount > 0 ? gt`${{ count: botHome.activeCount }} active` : null,
+        ];
   const headerSubtitle =
-    activeBot?.enabled === true
-      ? [props.subtitle, activeBot.name].filter(Boolean).join(" · ")
-      : props.subtitle;
+    botHome !== undefined
+      ? [gt`Bot Home Chat`, botHomeStatus, ...botHomeWorkSummary, props.subtitle]
+          .filter(Boolean)
+          .join(" · ")
+      : activeBot?.enabled === true
+        ? [props.subtitle, activeBot.name].filter(Boolean).join(" · ")
+        : props.subtitle;
+  const headerTitle =
+    botHome !== undefined ? (botHome.bot?.name ?? botHome.fallbackName) : props.title;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
+  if (botHome !== undefined) {
+    actions.push({
+      accessibilityLabel: [
+        gt`Bot Work`,
+        botHome.attentionCount > 0 ? gt`Needs attention` : null,
+        botHome.activeCount > 0 ? gt`${{ count: botHome.activeCount }} active` : null,
+      ]
+        .filter(Boolean)
+        .join(", "),
+      icon: "person.2",
+      disabled: !botHome.canOpenWork,
+      onPress: botHome.onOpenWork,
+    });
+    actions.push({
+      accessibilityLabel: gt`Reset conversation`,
+      icon: "arrow.uturn.backward",
+      disabled: !botHome.canReset,
+      loading: botHome.resetting,
+      onPress: botHome.onReset,
+    });
+  }
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
@@ -165,7 +243,28 @@ export function ThreadHeader(props: {
 
   const bar = (
     <AppBar
-      title={props.title}
+      title={headerTitle}
+      titleContent={
+        botHome !== undefined ? (
+          <View className="min-w-0 flex-row items-center gap-2">
+            <BotAvatar
+              environmentId={botHome.environmentId}
+              avatar={botHome.bot?.avatar ?? null}
+              badgeText={botHome.badgeText}
+              model={botHome.model}
+              driver={botHome.driver}
+              provider={botHome.provider}
+              size={22}
+            />
+            <Text
+              className="shrink text-base font-t3-semibold text-header-foreground"
+              numberOfLines={1}
+            >
+              {headerTitle}
+            </Text>
+          </View>
+        ) : undefined
+      }
       titleMenu={{ items: titleMenu, paneWidth: panes.contentPaneWidth }}
       subtitle={headerSubtitle}
       subtitleAccent={props.subtitleAccent}

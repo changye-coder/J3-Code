@@ -671,6 +671,7 @@ export interface ActiveShellIndexEntry extends Pick<
   | "pinnedAt"
   | "pinOrderKey"
   | "snoozedUntil"
+  | "botHomeChat"
 > {
   /** False only when no run, request, work item, or watch can make the shell live. */
   readonly mayBeLive: boolean;
@@ -2293,6 +2294,9 @@ export function threadShellFromProjection(
     ...(projection.thread.botSnapshot === undefined
       ? {}
       : { botSnapshot: projection.thread.botSnapshot }),
+    ...(projection.thread.botHomeChat === undefined
+      ? {}
+      : { botHomeChat: projection.thread.botHomeChat }),
     ...(projection.thread.collaborationPolicy === undefined
       ? {}
       : { collaborationPolicy: projection.thread.collaborationPolicy }),
@@ -2638,6 +2642,9 @@ function shellFromState(input: {
     ...(input.state.thread.botSnapshot === undefined
       ? {}
       : { botSnapshot: input.state.thread.botSnapshot }),
+    ...(input.state.thread.botHomeChat === undefined
+      ? {}
+      : { botHomeChat: input.state.thread.botHomeChat }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
@@ -12528,6 +12535,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly delegated_from_title: string | null;
         readonly settled_override: string | null;
         readonly settled_at: string | null;
+        readonly bot_home_chat: number | null;
         readonly pinned_at: string | null;
         readonly pin_order_key: string | null;
         readonly snoozed_until: string | null;
@@ -12546,6 +12554,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.delegatedFrom.title")} AS delegated_from_title,
           ${indexedField("$.settledOverride")} AS settled_override,
           ${indexedField("$.settledAt")} AS settled_at,
+          ${indexedField("$.botHomeChat")} AS bot_home_chat,
           ${indexedField("$.pinnedAt")} AS pinned_at,
           ${indexedField("$.pinOrderKey")} AS pin_order_key,
           ${indexedField("$.snoozedUntil")} AS snoozed_until,
@@ -12584,6 +12593,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ? row.settled_override
             : null,
         settledAt: row.settled_at === null ? null : DateTime.makeUnsafe(row.settled_at),
+        ...(row.bot_home_chat === 1 ? { botHomeChat: true } : {}),
         pinnedAt: row.pinned_at === null ? null : DateTime.makeUnsafe(row.pinned_at),
         pinOrderKey: row.pin_order_key,
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
@@ -12729,6 +12739,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND ${field("$.lineage.relationshipToParent")} IS NOT 'subagent'
           AND ${field("$.lineage.sideChat")} IS NOT 1
           AND ${field("$.settledOverride")} = 'settled'
+          AND ${field("$.botHomeChat")} IS NOT 1
           ${projectIds === undefined ? sql`` : sql`AND t.project_id IN ${sql.in(projectIds)}`}
       `;
       const belowCursor =

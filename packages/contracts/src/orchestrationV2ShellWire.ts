@@ -78,6 +78,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   handoff: "keep",
   botId: "keep",
   botSnapshot: "keep",
+  botHomeChat: "keep",
   latestRunId: "null",
   latestRunRequestedAt: "null",
   latestRunStartedAt: "null",

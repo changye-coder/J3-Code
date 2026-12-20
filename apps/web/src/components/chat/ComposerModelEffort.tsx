@@ -26,6 +26,7 @@ import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
+import { isBotEffortOptionKey } from "./botOptionGuard";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -273,9 +274,15 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.scrollIntoView({ block: "nearest" });
 }
 
-function EffortLevels(props: { traits: TraitsSelectionInput }) {
+function EffortLevels(props: { traits: TraitsSelectionInput; effortOnly?: boolean | undefined }) {
   const traits = useTraitsSelection(props.traits);
-  const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const selectDescriptors = props.effortOnly
+    ? traits.selectDescriptors.filter((descriptor) => isBotEffortOptionKey(descriptor.id))
+    : traits.selectDescriptors;
+  const booleanDescriptors = props.effortOnly
+    ? traits.booleanDescriptors.filter((descriptor) => isBotEffortOptionKey(descriptor.id))
+    : traits.booleanDescriptors;
+  const { effort, others } = columnControls(selectDescriptors, booleanDescriptors);
   if (traits.modelIsUnavailable) {
     return (
       <>
@@ -545,17 +552,28 @@ function NoEffortRow() {
 }
 
 /** The model picker's effort column: the selected model's levels and its other options. */
-export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
+export function ComposerEffortColumn(props: {
+  traits: TraitsSelectionInput | null;
+  effortOnly?: boolean | undefined;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const picker = use(DockedPickerContext);
   const visibility = props.traits
     ? getTraitsSectionVisibility({ ...props.traits, resolve: messages })
     : null;
+  const selectDescriptors = visibility
+    ? props.effortOnly
+      ? visibility.selectDescriptors.filter((descriptor) => isBotEffortOptionKey(descriptor.id))
+      : visibility.selectDescriptors
+    : [];
+  const booleanDescriptors = visibility
+    ? props.effortOnly
+      ? visibility.booleanDescriptors.filter((descriptor) => isBotEffortOptionKey(descriptor.id))
+      : visibility.booleanDescriptors
+    : [];
   const controls =
-    props.traits && visibility
-      ? columnControls(visibility.selectDescriptors, visibility.booleanDescriptors)
-      : null;
+    props.traits && visibility ? columnControls(selectDescriptors, booleanDescriptors) : null;
   return (
     <>
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
@@ -578,7 +596,11 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
         // Capture, so Up and Down on an option row move rows instead of opening its menu.
         onKeyDownCapture={moveBetweenRows}
       >
-        {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
+        {props.traits ? (
+          <EffortLevels traits={props.traits} effortOnly={props.effortOnly} />
+        ) : (
+          <NoEffortRow />
+        )}
       </div>
     </>
   );
@@ -758,11 +780,12 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  effortOnly?: boolean | undefined;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
-      {props.traits ? <UltracodeControl traits={props.traits} /> : null}
+      {props.traits && !props.effortOnly ? <SpeedControl traits={props.traits} /> : null}
+      {props.traits && !props.effortOnly ? <UltracodeControl traits={props.traits} /> : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}

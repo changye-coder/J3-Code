@@ -65,9 +65,14 @@ import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import {
   BotGetProfileContentInput,
   BotGetProjectMemoryInput,
+  BotHomeThreadError,
   BotMemoryError,
+  BotOpenHomeThreadInput,
+  BotOpenHomeThreadResult,
   BotProfileContentResult,
   BotProjectMemoryResult,
+  BotResetHomeThreadInput,
+  BotResetHomeThreadResult,
   BotUpdateProfileContentInput,
   BotUpdateProjectMemoryInput,
 } from "./bot.ts";
@@ -691,6 +696,8 @@ export const WS_METHODS = {
   botGetProjectMemory: "bot.getProjectMemory",
   botUpdateProfileContent: "bot.updateProfileContent",
   botUpdateProjectMemory: "bot.updateProjectMemory",
+  botOpenHomeThread: "bot.openHomeThread",
+  botResetHomeThread: "bot.resetHomeThread",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverProbeCustomApiModels: "server.probeCustomApiModels",
@@ -1231,6 +1238,18 @@ const WsBotUpdateProjectMemoryRpc = Rpc.make(WS_METHODS.botUpdateProjectMemory, 
   payload: BotUpdateProjectMemoryInput,
   success: BotProjectMemoryResult,
   error: Schema.Union([BotMemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsBotOpenHomeThreadRpc = Rpc.make(WS_METHODS.botOpenHomeThread, {
+  payload: BotOpenHomeThreadInput,
+  success: BotOpenHomeThreadResult,
+  error: Schema.Union([BotHomeThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsBotResetHomeThreadRpc = Rpc.make(WS_METHODS.botResetHomeThread, {
+  payload: BotResetHomeThreadInput,
+  success: BotResetHomeThreadResult,
+  error: Schema.Union([BotHomeThreadError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2865,6 +2884,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotGetProjectMemoryRpc,
   WsBotUpdateProfileContentRpc,
   WsBotUpdateProjectMemoryRpc,
+  WsBotOpenHomeThreadRpc,
+  WsBotResetHomeThreadRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsThreadHandoffOptionsRpc,

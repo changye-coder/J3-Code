@@ -1,4 +1,8 @@
-import { SourceControlProviderError, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+  type OrchestrationProjectShell,
+} from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerConfig from "../config.ts";
@@ -30,20 +34,24 @@ export const layerNoTaskFolders = Layer.mock(TaskFolders.TaskFolders)({
   find: () => Effect.succeed(null),
 });
 
-export const layer = Layer.mergeAll(
-  BackgroundCompactionService.layer,
-  Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
-    runForThread: () => Effect.succeed({ status: "no-script" }),
-  }),
-  layerNoTaskFolders,
-  Layer.mock(GitWorkflow.GitWorkflowService)({
-    pruneWorktrees: () => Effect.void,
-    createWorktree: () => Effect.succeed({} as never),
-  }),
-  Layer.mock(ProjectService.ProjectService)({
-    getById: () => Effect.succeedNone,
-  }),
-);
+export const layerWithProjectShells = (projectShells: ReadonlyArray<OrchestrationProjectShell>) =>
+  Layer.mergeAll(
+    BackgroundCompactionService.layer,
+    Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+      runForThread: () => Effect.succeed({ status: "no-script" }),
+    }),
+    layerNoTaskFolders,
+    Layer.mock(GitWorkflow.GitWorkflowService)({
+      pruneWorktrees: () => Effect.void,
+      createWorktree: () => Effect.succeed({} as never),
+    }),
+    Layer.mock(ProjectService.ProjectService)({
+      getById: () => Effect.succeedNone,
+      listShells: () => Effect.succeed(projectShells),
+    }),
+  );
+
+export const layer = layerWithProjectShells([]);
 
 // Keep repository detection, branch selection and worktree creation on the real Git path.
 export const layerRealGit = GitWorkflow.layer.pipe(

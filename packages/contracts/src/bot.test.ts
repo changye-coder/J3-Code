@@ -11,9 +11,14 @@ import {
   BotBadgeText,
   BotDisplaySnapshot,
   BotGetProfileContentInput,
+  BotHomeThreadError,
   BotId,
+  BotOpenHomeThreadInput,
+  BotOpenHomeThreadResult,
   BotPersonalMemoryContent,
   BotProjectMemoryContent,
+  BotResetHomeThreadInput,
+  BotResetHomeThreadResult,
   BotSoulContent,
   BotUpdateProfileContentInput,
   BotUpdateProjectMemoryInput,
@@ -21,13 +26,17 @@ import {
   CollaborationBots,
   CollaborationBotsPatch,
 } from "./bot.ts";
+import { AuthOrchestrationOperateScope } from "./auth.ts";
+import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { ExecutionEnvironmentCapabilities } from "./environment.ts";
 import {
+  OrchestratorMcpBotMemoryReadInput,
   OrchestratorMcpBotMemoryUpdateInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskInput,
 } from "./orchestratorMcp.ts";
 import { OrchestrationV2ThreadShellPatch } from "./orchestrationV2.ts";
+import { WS_METHODS } from "./rpc.ts";
 import { ServerSettings, ServerSettingsPatch } from "./settings.ts";
 
 const decodeBotId = Schema.decodeUnknownSync(BotId);
@@ -43,7 +52,13 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const decodeThreadShellPatch = Schema.decodeUnknownSync(OrchestrationV2ThreadShellPatch);
 const decodeCapabilities = Schema.decodeUnknownSync(OrchestratorMcpCapabilitiesResult);
 const decodeDelegateInput = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
+const decodeMemoryRead = Schema.decodeUnknownSync(OrchestratorMcpBotMemoryReadInput);
 const decodeMemoryUpdate = Schema.decodeUnknownSync(OrchestratorMcpBotMemoryUpdateInput);
+const decodeOpenHomeThreadInput = Schema.decodeUnknownSync(BotOpenHomeThreadInput);
+const decodeOpenHomeThreadResult = Schema.decodeUnknownSync(BotOpenHomeThreadResult);
+const decodeResetHomeThreadInput = Schema.decodeUnknownSync(BotResetHomeThreadInput);
+const decodeResetHomeThreadResult = Schema.decodeUnknownSync(BotResetHomeThreadResult);
+const decodeBotHomeThreadError = Schema.decodeUnknownSync(BotHomeThreadError);
 const decodeUpdateProjectMemory = Schema.decodeUnknownSync(BotUpdateProjectMemoryInput);
 const decodeCapabilitiesFlags = Schema.decodeUnknownSync(ExecutionEnvironmentCapabilities);
 const decodeSoulContent = Schema.decodeSync(BotSoulContent);
@@ -250,6 +265,50 @@ describe("bot contracts", () => {
       botId: null,
       botSnapshot: null,
     });
+    expect(decodeThreadShellPatch({})).toEqual({});
+    expect(decodeThreadShellPatch({ botHomeChat: true })).toEqual({ botHomeChat: true });
+    expect(decodeThreadShellPatch({ botHomeChat: false })).toEqual({ botHomeChat: false });
+  });
+
+  it("decodes Home Chat RPC contracts, errors, and guarded mutation scopes", () => {
+    expect(decodeOpenHomeThreadInput({ botId: "lead-bot" })).toEqual({ botId: "lead-bot" });
+    expect(() => decodeOpenHomeThreadInput({})).toThrow();
+    expect(decodeOpenHomeThreadResult({ threadId: "thread-home", created: true })).toEqual({
+      threadId: "thread-home",
+      created: true,
+    });
+    expect(decodeResetHomeThreadInput({ botId: "lead-bot" })).toEqual({ botId: "lead-bot" });
+    expect(
+      decodeResetHomeThreadInput({ botId: "lead-bot", expectedThreadId: "thread-home" }),
+    ).toEqual({ botId: "lead-bot", expectedThreadId: "thread-home" });
+    expect(() => decodeResetHomeThreadInput({ botId: "lead-bot", expectedThreadId: "" })).toThrow();
+    expect(decodeResetHomeThreadResult({ threadId: "thread-new", previousThreadId: null })).toEqual(
+      { threadId: "thread-new", previousThreadId: null },
+    );
+    expect(
+      decodeResetHomeThreadResult({ threadId: "thread-new", previousThreadId: "thread-old" }),
+    ).toEqual({ threadId: "thread-new", previousThreadId: "thread-old" });
+    expect(
+      decodeBotHomeThreadError({
+        _tag: "BotHomeThreadError",
+        reason: "not_persistent",
+        message: "Temporary Bots have no Home Chat.",
+      }),
+    ).toMatchObject({ reason: "not_persistent" });
+    expect(() =>
+      decodeBotHomeThreadError({
+        _tag: "BotHomeThreadError",
+        reason: "unknown",
+        message: "no",
+      }),
+    ).toThrow();
+    expect(WS_METHODS.botOpenHomeThread).toBe("bot.openHomeThread");
+    expect(WS_METHODS.botResetHomeThread).toBe("bot.resetHomeThread");
+    for (const method of [WS_METHODS.botOpenHomeThread, WS_METHODS.botResetHomeThread]) {
+      expect(clientRpcRequiredScopes(method, { botId: "lead-bot" })).toEqual([
+        AuthOrchestrationOperateScope,
+      ]);
+    }
   });
 
   it("defaults botModeEnabled off and round-trips settings and patches", () => {
@@ -363,6 +422,24 @@ describe("bot contracts", () => {
       mode: "append",
       content: "milestone",
       clientRequestId: "req-2",
+    });
+    expect(decodeMemoryRead({ scope: "bot_global" })).toEqual({ scope: "bot_global" });
+    expect(decodeMemoryRead({ scope: "project_shared", projectId: "project-1" })).toEqual({
+      scope: "project_shared",
+      projectId: "project-1",
+    });
+    expect(
+      decodeMemoryUpdate({
+        scope: "bot_project",
+        projectId: "project-1",
+        mode: "replace",
+        content: "notes",
+      }),
+    ).toEqual({
+      scope: "bot_project",
+      projectId: "project-1",
+      mode: "replace",
+      content: "notes",
     });
   });
 });
