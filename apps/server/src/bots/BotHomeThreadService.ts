@@ -54,7 +54,8 @@ const shellHasActiveWork = (shell: OrchestrationV2ThreadShell): boolean =>
   shell.activeRunId !== null ||
   shell.activityRunStatus != null ||
   ACTIVE_SHELL_STATUSES.has(shell.status) ||
-  shell.pendingRuntimeRequest !== null;
+  shell.pendingRuntimeRequest !== null ||
+  (shell.pendingBackgroundTasks?.length ?? 0) > 0;
 
 const compareHomeThreads = (
   left: OrchestrationV2ThreadShell,
@@ -86,6 +87,12 @@ const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const ids = yield* IdAllocator.IdAllocatorV2;
+  const registry = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+  );
+  const adapters = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProviderAdapterRegistry.ProviderAdapterRegistryV2),
+  );
 
   const readSettings = settings.getSettings;
   const locks = new Map<string, { readonly mutex: Semaphore.Semaphore; users: number }>();
@@ -156,12 +163,6 @@ const make = Effect.gen(function* () {
       }
       return bot.modelSelection;
     }
-    const registry = Option.getOrUndefined(
-      yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
-    );
-    const adapters = Option.getOrUndefined(
-      yield* Effect.serviceOption(ProviderAdapterRegistry.ProviderAdapterRegistryV2),
-    );
     if (registry === undefined || adapters === undefined) {
       if (bot.modelSelection !== null) return bot.modelSelection;
       return yield* failure("unavailable", "No available model for this Bot.");
@@ -191,22 +192,29 @@ const make = Effect.gen(function* () {
     return selected;
   });
 
-  const activeHomeThreads = Effect.fn("BotHomeThreadService.activeHomeThreads")(function* (
-    botId: string,
-  ) {
-    const snapshot = yield* threads
-      .getShellSnapshot({ location: "active" })
-      .pipe(Effect.mapError((cause) => failure("unavailable", "Unable to read threads.", cause)));
-    return snapshot.threads
-      .filter(
-        (thread) =>
-          thread.botHomeChat === true &&
-          thread.botId === botId &&
-          thread.deletedAt === null &&
-          thread.archivedAt === null,
-      )
-      .toSorted(compareHomeThreads);
-  });
+  const activeHomeThreads = Effect.fn("BotHomeThreadService.activeHomeThreads")(
+    function* (botId: string) {
+      const index = yield* threads.listActiveShellIndex();
+      const homeThreadIds = index
+        .filter((entry) => entry.botHomeChat === true)
+        .map((entry) => entry.id);
+      if (homeThreadIds.length === 0) return [];
+      const snapshot = yield* threads.getShellSnapshot({
+        location: "active",
+        threadIds: homeThreadIds,
+      });
+      return snapshot.threads
+        .filter(
+          (thread) =>
+            thread.botHomeChat === true &&
+            thread.botId === botId &&
+            thread.deletedAt === null &&
+            thread.archivedAt === null,
+        )
+        .toSorted(compareHomeThreads);
+    },
+    Effect.mapError((cause) => failure("unavailable", "Unable to read threads.", cause)),
+  );
 
   const hasActiveDelegatedChildren = Effect.fn("BotHomeThreadService.hasActiveDelegatedChildren")(
     function* (threadId: ThreadId) {

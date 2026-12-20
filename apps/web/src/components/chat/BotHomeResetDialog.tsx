@@ -25,6 +25,14 @@ export function BotHomeResetDialog(props: {
           <AlertDialogTitle>
             <T>Reset conversation?</T>
           </AlertDialogTitle>
+          {props.botName ? (
+            <p
+              data-testid="bot-home-reset-target"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {props.botName}
+            </p>
+          ) : null}
           <AlertDialogDescription>
             <T>
               Active and queued work in this Home Chat will be stopped, and its conversation history

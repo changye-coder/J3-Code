@@ -3,7 +3,9 @@ import {
   isBotHomeChatThread,
   type BotWorkItem,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import {
+  scopeProject,
   scopeThreadShell,
   type EnvironmentProject,
   type EnvironmentThreadShell,
@@ -11,6 +13,7 @@ import {
 import type {
   BotId,
   EnvironmentId,
+  OrchestrationProjectShell,
   OrchestrationV2ThreadShell,
   ThreadId,
 } from "@t3tools/contracts";
@@ -22,15 +25,31 @@ export function mergeBotWorkSettledItems(input: {
   readonly homeThreadId: ThreadId;
   readonly threadShells: ReadonlyArray<EnvironmentThreadShell>;
   readonly archivedThreads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly archivedProjects?: ReadonlyArray<OrchestrationProjectShell> | undefined;
+  readonly scratchWorkspaceRoot?: string | null | undefined;
   readonly projects: ReadonlyArray<EnvironmentProject>;
 }): ReadonlyArray<BotWorkItem> {
-  const scratchProjectIds = new Set(
-    input.projects
-      .filter(
-        (project) => project.environmentId === input.environmentId && project.isScratch === true,
-      )
-      .map((project) => project.id),
+  const scratchProjectIds = new Set<string>();
+  const mergedProjects: Array<EnvironmentProject> = [...input.projects];
+  const seenProjectKeys = new Set(
+    input.projects.map((project) => `${project.environmentId}:${project.id}`),
   );
+  for (const project of input.projects) {
+    if (project.environmentId === input.environmentId && project.isScratch === true) {
+      scratchProjectIds.add(project.id);
+    }
+  }
+  for (const archivedProject of input.archivedProjects ?? []) {
+    const scratch = isScratchProject(archivedProject, input.scratchWorkspaceRoot ?? null);
+    if (scratch) scratchProjectIds.add(archivedProject.id);
+    const key = `${input.environmentId}:${archivedProject.id}`;
+    if (seenProjectKeys.has(key)) continue;
+    seenProjectKeys.add(key);
+    mergedProjects.push({
+      ...scopeProject(input.environmentId, archivedProject),
+      ...(scratch ? { isScratch: true } : {}),
+    });
+  }
   const archivedShells = input.archivedThreads
     .filter(
       (thread) =>
@@ -45,7 +64,7 @@ export function mergeBotWorkSettledItems(input: {
     botId: input.botId,
     homeThreadId: input.homeThreadId,
     threadShells: [...input.threadShells, ...archivedShells],
-    projects: input.projects,
+    projects: mergedProjects,
     environmentId: input.environmentId,
   });
   const seen = new Set<string>();

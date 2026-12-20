@@ -618,3 +618,59 @@ it.effect("restoreOnRefusal restores the exact memory snapshot captured before a
     expect(yield* service.prompt("refusal", bot, projectId, false, 2)).toBe(notice);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "demoted Home Chat prunes foreign project memory tracking and stops emitting notices",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* BotMemoryService.BotMemoryService;
+      const foreignProject = ProjectId.make("foreign-project");
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: foreignProject,
+        projectMemory: "v1",
+      });
+      yield* service.prompt("demoted-home", bot, undefined, true, 1, {
+        homeChat: true,
+        projects: [],
+      });
+      const current = yield* service.getProfileContent({
+        botId: bot.id,
+        projectId: foreignProject,
+      });
+      service.markSeen(
+        "demoted-home",
+        "bot_project",
+        current.projectMemoryUpdatedAt,
+        foreignProject,
+      );
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: foreignProject,
+        projectMemory: "v2",
+      });
+      const notice = yield* service.prompt("demoted-home", bot, undefined, false, 2, {
+        homeChat: false,
+      });
+      expect(notice).not.toContain(foreignProject);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("clearSession retains base-scope tracking even after more than 256 acknowledgments", () =>
+  Effect.gen(function* () {
+    const service = yield* BotMemoryService.BotMemoryService;
+    yield* service.updateProfileContent({ ...profile, globalMemory: "v0" });
+    yield* service.prompt("long-session", bot, projectId, true, 1);
+    for (let ordinal = 2; ordinal <= 265; ordinal++) {
+      service.markSeen(
+        "long-session",
+        "bot_global",
+        `2026-01-01T00:00:${String(ordinal % 60).padStart(2, "0")}.${String(ordinal).padStart(3, "0")}Z`,
+      );
+    }
+    service.clearSession("long-session", 2);
+    yield* service.updateProfileContent({ ...profile, globalMemory: "after-rollback" });
+    const notice = yield* service.prompt("long-session", bot, projectId, false, 3);
+    expect(notice).toContain("bot_global at ");
+  }).pipe(Effect.provide(layer)),
+);

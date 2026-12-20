@@ -102,4 +102,44 @@ describe("mergeBotWorkSettledItems", () => {
       [ThreadId.make("archived-only"), ThreadId.make("live-settled"), sharedRaw.id].sort(),
     );
   });
+
+  it("resolves archived project titles and excludes archived scratch projects from snapshot.projects", () => {
+    const deletedProjectId = ProjectId.make("deleted-project");
+    const archivedScratchId = ProjectId.make("archived-scratch");
+    const items = mergeBotWorkSettledItems({
+      botId,
+      environmentId: envId,
+      homeThreadId,
+      threadShells: [],
+      archivedThreads: [
+        archivedThread("from-deleted-project", { projectId: deletedProjectId }),
+        archivedThread("from-archived-scratch", { projectId: archivedScratchId }),
+      ],
+      archivedProjects: [
+        {
+          id: deletedProjectId,
+          title: "Archived Project Name",
+          workspaceRoot: "/tmp/archived-project",
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null,
+        } as never,
+        {
+          id: archivedScratchId,
+          title: "No project",
+          workspaceRoot: "/tmp/scratch",
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null,
+        } as never,
+      ],
+      scratchWorkspaceRoot: "/tmp/scratch",
+      projects,
+    });
+
+    expect(items.map((item) => item.threadId)).toEqual([ThreadId.make("from-deleted-project")]);
+    expect(items[0]?.projectTitle).toBe("Archived Project Name");
+  });
 });

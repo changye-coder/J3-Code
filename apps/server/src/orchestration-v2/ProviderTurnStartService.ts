@@ -90,6 +90,7 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
@@ -3108,25 +3109,53 @@ export const layer: Layer.Layer<
             !botMemory?.hasIdentity(targetThread.id);
           const restoreMemory =
             !compact && !slashCommand && activeBot && botMemory
-              ? botMemory.restoreOnRefusal(targetThread.id)
+              ? freshIdentity
+                ? Effect.sync(() => botMemory.clearSession(targetThread.id, 0))
+                : botMemory.restoreOnRefusal(targetThread.id)
               : Effect.void;
           restoreMemoryOnDropped = restoreMemory;
           const homeChat = projection.thread.botHomeChat === true;
+          const managedFolders =
+            !compact && !slashCommand && activeBot && botMemory
+              ? Option.getOrUndefined(
+                  yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+                )
+              : undefined;
+          const isScratchThreadProject =
+            !homeChat && managedFolders !== undefined
+              ? yield* managedFolders.isScratchProject(projection.thread.projectId)
+              : false;
           const homeChatProjects =
             homeChat && freshIdentity && !compact && !slashCommand && activeBot && botMemory
               ? yield* projects.listShells().pipe(
-                  Effect.map((shells) =>
-                    shells
-                      // Home Chat lives in the scratch project; omit it from the project directory.
-                      .filter(
-                        (project) =>
-                          project.id !== projection.thread.projectId && project.archivedAt == null,
-                      )
-                      .map((project) => ({
-                        projectId: project.id,
-                        title: project.title,
-                        updatedAt: project.updatedAt,
-                      })),
+                  Effect.flatMap((shells) =>
+                    Effect.forEach(shells, (project) =>
+                      Effect.gen(function* () {
+                        if (
+                          project.id === projection.thread.projectId ||
+                          project.archivedAt != null
+                        ) {
+                          return undefined;
+                        }
+                        if (
+                          managedFolders !== undefined &&
+                          (yield* managedFolders.isScratchProject(project.id))
+                        ) {
+                          return undefined;
+                        }
+                        return {
+                          projectId: project.id,
+                          title: project.title,
+                          updatedAt: project.updatedAt,
+                        };
+                      }),
+                    ).pipe(
+                      Effect.map((entries) =>
+                        entries.filter(
+                          (entry): entry is NonNullable<typeof entry> => entry !== undefined,
+                        ),
+                      ),
+                    ),
                   ),
                   Effect.catch((cause) =>
                     Effect.logWarning("Could not list projects for Bot Home Chat context", {
@@ -3145,7 +3174,7 @@ export const layer: Layer.Layer<
                   .prompt(
                     targetThread.id,
                     activeBot,
-                    homeChat ? undefined : projection.thread.projectId,
+                    homeChat || isScratchThreadProject ? undefined : projection.thread.projectId,
                     freshIdentity,
                     run.ordinal,
                     homeChat

@@ -3046,12 +3046,28 @@ const make = Effect.gen(function* () {
           `Project ${input.projectId} was not found or was deleted.`,
         );
       }
+      if (project.value.archivedAt != null) {
+        return yield* failure(
+          "invalid_request",
+          `Project ${input.projectId} is archived and cannot be accessed from a Bot Home Chat.`,
+        );
+      }
       projectId = input.projectId;
     } else if (input.projectId !== undefined && input.projectId !== thread.projectId) {
       return yield* failure(
         "invalid_request",
         "projectId for another project is only available in a Bot Home Chat.",
       );
+    } else {
+      const managedFolders = Option.getOrUndefined(
+        yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+      );
+      if (managedFolders !== undefined && (yield* managedFolders.isScratchProject(projectId))) {
+        return yield* failure(
+          "invalid_request",
+          "The built-in No project scratch project has no project memory. Use scope bot_global for personal memory across projects.",
+        );
+      }
     }
     return {
       memory,
@@ -3076,7 +3092,10 @@ const make = Effect.gen(function* () {
         result = yield* store.getProjectMemory({ projectId }).pipe(Effect.mapError(memoryError));
       else {
         const profile = yield* store
-          .getProfileContent({ botId, projectId })
+          .getProfileContent({
+            botId,
+            ...(scope === "bot_project" ? { projectId } : {}),
+          })
           .pipe(Effect.mapError(memoryError));
         result =
           scope === "bot_global"
@@ -3114,8 +3133,10 @@ const make = Effect.gen(function* () {
       else {
         const profile = yield* store
           .updateProfileContent({
-            ...common,
+            mode,
             botId,
+            ...(scope === "bot_project" ? { projectId } : {}),
+            ...(clientRequestId ? { clientRequestId: scope + ":" + clientRequestId } : {}),
             ...(scope === "bot_global" ? { globalMemory: content } : { projectMemory: content }),
           })
           .pipe(Effect.mapError(memoryError));

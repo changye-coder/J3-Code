@@ -339,6 +339,28 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  const getBotProjectUpdatedAts = Effect.fn("BotMemoryService.getBotProjectUpdatedAts")(function* (
+    botId: BotGetProfileContentInput["botId"],
+    projectIds: ReadonlyArray<ProjectId>,
+  ) {
+    if (projectIds.length === 0) return new Map<ProjectId, string | null>();
+    return yield* lock(botId)(
+      Effect.gen(function* () {
+        const bot = yield* authorize({ botId });
+        const result = new Map<ProjectId, string | null>();
+        if (bot?.memoryMode !== "persistent") {
+          for (const projectId of projectIds) result.set(projectId, null);
+          return result;
+        }
+        for (const projectId of projectIds) {
+          yield* authorize({ botId, projectId });
+          const file = yield* read(profilePaths({ botId, projectId }).project);
+          result.set(projectId, file.updatedAt);
+        }
+        return result;
+      }),
+    );
+  });
   const versions = Effect.fn("BotMemoryService.versions")(function* (
     input: BotGetProfileContentInput,
     personal = true,
@@ -517,7 +539,18 @@ const make = Effect.gen(function* () {
       const entries = new Map(prior.entries);
       const changed: Array<{ readonly label: string; readonly stamp: string | null }> = [];
       const flat = yield* versions(input, personal);
+      const foreignBotProjectIds: Array<ProjectId> = [];
       for (const [key, tracked] of prior.entries) {
+        if (tracked.projectId !== null && !homeChat) {
+          entries.delete(key);
+          continue;
+        }
+        if (tracked.projectId !== null && tracked.scope === "bot_project" && personal) {
+          foreignBotProjectIds.push(tracked.projectId);
+        }
+      }
+      const foreignBotProjectStamps = yield* getBotProjectUpdatedAts(bot.id, foreignBotProjectIds);
+      for (const [key, tracked] of entries) {
         let stamp: string | null;
         if (tracked.projectId === null) {
           stamp =
@@ -527,11 +560,7 @@ const make = Effect.gen(function* () {
                 ? flat.projectMemoryUpdatedAt
                 : flat.projectSharedUpdatedAt;
         } else if (tracked.scope === "bot_project") {
-          const currentProfile = yield* getProfileContent({
-            botId: bot.id,
-            projectId: tracked.projectId,
-          });
-          stamp = personal ? currentProfile.projectMemoryUpdatedAt : null;
+          stamp = personal ? (foreignBotProjectStamps.get(tracked.projectId) ?? null) : null;
         } else {
           const shared = yield* getProjectMemory({ projectId: tracked.projectId });
           stamp = shared.updatedAt;
@@ -669,6 +698,13 @@ const make = Effect.gen(function* () {
         const retained = tracked.history.filter((item) => item.ordinal <= retainedOrdinal);
         if (retained.length === 0) {
           changed = true;
+          if (tracked.projectId === null) {
+            entries.set(key, {
+              ...tracked,
+              current: null,
+              history: [{ ordinal: entry.identityOrdinal, stamp: null }],
+            });
+          }
           continue;
         }
         const latest = retained[retained.length - 1]!;
@@ -679,7 +715,10 @@ const make = Effect.gen(function* () {
           entries.set(key, tracked);
         }
       }
-      if (changed) seen.set(session, { ...entry, entries });
+      const nextRunOrdinal = Math.min(entry.runOrdinal, retainedOrdinal);
+      if (changed || nextRunOrdinal !== entry.runOrdinal) {
+        seen.set(session, { ...entry, runOrdinal: nextRunOrdinal, entries });
+      }
     },
     restoreOnRefusal: (session: string) => {
       const prior = seen.get(session);

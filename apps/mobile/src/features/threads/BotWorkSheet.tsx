@@ -25,10 +25,6 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { RelativeTime } from "../../components/RelativeTime";
 import { cn } from "../../lib/cn";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
 import { useArchivedThreadSnapshots } from "../archive/useArchivedThreadSnapshots";
 import {
   useEnvironmentServerConfig,
@@ -189,6 +185,57 @@ export function BotWorkSheet({ route }: StaticScreenProps<BotWorkTarget>) {
           projects,
           environmentId: target.environmentId,
         });
+  const [settledExpanded, setSettledExpanded] = useState(false);
+  const archivedEnvironmentIds = useMemo(
+    () => (settledExpanded && botId !== null ? [target.environmentId] : []),
+    [botId, settledExpanded, target.environmentId],
+  );
+  const {
+    snapshots: archivedSnapshots,
+    isLoading: archivedLoading,
+    error: archivedError,
+    refresh: refreshArchived,
+  } = useArchivedThreadSnapshots(archivedEnvironmentIds);
+  const archivedThreads = useMemo(
+    () =>
+      archivedSnapshots.flatMap((entry) =>
+        entry.environmentId === target.environmentId ? entry.snapshot.threads : [],
+      ),
+    [archivedSnapshots, target.environmentId],
+  );
+  const archivedProjects = useMemo(
+    () =>
+      archivedSnapshots.flatMap((entry) =>
+        entry.environmentId === target.environmentId ? entry.snapshot.projects : [],
+      ),
+    [archivedSnapshots, target.environmentId],
+  );
+  const expandedSettledItems = useMemo(
+    () =>
+      settledExpanded && botId !== null
+        ? mergeBotWorkSettledItems({
+            botId,
+            environmentId: target.environmentId,
+            homeThreadId: target.threadId,
+            threadShells,
+            archivedThreads,
+            archivedProjects,
+            scratchWorkspaceRoot: config?.scratchWorkspaceRoot ?? null,
+            projects,
+          })
+        : [],
+    [
+      archivedProjects,
+      archivedThreads,
+      botId,
+      config?.scratchWorkspaceRoot,
+      projects,
+      settledExpanded,
+      target.environmentId,
+      target.threadId,
+      threadShells,
+    ],
+  );
   const totalItems =
     view === null
       ? 0
@@ -309,7 +356,8 @@ export function BotWorkSheet({ route }: StaticScreenProps<BotWorkTarget>) {
             />
           </View>
 
-          {view === null || totalItems === 0 ? (
+          {view === null ||
+          (totalItems === 0 && !(settledExpanded && expandedSettledItems.length > 0)) ? (
             <View className="items-center gap-2 px-4 py-10">
               <SymbolView
                 name="person.2"
@@ -351,12 +399,13 @@ export function BotWorkSheet({ route }: StaticScreenProps<BotWorkTarget>) {
           )}
           {view !== null && botId !== null ? (
             <BotWorkSettledSection
-              botId={botId}
-              environmentId={target.environmentId}
-              homeThreadId={target.threadId}
-              threadShells={threadShells}
-              projects={projects}
-              localSettled={view.settled}
+              expanded={settledExpanded}
+              onToggle={() => setSettledExpanded((value) => !value)}
+              localSettledCount={view.settled.length}
+              items={expandedSettledItems}
+              isLoading={archivedLoading}
+              error={archivedError}
+              onRefresh={refreshArchived}
               onOpen={openThread}
             />
           ) : null}
@@ -367,26 +416,26 @@ export function BotWorkSheet({ route }: StaticScreenProps<BotWorkTarget>) {
 }
 
 function BotWorkSettledSection(props: {
-  readonly botId: NonNullable<EnvironmentThreadShell["botId"]>;
-  readonly environmentId: EnvironmentId;
-  readonly homeThreadId: ThreadId;
-  readonly threadShells: ReadonlyArray<EnvironmentThreadShell>;
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly localSettled: ReadonlyArray<BotWorkItem>;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly localSettledCount: number;
+  readonly items: ReadonlyArray<BotWorkItem>;
+  readonly isLoading: boolean;
+  readonly error: string | null;
+  readonly onRefresh: () => void;
   readonly onOpen: (item: BotWorkItem) => void;
 }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
   return (
     <View className="gap-2">
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        accessibilityState={{ expanded: props.expanded }}
         className="flex-row items-center gap-1.5 rounded-lg px-1 py-1 active:opacity-60"
-        onPress={() => setExpanded((value) => !value)}
+        onPress={props.onToggle}
       >
         <SymbolView
-          name={expanded ? "chevron.down" : "chevron.right"}
+          name={props.expanded ? "chevron.down" : "chevron.right"}
           size={12}
           tintColorClassName="accent-icon-subtle"
           type="monochrome"
@@ -394,88 +443,39 @@ function BotWorkSettledSection(props: {
         <Text className="font-t3-medium text-xs text-foreground-muted">
           {gt`Settled / Archived`}
         </Text>
-        {props.localSettled.length > 0 ? (
+        {props.localSettledCount > 0 ? (
           <Text className="text-xs tabular-nums text-foreground-muted">
-            {props.localSettled.length}
+            {props.localSettledCount}
           </Text>
         ) : null}
       </Pressable>
-      {expanded ? <BotWorkSettledContent {...props} /> : null}
-    </View>
-  );
-}
-
-function BotWorkSettledContent(props: {
-  readonly botId: NonNullable<EnvironmentThreadShell["botId"]>;
-  readonly environmentId: EnvironmentId;
-  readonly homeThreadId: ThreadId;
-  readonly threadShells: ReadonlyArray<EnvironmentThreadShell>;
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly localSettled: ReadonlyArray<BotWorkItem>;
-  readonly onOpen: (item: BotWorkItem) => void;
-}) {
-  const gt = useGT();
-  const environmentIds = useMemo(() => [props.environmentId], [props.environmentId]);
-  const { snapshots, isLoading, error, refresh } = useArchivedThreadSnapshots(environmentIds);
-  const archivedThreads = useMemo(
-    () =>
-      snapshots.flatMap((entry) =>
-        entry.environmentId === props.environmentId ? entry.snapshot.threads : [],
-      ),
-    [props.environmentId, snapshots],
-  );
-  const items = useMemo(
-    () =>
-      mergeBotWorkSettledItems({
-        botId: props.botId,
-        environmentId: props.environmentId,
-        homeThreadId: props.homeThreadId,
-        threadShells: props.threadShells,
-        archivedThreads,
-        projects: props.projects,
-      }),
-    [
-      archivedThreads,
-      props.botId,
-      props.environmentId,
-      props.homeThreadId,
-      props.projects,
-      props.threadShells,
-    ],
-  );
-  if (items.length === 0 && isLoading) {
-    return (
-      <View className="items-center py-3">
-        <AppActivityIndicator colorClassName="accent-icon-muted" />
-      </View>
-    );
-  }
-  if (items.length === 0 && error !== null) {
-    return (
-      <View className="gap-2 px-1 py-1">
-        <Text className="text-xs text-foreground-muted">
-          {gt`Could not load archived threads.`}
-        </Text>
-        <Button size="compact" tone="text" label={gt`Try again`} onPress={refresh} />
-      </View>
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <Text className="px-1 py-2 text-xs text-foreground-muted">
-        {gt`No settled or archived project threads.`}
-      </Text>
-    );
-  }
-  return (
-    <View className="gap-2">
-      {items.map((item) => (
-        <BotWorkTaskRow
-          key={`${item.environmentId}:${item.threadId}`}
-          item={item}
-          onOpen={props.onOpen}
-        />
-      ))}
+      {props.expanded ? (
+        <View className="gap-2">
+          {props.items.map((item) => (
+            <BotWorkTaskRow
+              key={`${item.environmentId}:${item.threadId}`}
+              item={item}
+              onOpen={props.onOpen}
+            />
+          ))}
+          {props.isLoading ? (
+            <View className="items-center py-3">
+              <AppActivityIndicator colorClassName="accent-icon-muted" />
+            </View>
+          ) : props.error !== null ? (
+            <View className="gap-2 px-1 py-1">
+              <Text className="text-xs text-foreground-muted">
+                {gt`Could not load archived threads.`}
+              </Text>
+              <Button size="compact" tone="text" label={gt`Try again`} onPress={props.onRefresh} />
+            </View>
+          ) : props.items.length === 0 ? (
+            <Text className="px-1 py-2 text-xs text-foreground-muted">
+              {gt`No settled or archived project threads.`}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

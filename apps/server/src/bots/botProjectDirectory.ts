@@ -37,7 +37,13 @@ function truncateTitleToBytes(text: string, maxBytes: number): string {
 }
 
 function sanitizeTitle(title: string): string {
-  return Array.from(title.replace(/\s+/g, " ").trim())
+  return Array.from(
+    title
+      .replace(/[<>]/g, " ")
+      .replace(/\p{Cc}/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  )
     .slice(0, BOT_PROJECT_TITLE_MAX_CHARS)
     .join("");
 }

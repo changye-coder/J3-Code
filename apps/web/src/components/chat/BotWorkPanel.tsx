@@ -173,7 +173,7 @@ function BotWorkGroup(props: {
   );
 }
 
-function BotWorkExpandedArchivedList(props: {
+function deriveExpandedArchivedItems(input: {
   readonly environmentId: EnvironmentId;
   readonly botId: BotId;
   readonly homeThreadId: ThreadId;
@@ -181,30 +181,28 @@ function BotWorkExpandedArchivedList(props: {
   readonly projectTitleById: ReadonlyMap<string, string>;
   readonly scratchProjectIds: ReadonlySet<string>;
   readonly scratchWorkspaceRoot: string | null;
-  readonly canOpenSideChat: boolean;
-  readonly onOpenMain: (item: BotWorkItem) => void;
-  readonly onOpenSideChat: (item: BotWorkItem) => void;
-}) {
-  const gt = useGT();
-  const { snapshots, isLoading, error } = useArchivedThreadSnapshots([props.environmentId]);
-  const entry = snapshots[0];
+  readonly snapshotEntry:
+    | ReturnType<typeof useArchivedThreadSnapshots>["snapshots"][number]
+    | undefined;
+}): ReadonlyArray<BotWorkItem> {
   const merged = new Map<string, BotWorkItem>();
-  for (const item of props.settledItems) {
+  for (const item of input.settledItems) {
     merged.set(item.threadId, item);
   }
-  const projectTitles = new Map(props.projectTitleById);
-  const scratchIds = new Set(props.scratchProjectIds);
+  const projectTitles = new Map(input.projectTitleById);
+  const scratchIds = new Set(input.scratchProjectIds);
+  const entry = input.snapshotEntry;
   if (entry !== undefined) {
     for (const project of entry.snapshot.projects) {
-      if (isScratchProject(project, props.scratchWorkspaceRoot)) scratchIds.add(project.id);
+      if (isScratchProject(project, input.scratchWorkspaceRoot)) scratchIds.add(project.id);
       if (!projectTitles.has(project.id)) projectTitles.set(project.id, project.title);
     }
     for (const rawThread of entry.snapshot.threads) {
-      const thread = presentThreadShell(props.environmentId, rawThread);
+      const thread = presentThreadShell(input.environmentId, rawThread);
       if (
         thread.deletedAt !== null ||
-        thread.botId !== props.botId ||
-        thread.id === props.homeThreadId ||
+        thread.botId !== input.botId ||
+        thread.id === input.homeThreadId ||
         isBotHomeChatThread(thread) ||
         scratchIds.has(thread.projectId) ||
         merged.has(thread.id)
@@ -215,7 +213,7 @@ function BotWorkExpandedArchivedList(props: {
         thread.delegatedFrom != null || thread.lineage.relationshipToParent === "subagent";
       merged.set(thread.id, {
         threadId: thread.id,
-        environmentId: props.environmentId,
+        environmentId: input.environmentId,
         projectId: thread.projectId,
         projectTitle: projectTitles.get(thread.projectId) ?? thread.projectId,
         title: thread.title,
@@ -235,11 +233,23 @@ function BotWorkExpandedArchivedList(props: {
       });
     }
   }
-  const items = [...merged.values()].toSorted((left, right) => {
+  return [...merged.values()].toSorted((left, right) => {
     const leftMs = Date.parse(left.updatedAt);
     const rightMs = Date.parse(right.updatedAt);
     return (Number.isFinite(rightMs) ? rightMs : 0) - (Number.isFinite(leftMs) ? leftMs : 0);
   });
+}
+
+function BotWorkExpandedArchivedList(props: {
+  readonly items: ReadonlyArray<BotWorkItem>;
+  readonly isLoading: boolean;
+  readonly error: string | null;
+  readonly canOpenSideChat: boolean;
+  readonly onOpenMain: (item: BotWorkItem) => void;
+  readonly onOpenSideChat: (item: BotWorkItem) => void;
+}) {
+  const gt = useGT();
+  const { items, isLoading, error } = props;
   return (
     <div className="flex flex-col gap-1.5">
       {items.map((item) => (
@@ -350,6 +360,21 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
     projectTitleById.set(project.id, project.title);
     if (project.isScratch) scratchProjectIds.add(project.id);
   }
+  const archivedEnvironmentIds = settledExpanded && botId !== null ? [threadRef.environmentId] : [];
+  const archivedSnapshots = useArchivedThreadSnapshots(archivedEnvironmentIds);
+  const expandedArchivedItems =
+    settledExpanded && botId !== null && view !== null
+      ? deriveExpandedArchivedItems({
+          environmentId: threadRef.environmentId,
+          botId,
+          homeThreadId: threadRef.threadId,
+          settledItems: view.settled,
+          projectTitleById,
+          scratchProjectIds,
+          scratchWorkspaceRoot: serverConfig?.scratchWorkspaceRoot ?? null,
+          snapshotEntry: archivedSnapshots.snapshots[0],
+        })
+      : [];
 
   const modelSummary =
     bot === null
@@ -437,7 +462,7 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
             </div>
           ) : (
             <div className="flex flex-col gap-4 p-3">
-              {totalItems === 0 ? (
+              {totalItems === 0 && !(settledExpanded && expandedArchivedItems.length > 0) ? (
                 <div
                   data-testid="bot-work-empty"
                   className="flex flex-col items-center justify-center gap-2 p-4 text-center"
@@ -508,13 +533,9 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
                   </button>
                   {settledExpanded ? (
                     <BotWorkExpandedArchivedList
-                      environmentId={threadRef.environmentId}
-                      botId={botId}
-                      homeThreadId={threadRef.threadId}
-                      settledItems={view.settled}
-                      projectTitleById={projectTitleById}
-                      scratchProjectIds={scratchProjectIds}
-                      scratchWorkspaceRoot={serverConfig?.scratchWorkspaceRoot ?? null}
+                      items={expandedArchivedItems}
+                      isLoading={archivedSnapshots.isLoading}
+                      error={archivedSnapshots.error}
                       canOpenSideChat={canOpenSideChat}
                       onOpenMain={handleOpenMain}
                       onOpenSideChat={handleOpenSideChat}

@@ -4681,17 +4681,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       requested.model === preferred.model &&
       (requested.instanceId === preferred.instanceId ||
         (pooled && requested.instanceId === input.current.instanceId));
-    const requestedMatchesCurrent =
-      requested !== undefined &&
-      requested.instanceId === input.current.instanceId &&
-      requested.model === input.current.model;
     // A fixed Bot whose model changed in Settings resolves stored queued/thread selections that
     // still name the old binding onto the current binding, carrying compatible effort options.
     const inheritedModelUpgrade =
-      requested !== undefined &&
-      !requestedMatchesBinding &&
-      input.inheritedRequest === true &&
-      requestedMatchesCurrent;
+      requested !== undefined && !requestedMatchesBinding && input.inheritedRequest === true;
     if (requested !== undefined && !requestedMatchesBinding && !inheritedModelUpgrade)
       return yield* refuse(
         "A fixed Bot requires its bound provider and model. Clear or change the Bot to switch.",
@@ -6028,20 +6021,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "thread.metadata.update"
         ? yield* bindBot(command, selection ?? thread.modelSelection)
         : {};
-    const unarchiveDemotesHomeChat =
-      command.type === "thread.unarchive" &&
-      thread.botHomeChat === true &&
-      thread.botId != null &&
-      (yield* projectionStore
-        .getShellSnapshot({ location: "active" })
-        .pipe(mapDispatchError(command))).threads.some(
-        (candidate) =>
-          candidate.id !== thread.id &&
-          candidate.botHomeChat === true &&
-          candidate.botId === thread.botId &&
-          candidate.archivedAt === null &&
-          candidate.deletedAt === null,
-      );
+    let unarchiveDemotesHomeChat = false;
+    if (command.type === "thread.unarchive" && thread.botHomeChat === true) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const bot = thread.botId != null ? settings.collaboration.bots[thread.botId] : undefined;
+      if (!settings.botModeEnabled || !bot?.enabled || bot.memoryMode !== "persistent") {
+        unarchiveDemotesHomeChat = true;
+      } else {
+        const activeIndex = yield* projectionStore
+          .listActiveShellIndex()
+          .pipe(mapDispatchError(command));
+        const otherHomeThreadIds = activeIndex
+          .filter((entry) => entry.botHomeChat === true && entry.id !== thread.id)
+          .map((entry) => entry.id);
+        if (otherHomeThreadIds.length > 0) {
+          unarchiveDemotesHomeChat = (yield* projectionStore
+            .getShellSnapshot({ location: "active", threadIds: otherHomeThreadIds })
+            .pipe(mapDispatchError(command))).threads.some(
+            (candidate) =>
+              candidate.id !== thread.id &&
+              candidate.botHomeChat === true &&
+              candidate.botId === thread.botId &&
+              candidate.archivedAt === null &&
+              candidate.deletedAt === null,
+          );
+        }
+      }
+    }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":

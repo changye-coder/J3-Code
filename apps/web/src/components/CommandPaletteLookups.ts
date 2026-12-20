@@ -7,6 +7,7 @@ import { useGT, useMessages } from "gt-react";
 
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useClientSettings } from "../hooks/useSettings";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
 import { useProjects, useVisibleThreadShells } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
@@ -90,7 +91,7 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
   );
   return sortLogicalProjectsForSidebar(
     unsortedProjectGroups,
-    threads,
+    threads.filter((thread) => !isBotHomeChatThread(thread)),
     clientSettings.sidebarProjectSortOrder,
   );
 }

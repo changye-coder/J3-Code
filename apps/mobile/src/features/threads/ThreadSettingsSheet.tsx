@@ -735,7 +735,8 @@ function ThreadSettingsSessionProvider(
     const next = botOptionsRestricted
       ? filterBotEffortOptionSelection(baselineOptions, candidate)
       : candidate;
-    if (next) props.onUpdateOptionSelections(next);
+    if (botOptionsRestricted) props.onUpdateOptionSelections(next ?? []);
+    else if (next) props.onUpdateOptionSelections(next);
   };
 
   const toggleProvider = (providerKey: string) => {
@@ -1816,9 +1817,9 @@ export function ExistingThreadSettingsRouteScreen({
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
       onSelectModel={(option) => {
+        if (botIdentityLocked) return;
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
         rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
-        if (botIdentityLocked) return;
         if (isQueuedEdit) {
           if (
             queuedEditLockSelection &&

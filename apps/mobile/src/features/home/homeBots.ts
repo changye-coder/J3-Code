@@ -1,4 +1,5 @@
 import {
+  compareSidebarBots,
   deriveSidebarBots,
   isBotHomeChatThread,
   type SidebarBot,
@@ -109,6 +110,15 @@ export function deriveHomeBotEntries(input: {
       });
     }
   }
+  entries.sort(
+    (left, right) =>
+      compareSidebarBots(left.item, right.item) ||
+      (left.environmentId < right.environmentId
+        ? -1
+        : left.environmentId > right.environmentId
+          ? 1
+          : 0),
+  );
   return entries;
 }
 

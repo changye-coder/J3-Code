@@ -259,7 +259,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     [workspaceEnvironments, serverConfigs, options.selectedEnvironmentId],
   );
   const botsSection =
-    botEnvironmentIds.length > 0 ? (
+    !searching && botEnvironmentIds.length > 0 ? (
       <HomeBotsSection
         environmentIds={botEnvironmentIds}
         serverConfigs={serverConfigs}

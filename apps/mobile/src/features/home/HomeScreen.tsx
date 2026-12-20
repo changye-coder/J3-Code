@@ -970,6 +970,8 @@ export function HomeScreen(props: HomeScreenProps) {
     </View>
   );
 
+  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+
   if (!hasAnyThreads) {
     if (!botsSectionVisible) {
       return (
@@ -984,7 +986,14 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
-          <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              ...(Platform.OS === "ios" ? { paddingTop: contentTopInset } : {}),
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {listHeader}
             {botsSection}
             {emptyStateView}
           </ScrollView>
@@ -994,12 +1003,12 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
-  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const showBotsSection = botsSectionVisible && !hasSearchQuery;
 
   const v2ListHeader = (
     <>
-      {botsSection}
       {listHeader}
+      {showBotsSection ? botsSection : null}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -1070,7 +1079,7 @@ export function HomeScreen(props: HomeScreenProps) {
     );
 
   if (Platform.OS === "android" && threadListV2Items.length === 0) {
-    if (!botsSectionVisible) {
+    if (!showBotsSection) {
       return (
         <View className={containerClassName}>
           <ScreenContent surface="screen">
@@ -1089,6 +1098,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface="screen">
           <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            {listHeader}
             {botsSection}
             <View
               className="flex-1 items-center justify-center px-4"

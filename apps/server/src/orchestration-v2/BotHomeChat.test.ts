@@ -459,6 +459,32 @@ it.effect("unarchiving another Home Chat demotes the restored transcript for the
         threadId: secondThreadId,
       });
       expect((yield* service.getThreadProjection(secondThreadId)).thread.botHomeChat).toBe(true);
+
+      // Disabling the Bot before unarchiving must demote the restored Home Chat instead of
+      // stranding an unreachable hidden active thread.
+      yield* service.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-second-again"),
+        threadId: secondThreadId,
+      });
+      const settings = yield* ProviderReplayHarness.ReplaySettings;
+      const bots = (yield* settings.getSettings).collaboration.bots;
+      yield* settings.updateSettings({
+        collaboration: {
+          bots: {
+            ...bots,
+            alpha: { ...bots.alpha!, enabled: false },
+          },
+        },
+      });
+      yield* service.dispatch({
+        type: "thread.unarchive",
+        commandId: CommandId.make("unarchive-second-disabled"),
+        threadId: secondThreadId,
+      });
+      expect(
+        (yield* service.getThreadProjection(secondThreadId)).thread.botHomeChat,
+      ).toBeUndefined();
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -518,15 +544,25 @@ it.effect(
         });
         yield* service.dispatch({
           ...message,
+          commandId: CommandId.make("queue-old-second"),
+          messageId: MessageId.make("home-old-second"),
+          modelSelection: oldSelection,
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* service.dispatch({
+          ...message,
           commandId: CommandId.make("queue-edit"),
           messageId: MessageId.make("home-edit"),
           modelSelection: oldSelection,
           dispatchMode: { type: "queue_after_active" },
         });
         let pending = yield* service.getThreadProjection(threadId);
-        const [oldQueued, toEdit] = pending.runs.filter((run) => run.status === "queued");
+        const [oldQueued, oldQueuedSecond, toEdit] = pending.runs.filter(
+          (run) => run.status === "queued",
+        );
         expect(toEdit?.modelSelection).toEqual(oldSelection);
         expect(oldQueued?.modelSelection).toEqual(oldSelection);
+        expect(oldQueuedSecond?.modelSelection).toEqual(oldSelection);
 
         const settings = yield* ProviderReplayHarness.ReplaySettings;
         const bots = (yield* settings.getSettings).collaboration.bots;
@@ -577,6 +613,17 @@ it.effect(
         expect(old.status).toBe("starting");
         expect(old.modelSelection).toEqual(newSelection);
         yield* completeRun(old, "complete-old");
+        yield* service.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("deliver-old-second"),
+          threadId,
+        });
+        pending = yield* service.getThreadProjection(threadId);
+        const oldSecond = pending.runs.find((run) => run.id === oldQueuedSecond!.id)!;
+        expect(oldSecond.status).toBe("starting");
+        expect(oldSecond.modelSelection).toEqual(newSelection);
+        expect(oldSecond.queueHeld).not.toBe(true);
+        yield* completeRun(oldSecond, "complete-old-second");
         yield* service.dispatch({
           type: "queue.resume",
           commandId: CommandId.make("deliver-edited"),

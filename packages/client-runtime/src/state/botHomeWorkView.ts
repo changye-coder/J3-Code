@@ -121,26 +121,7 @@ function compareHomeThreadCandidates(
   );
 }
 
-function findHomeThreadId(
-  shells: ReadonlyArray<EnvironmentThreadShell>,
-  botId: BotId,
-): ThreadId | null {
-  let best: EnvironmentThreadShell | null = null;
-  for (const shell of shells) {
-    if (
-      shell.botId !== botId ||
-      !isBotHomeChatThread(shell) ||
-      shell.deletedAt !== null ||
-      shell.archivedAt !== null
-    ) {
-      continue;
-    }
-    if (best === null || compareHomeThreadCandidates(shell, best) < 0) best = shell;
-  }
-  return best?.id ?? null;
-}
-
-function compareSidebarBots(left: SidebarBot, right: SidebarBot): number {
+export function compareSidebarBots(left: SidebarBot, right: SidebarBot): number {
   const favorite = Number(right.bot.favorited) - Number(left.bot.favorited);
   if (favorite !== 0) return favorite;
   return (
@@ -168,40 +149,67 @@ function scratchProjectKeys(
 
 export function deriveSidebarBots(input: DeriveSidebarBotsInput): ReadonlyArray<SidebarBot> {
   if (!input.botModeEnabled) return [];
-  const shells = input.threadShells.filter((shell) => inEnvironment(input.environmentId, shell));
   const scratchKeys = scratchProjectKeys(input.projects, input.environmentId);
-  const entries: Array<SidebarBot> = [];
+  const accByBot = new Map<
+    BotId,
+    {
+      readonly bot: CollaborationBotProfile;
+      bestHome: EnvironmentThreadShell | null;
+      attentionCount: number;
+      workingCount: number;
+      latestActivityAt: string | null;
+      latestActivityMs: number;
+    }
+  >();
   for (const bot of Object.values(input.bots)) {
     if (!isFormalBot(bot)) continue;
-    const homeThreadId = findHomeThreadId(shells, bot.id);
-    let attentionCount = 0;
-    let workingCount = 0;
-    let latestActivityAt: string | null = null;
-    for (const shell of shells) {
-      if (
-        shell.botId !== bot.id ||
-        isBotHomeChatThread(shell) ||
-        scratchKeys.has(scopeKey(shell.environmentId, shell.projectId)) ||
-        shell.deletedAt !== null ||
-        shell.archivedAt !== null
-      ) {
-        continue;
-      }
-      // Attention wins over working, matching the sidebar's Working shelf and thread status order.
-      if (resolveThreadRequest(shell) !== null) attentionCount += 1;
-      else if (isThreadWorking(shell)) workingCount += 1;
-      if (parseTimestampMs(shell.updatedAt) > parseTimestampMs(latestActivityAt)) {
-        latestActivityAt = shell.updatedAt;
-      }
-    }
-    entries.push({
-      botId: bot.id,
+    accByBot.set(bot.id, {
       bot,
-      homeThreadId,
-      attentionCount,
-      workingCount,
-      totalActiveWorkCount: attentionCount + workingCount,
-      latestActivityAt,
+      bestHome: null,
+      attentionCount: 0,
+      workingCount: 0,
+      latestActivityAt: null,
+      latestActivityMs: Number.NEGATIVE_INFINITY,
+    });
+  }
+  if (accByBot.size === 0) return [];
+  for (const shell of input.threadShells) {
+    if (
+      shell.botId == null ||
+      shell.deletedAt !== null ||
+      shell.archivedAt !== null ||
+      !inEnvironment(input.environmentId, shell)
+    ) {
+      continue;
+    }
+    const acc = accByBot.get(shell.botId);
+    if (acc === undefined) continue;
+    if (isBotHomeChatThread(shell)) {
+      if (acc.bestHome === null || compareHomeThreadCandidates(shell, acc.bestHome) < 0) {
+        acc.bestHome = shell;
+      }
+      continue;
+    }
+    if (scratchKeys.has(scopeKey(shell.environmentId, shell.projectId))) continue;
+    // Attention wins over working, matching the sidebar's Working shelf and thread status order.
+    if (resolveThreadRequest(shell) !== null) acc.attentionCount += 1;
+    else if (isThreadWorking(shell)) acc.workingCount += 1;
+    const updatedMs = parseTimestampMs(shell.updatedAt);
+    if (updatedMs > acc.latestActivityMs) {
+      acc.latestActivityMs = updatedMs;
+      acc.latestActivityAt = shell.updatedAt;
+    }
+  }
+  const entries: Array<SidebarBot> = [];
+  for (const [botId, acc] of accByBot) {
+    entries.push({
+      botId,
+      bot: acc.bot,
+      homeThreadId: acc.bestHome?.id ?? null,
+      attentionCount: acc.attentionCount,
+      workingCount: acc.workingCount,
+      totalActiveWorkCount: acc.attentionCount + acc.workingCount,
+      latestActivityAt: acc.latestActivityAt,
     });
   }
   return entries.sort(compareSidebarBots);

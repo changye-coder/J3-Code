@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  compareSidebarBots,
   deriveSidebarBots,
   type SidebarBot,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
@@ -254,6 +255,7 @@ export function SidebarBotsSection(props: {
     reportFailure: false,
   });
   const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const latestOpenRequestRef = useRef(0);
   const [openPendingKeys, setOpenPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const resetPendingKeys = useBotHomeResetStore((state) => state.pendingKeys);
   const [resetTarget, setResetTarget] = useState<SidebarBotEntry | null>(null);
@@ -299,6 +301,7 @@ export function SidebarBotsSection(props: {
   const handleOpen = useStableCallback(
     (entry: SidebarBotEntry, options?: { readonly openWorkPanel?: boolean }) => {
       const openWorkPanel = options?.openWorkPanel === true;
+      const requestId = ++latestOpenRequestRef.current;
       if (entry.item.homeThreadId !== null) {
         navigateToThread(entry.environmentId, entry.item.homeThreadId, openWorkPanel);
         return;
@@ -315,7 +318,9 @@ export function SidebarBotsSection(props: {
         inFlightKeysRef.current.delete(key);
         setPending(key, false);
         if (result._tag === "Success") {
-          navigateToThread(entry.environmentId, result.value.threadId, openWorkPanel);
+          if (latestOpenRequestRef.current === requestId) {
+            navigateToThread(entry.environmentId, result.value.threadId, openWorkPanel);
+          }
         } else if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
           toastManager.add({
@@ -402,6 +407,16 @@ export function SidebarBotsSection(props: {
       });
     }
   }
+
+  entries.sort(
+    (left, right) =>
+      compareSidebarBots(left.item, right.item) ||
+      (left.environmentId < right.environmentId
+        ? -1
+        : left.environmentId > right.environmentId
+          ? 1
+          : 0),
+  );
 
   const primaryBotEnvironmentId = enabledEnvironments[0]!;
   const showEnvironmentLabel = enabledEnvironments.length > 1;

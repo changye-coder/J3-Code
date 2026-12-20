@@ -150,13 +150,28 @@ const makeThreadsLayer = (state: FakeThreadState) =>
   Layer.succeed(
     ThreadManagementService.ThreadManagementService,
     ThreadManagementService.ThreadManagementService.of({
-      getShellSnapshot: () =>
-        Effect.sync(() => ({
-          schemaVersion: 1,
-          snapshotSequence: 0,
-          threads: [...state.shells],
-          archivedThreads: [],
-        })),
+      listActiveShellIndex: () =>
+        Effect.sync(() =>
+          state.shells
+            .filter((shell) => shell.deletedAt === null && shell.archivedAt === null)
+            .map((shell) => ({
+              id: shell.id,
+              projectId: shell.projectId,
+              botHomeChat: shell.botHomeChat,
+            })),
+        ),
+      getShellSnapshot: (options?: { readonly threadIds?: ReadonlyArray<ThreadId> }) =>
+        Effect.sync(() => {
+          const allowed = options?.threadIds ? new Set(options.threadIds) : null;
+          return {
+            schemaVersion: 1,
+            snapshotSequence: 0,
+            threads: allowed
+              ? state.shells.filter((shell) => allowed.has(shell.id))
+              : [...state.shells],
+            archivedThreads: [],
+          };
+        }),
       getThreadRecords: (threadId: string) =>
         Effect.sync(() => {
           state.recordPolls = (state.recordPolls ?? 0) + 1;
@@ -254,17 +269,15 @@ const makeServiceLayer = (input: {
   >;
 }) => {
   const { state } = input;
-  const layer = BotHomeThreadService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ServerSettings.layerTest(input.settings),
-        makeFoldersLayer(state),
-        makeThreadsLayer(state),
-        makeIdsLayer(state),
-      ),
-    ),
+  const deps = Layer.mergeAll(
+    ServerSettings.layerTest(input.settings),
+    makeFoldersLayer(state),
+    makeThreadsLayer(state),
+    makeIdsLayer(state),
   );
-  return input.extra === undefined ? layer : Layer.merge(layer, input.extra);
+  return BotHomeThreadService.layer.pipe(
+    Layer.provide(input.extra === undefined ? deps : Layer.merge(deps, input.extra)),
+  );
 };
 
 const providerSnapshot = {

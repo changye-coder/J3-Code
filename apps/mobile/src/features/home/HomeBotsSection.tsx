@@ -65,6 +65,7 @@ export function HomeBotsSection(props: {
     reportFailure: false,
   });
   const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const latestOpenRequestRef = useRef(0);
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
 
   const setPending = (key: string, pending: boolean) => {
@@ -77,6 +78,7 @@ export function HomeBotsSection(props: {
   };
 
   const openBot = (entry: HomeBotEntry) => {
+    const requestId = ++latestOpenRequestRef.current;
     if (entry.item.homeThreadId !== null) {
       props.onOpenThread({
         environmentId: String(entry.environmentId),
@@ -97,10 +99,12 @@ export function HomeBotsSection(props: {
       inFlightKeysRef.current.delete(key);
       setPending(key, false);
       if (result._tag === "Success") {
-        props.onOpenThread({
-          environmentId: String(entry.environmentId),
-          threadId: String(result.value.threadId),
-        });
+        if (latestOpenRequestRef.current === requestId) {
+          props.onOpenThread({
+            environmentId: String(entry.environmentId),
+            threadId: String(result.value.threadId),
+          });
+        }
       } else if (!isAtomCommandInterrupted(result)) {
         Dialog.alert(
           gt`Could not open Bot Home Chat`,
