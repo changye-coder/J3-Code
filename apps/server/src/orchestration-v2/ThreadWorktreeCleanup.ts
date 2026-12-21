@@ -112,6 +112,7 @@ const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
         .pipe(Effect.mapError(inspectFailure))),
     ];
     const allowed = new Set(threadIds);
+    const cache = reclamation.createCache();
     const candidates = new Map<string, WorktreeReclamationCandidate>();
     for (const id of threadIds) {
       const thread =
@@ -120,7 +121,7 @@ const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
           : yield* projections.findThread(id).pipe(Effect.mapError(inspectFailure));
       if (thread === null || thread.deletedAt !== null) continue;
       const candidate = yield* reclamation
-        .candidate(thread, allowed)
+        .candidate(thread, allowed, cache)
         .pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not preview a thread worktree", cause).pipe(Effect.as(null)),
@@ -242,6 +243,16 @@ const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
     const refresh = new Set<string>();
     const worktrees: WorktreeReclamationOutcome[] = [];
     const visited = new Set<string>();
+    const bindingCache = reclamation.createCache();
+    const deletedBindings =
+      input.worktrees.length === 0
+        ? []
+        : yield* Effect.forEach(deleted, (thread) =>
+            reclamation.binding(thread, bindingCache).pipe(
+              Effect.orElseSucceed(() => null),
+              Effect.map((binding) => ({ thread, binding })),
+            ),
+          );
     const ownerCommandId = (threadId: ThreadId) =>
       threadId === input.threadId
         ? input.commandId
@@ -252,8 +263,7 @@ const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
       visited.add(visitKey);
       const outcome = yield* Effect.gen(function* () {
         const owners: OrchestrationV2AppThread[] = [];
-        for (const thread of deleted) {
-          const binding = yield* reclamation.binding(thread);
+        for (const { thread, binding } of deletedBindings) {
           if (binding !== null && path.relative(binding.target, expected.path) === "")
             owners.push(thread);
         }

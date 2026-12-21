@@ -28,6 +28,23 @@ import { withWorkspaceLease } from "./workspaceLease.ts";
 type Checkout = WorktreeReclamationCandidate["checkouts"][number];
 type BranchOutcome = WorktreeReclamationOutcome["branches"][number];
 
+interface OccupiedSnapshot {
+  readonly projectPaths: ReadonlyArray<string>;
+  readonly threadWorktrees: ReadonlyArray<{
+    readonly threadId: ThreadId;
+    readonly canonicalPath: string;
+  }>;
+  readonly folderEntries: ReadonlyArray<{
+    readonly root: string;
+    readonly paths: ReadonlyArray<string>;
+  }>;
+}
+
+export interface ReclamationCache {
+  readonly canonicalByResolved: Map<string, string>;
+  occupied?: OccupiedSnapshot | undefined;
+}
+
 export const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -42,19 +59,30 @@ export const make = Effect.gen(function* () {
   const vcsStatus = yield* VcsStatus.VcsStatusBroadcaster;
   const isManaged = yield* makeIsManagedWorktreePath;
 
+  const createCache = (): ReclamationCache => ({
+    canonicalByResolved: new Map(),
+  });
+
   const canonical = Effect.fn("WorktreeReclamation.canonical")(function* (
     target: string,
+    cache?: ReclamationCache,
   ): Effect.fn.Return<string> {
     const resolved = path.resolve(target);
-    return yield* fs.realPath(resolved).pipe(
+    const cached = cache?.canonicalByResolved.get(resolved);
+    if (cached !== undefined) return cached;
+    const real = yield* fs.realPath(resolved).pipe(
       Effect.catchReason("PlatformError", "NotFound", () => {
         const parent = path.dirname(resolved);
         return parent === resolved
           ? Effect.succeed(resolved)
-          : Effect.map(canonical(parent), (real) => path.join(real, path.basename(resolved)));
+          : Effect.map(canonical(parent, cache), (parentReal) =>
+              path.join(parentReal, path.basename(resolved)),
+            );
       }),
       Effect.orElseSucceed(() => resolved),
     );
+    cache?.canonicalByResolved.set(resolved, real);
+    return real;
   });
 
   const contains = (root: string, target: string) => {
@@ -139,38 +167,41 @@ export const make = Effect.gen(function* () {
 
   const binding = Effect.fn("WorktreeReclamation.binding")(function* (
     thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath">,
+    cache?: ReclamationCache,
   ) {
     if (thread.worktreePath === null || !path.isAbsolute(thread.worktreePath)) return null;
-    const target = yield* canonical(thread.worktreePath);
-    const realParent = yield* canonical(path.dirname(thread.worktreePath));
+    const target = yield* canonical(thread.worktreePath, cache);
+    const realParent = yield* canonical(path.dirname(thread.worktreePath), cache);
     if (!samePath(target, path.join(realParent, path.basename(thread.worktreePath)))) return null;
     const project = yield* projects.get(thread.projectId, { includeDeleted: true });
     if (Option.isNone(project)) return null;
-    const projectRoot = yield* canonical(project.value.workspaceRoot);
+    const projectRoot = yield* canonical(project.value.workspaceRoot, cache);
     const projectPaths = [
       projectRoot,
-      ...(yield* Effect.forEach(project.value.trackedFolders, (folder) => canonical(folder.path))),
+      ...(yield* Effect.forEach(project.value.trackedFolders, (folder) =>
+        canonical(folder.path, cache),
+      )),
     ];
     if (projectPaths.some((occupied) => contains(target, occupied))) return null;
     const candidate = yield* folders.find(target);
     let folder: TaskFolder | null = null;
     if (candidate !== null) {
       if (
-        !samePath(target, yield* canonical(candidate.projectPath)) &&
-        !samePath(target, yield* canonical(candidate.root))
+        !samePath(target, yield* canonical(candidate.projectPath, cache)) &&
+        !samePath(target, yield* canonical(candidate.root, cache))
       )
         return null;
       if (
         candidate.projectId !== thread.projectId ||
-        !samePath(projectRoot, yield* canonical(candidate.projectRoot))
+        !samePath(projectRoot, yield* canonical(candidate.projectRoot, cache))
       )
         return null;
       folder = candidate;
     }
     if (folder === null && !(yield* isManaged(target))) return null;
     return {
-      target: folder === null ? target : yield* canonical(folder.projectPath),
-      root: folder === null ? target : yield* canonical(folder.root),
+      target: folder === null ? target : yield* canonical(folder.projectPath, cache),
+      root: folder === null ? target : yield* canonical(folder.root, cache),
       folder,
       projectRoot,
     };
@@ -229,34 +260,67 @@ export const make = Effect.gen(function* () {
     return null;
   });
 
+  const loadOccupiedSnapshot = Effect.fn("WorktreeReclamation.loadOccupiedSnapshot")(function* (
+    cache?: ReclamationCache,
+  ) {
+    if (cache?.occupied !== undefined) return cache.occupied;
+    const projectPaths: string[] = [];
+    for (const project of yield* projects.listShells()) {
+      for (const raw of [
+        project.workspaceRoot,
+        ...(project.trackedFolders ?? []).map((folder) => folder.path),
+      ]) {
+        projectPaths.push(yield* canonical(raw, cache));
+      }
+    }
+    const threadWorktrees: Array<{
+      readonly threadId: ThreadId;
+      readonly canonicalPath: string;
+    }> = [];
+    for (const row of yield* projections.getThreadWorktreePaths({ includeArchived: true })) {
+      threadWorktrees.push({
+        threadId: row.threadId,
+        canonicalPath: yield* canonical(row.worktreePath, cache),
+      });
+    }
+    const folderEntries: Array<{
+      readonly root: string;
+      readonly paths: ReadonlyArray<string>;
+    }> = [];
+    for (const folder of yield* folderStore.list) {
+      const otherRoot = yield* canonical(folder.root, cache);
+      const paths = yield* Effect.forEach(
+        [otherRoot, folder.projectPath, ...folder.repositories.map((repo) => repo.worktreePath)],
+        (entry) => canonical(entry, cache),
+      );
+      folderEntries.push({ root: otherRoot, paths });
+    }
+    const snapshot: OccupiedSnapshot = { projectPaths, threadWorktrees, folderEntries };
+    if (cache !== undefined) cache.occupied = snapshot;
+    return snapshot;
+  });
+
   const blocked = Effect.fn("WorktreeReclamation.blocked")(function* (
     root: string,
     guardedPaths: ReadonlyArray<string>,
     allowed: ReadonlySet<ThreadId>,
+    cache?: ReclamationCache,
   ) {
-    for (const project of yield* projects.listShells()) {
-      const occupied = yield* Effect.forEach(
-        [project.workspaceRoot, ...(project.trackedFolders ?? []).map((folder) => folder.path)],
-        canonical,
-      );
-      if (occupied.some((other) => guardedPaths.some((target) => contains(target, other)))) {
+    const occupied = yield* loadOccupiedSnapshot(cache);
+    if (
+      occupied.projectPaths.some((other) => guardedPaths.some((target) => contains(target, other)))
+    ) {
+      return true;
+    }
+    for (const row of occupied.threadWorktrees) {
+      if (allowed.has(row.threadId)) continue;
+      if (guardedPaths.some((target) => overlaps(target, row.canonicalPath))) return true;
+    }
+    for (const folder of occupied.folderEntries) {
+      if (samePath(root, folder.root)) continue;
+      if (folder.paths.some((other) => guardedPaths.some((target) => overlaps(target, other)))) {
         return true;
       }
-    }
-    for (const row of yield* projections.getThreadWorktreePaths({ includeArchived: true })) {
-      if (allowed.has(row.threadId)) continue;
-      const occupied = yield* canonical(row.worktreePath);
-      if (guardedPaths.some((target) => overlaps(target, occupied))) return true;
-    }
-    for (const folder of yield* folderStore.list) {
-      const otherRoot = yield* canonical(folder.root);
-      if (samePath(root, otherRoot)) continue;
-      const occupied = yield* Effect.forEach(
-        [otherRoot, folder.projectPath, ...folder.repositories.map((repo) => repo.worktreePath)],
-        canonical,
-      );
-      if (occupied.some((other) => guardedPaths.some((target) => overlaps(target, other))))
-        return true;
     }
     return false;
   });
@@ -264,8 +328,9 @@ export const make = Effect.gen(function* () {
   const candidate = Effect.fn("WorktreeReclamation.candidate")(function* (
     thread: OrchestrationV2AppThread,
     allowed: ReadonlySet<ThreadId>,
+    cache?: ReclamationCache,
   ) {
-    const workspace = yield* binding(thread);
+    const workspace = yield* binding(thread, cache);
     if (workspace === null) return null;
     const { folder, target, root, projectRoot } = workspace;
     const sources =
@@ -279,9 +344,9 @@ export const make = Effect.gen(function* () {
           ];
     const guardedPaths = [
       root,
-      ...(yield* Effect.forEach(sources, (repo) => canonical(repo.worktreePath))),
+      ...(yield* Effect.forEach(sources, (repo) => canonical(repo.worktreePath, cache))),
     ];
-    if (yield* blocked(root, guardedPaths, allowed)) return null;
+    if (yield* blocked(root, guardedPaths, allowed, cache)) return null;
     const serverSettings = yield* settings.getSettings;
     const prefix = resolveProjectSettings(serverSettings, thread.projectId).settings
       .branchNamePrefix;
@@ -509,5 +574,5 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return { binding, candidate, canonical, reclaim, refresh };
+  return { binding, candidate, canonical, createCache, reclaim, refresh };
 });

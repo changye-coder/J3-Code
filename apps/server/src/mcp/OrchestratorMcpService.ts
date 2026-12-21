@@ -1586,6 +1586,8 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const capabilityRefreshes = yield* FiberMap.make<string>();
+  const UNHEALTHY_CAPABILITY_PROBE_COOLDOWN_MS = 60_000;
+  const lastUnhealthyProbeAt = new Map<ProviderInstanceId, number>();
   const delegationDispatches = yield* KeyedLock.make<CommandId>();
   // Receipts persist the selected instance. The original instance is response metadata for this server session.
   const routedDelegations = new Map<NodeId, ProviderInstanceId>();
@@ -3664,18 +3666,38 @@ const make = Effect.gen(function* () {
         }
       }
       const cachedProviders = yield* loadProviders;
-      // Periodic health checks need a client lease, so a headless or peer-driven host re-probes here.
+      const probeNowMs = yield* Clock.currentTimeMillis;
+      for (const provider of cachedProviders) {
+        if (provider.status !== "error" && provider.auth.status !== "unauthenticated") {
+          lastUnhealthyProbeAt.delete(provider.instanceId);
+        } else if (input.refresh === true) {
+          lastUnhealthyProbeAt.set(provider.instanceId, probeNowMs);
+        }
+      }
+      // Periodic health checks need a client lease, so a headless or peer-driven host re-probes here,
+      // rate-limited per instance so offline/signed-out providers do not block every capabilities call.
       const unhealthy =
         input.refresh === true
           ? []
-          : cachedProviders.filter(
-              (provider) =>
-                provider.enabled &&
-                provider.installed &&
-                (provider.status === "error" || provider.auth.status === "unauthenticated") &&
-                enabledForCaller(provider) &&
-                orchestrationCapableInstanceIds.has(provider.instanceId),
-            );
+          : cachedProviders.filter((provider) => {
+              if (
+                !provider.enabled ||
+                !provider.installed ||
+                (provider.status !== "error" && provider.auth.status !== "unauthenticated") ||
+                !enabledForCaller(provider) ||
+                !orchestrationCapableInstanceIds.has(provider.instanceId)
+              ) {
+                return false;
+              }
+              const lastProbe = lastUnhealthyProbeAt.get(provider.instanceId);
+              return (
+                lastProbe === undefined ||
+                probeNowMs - lastProbe >= UNHEALTHY_CAPABILITY_PROBE_COOLDOWN_MS
+              );
+            });
+      for (const provider of unhealthy) {
+        lastUnhealthyProbeAt.set(provider.instanceId, probeNowMs);
+      }
       yield* Effect.forEach(
         unhealthy,
         (provider) => providerRegistry.refreshInstance(provider.instanceId),

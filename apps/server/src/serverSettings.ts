@@ -1591,11 +1591,11 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const updateAndPersistSettings = (
+  const updateAndPersistSettings = Effect.fn("ServerSettings.updateAndPersistSettings")(function* (
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
-    writeSemaphore.withPermits(1)(
+  ) {
+    const { next, resolved } = yield* writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
         if (Option.isSome(parseFailure)) {
@@ -1673,33 +1673,38 @@ const make = Effect.gen(function* () {
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
-        yield* profiles.notify(next);
         yield* emitChange(resolved);
-        return resolved;
+        return { next, resolved };
       }),
     );
+    yield* profiles.notify(next);
+    return resolved;
+  });
 
   const withSettingsSnapshot: ServerSettingsService["Service"]["withSettingsSnapshot"] = (use) =>
     writeSemaphore.withPermits(1)(getMaterializedSettings.pipe(Effect.flatMap(use)));
 
   // Changes carry secrets read under the lock, so a late consumer can't pair them with a later save.
-  const revalidateAndEmit = writeSemaphore.withPermits(1)(
-    Effect.gen(function* () {
-      const { settings, parseFailure } = yield* reloadSettings;
-      if (Option.isNone(parseFailure)) yield* profiles.notify(settings);
-      const value = yield* getMaterializedSettings.pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("failed to materialize settings secrets", {
-            operation: error.operation,
-            providerInstanceId: error.providerInstanceId,
-            environmentVariable: error.environmentVariable,
-            cause: error.cause,
-          }).pipe(Effect.as(toEffective(settings))),
-        ),
-      );
-      yield* emitChange(value);
-    }),
-  );
+  const revalidateAndEmit = Effect.gen(function* () {
+    const notifySettings = yield* writeSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const { settings, parseFailure } = yield* reloadSettings;
+        const value = yield* getMaterializedSettings.pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("failed to materialize settings secrets", {
+              operation: error.operation,
+              providerInstanceId: error.providerInstanceId,
+              environmentVariable: error.environmentVariable,
+              cause: error.cause,
+            }).pipe(Effect.as(toEffective(settings))),
+          ),
+        );
+        yield* emitChange(value);
+        return Option.isNone(parseFailure) ? settings : undefined;
+      }),
+    );
+    if (notifySettings !== undefined) yield* profiles.notify(notifySettings);
+  });
 
   // `ready` completes once the watch is registered, or once it fails to be.
   const watchFileChanges = (filePath: string, ready: Deferred.Deferred<void>) => {

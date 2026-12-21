@@ -349,7 +349,21 @@ const make = Effect.gen(function* () {
     input: BotGetProfileContentInput,
     personal = true,
   ) {
-    const profile = personal ? yield* getProfileContent(input) : undefined;
+    const profile = personal
+      ? yield* lock(input.botId)(
+          Effect.gen(function* () {
+            const bot = yield* authorize(input);
+            if (bot?.memoryMode !== "persistent") return undefined;
+            const files = profilePaths(input);
+            const global = yield* read(files.global);
+            const project = yield* read(files.project);
+            return {
+              globalMemoryUpdatedAt: global.updatedAt,
+              projectMemoryUpdatedAt: project.updatedAt,
+            };
+          }),
+        )
+      : undefined;
     const sharedMemory =
       input.projectId === undefined
         ? undefined
@@ -443,38 +457,48 @@ const make = Effect.gen(function* () {
     );
   });
   let known: ReadonlySet<string> | undefined;
+  const reconcileSemaphore = Semaphore.makeUnsafe(1);
   const reconcile = Effect.fn("BotMemoryService.reconcile")(function* (
     bots: Readonly<Record<string, CollaborationBotProfile>>,
   ) {
-    const profiles = yield* checked("profiles");
-    const ids =
-      known ??
-      new Set(
-        yield* fs.readDirectory(profiles).pipe(
-          Effect.catchIf(
-            (e) => e.reason._tag === "NotFound",
-            () => Effect.succeed([]),
-          ),
-          Effect.mapError(ioError),
-        ),
-      );
-    const next = new Set(Object.keys(bots));
-    for (const id of ids) {
-      if (next.has(id) || !isBotId(id) || !validId(id)) continue;
-      yield* lock(id)(
-        Effect.gen(function* () {
-          for (const key of receipts.keys()) if (key.startsWith(id + "\0")) receipts.delete(key);
-          const dir = yield* checked("profiles", id);
-          if (!(yield* fs.exists(dir)) || (yield* fs.stat(dir)).type !== "Directory") return;
-          for (const file of versionsByFile.keys())
-            if (file.startsWith(dir + path.sep)) versionsByFile.delete(file);
-          yield* fs
-            .remove(dir, { recursive: true, force: true })
-            .pipe(retryWindowsRenameLock(platform));
-        }),
-      ).pipe(Effect.ignore({ log: true }));
-    }
-    known = next;
+    yield* reconcileSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const latestBots = yield* settings.getSettings.pipe(
+          Effect.map((current) => current.collaboration.bots),
+          Effect.orElseSucceed(() => bots),
+        );
+        const profiles = yield* checked("profiles");
+        const ids =
+          known ??
+          new Set(
+            yield* fs.readDirectory(profiles).pipe(
+              Effect.catchIf(
+                (e) => e.reason._tag === "NotFound",
+                () => Effect.succeed([]),
+              ),
+              Effect.mapError(ioError),
+            ),
+          );
+        const next = new Set(Object.keys(latestBots));
+        for (const id of ids) {
+          if (next.has(id) || !isBotId(id) || !validId(id)) continue;
+          yield* lock(id)(
+            Effect.gen(function* () {
+              for (const key of receipts.keys())
+                if (key.startsWith(id + "\0")) receipts.delete(key);
+              const dir = yield* checked("profiles", id);
+              if (!(yield* fs.exists(dir)) || (yield* fs.stat(dir)).type !== "Directory") return;
+              for (const file of versionsByFile.keys())
+                if (file.startsWith(dir + path.sep)) versionsByFile.delete(file);
+              yield* fs
+                .remove(dir, { recursive: true, force: true })
+                .pipe(retryWindowsRenameLock(platform));
+            }),
+          ).pipe(Effect.ignore({ log: true }));
+        }
+        known = next;
+      }),
+    );
   });
   if (settings.observeBotProfiles)
     yield* settings
