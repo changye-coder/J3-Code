@@ -1,0 +1,188 @@
+name: Build Custom Linux Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Linux architecture
+        required: true
+        default: x64
+        type: choice
+        options:
+          - x64
+          - arm64
+      target:
+        description: Artifact target (AppImage builds both AppImage and deb)
+        required: true
+        default: AppImage
+        type: choice
+        options:
+          - AppImage
+          - deb
+      build_version:
+        description: Desktop version override (defaults to apps/desktop/package.json)
+        required: false
+        default: ""
+        type: string
+      create_release:
+        description: Also attach the installers to a new GitHub Release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-installer:
+    name: Build Linux Installer (${{ inputs.arch }} / ${{ inputs.target }})
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    env:
+      BUILD_ARCH: ${{ inputs.arch }}
+      BUILD_TARGET: ${{ inputs.target }}
+      RUST_TARGET: ${{ inputs.arch == 'arm64' && 'aarch64-unknown-linux-gnu' || 'x86_64-unknown-linux-gnu' }}
+      T3CODE_TELEMETRY_ENABLED: "false"
+      T3CODE_OTEL_SDK_DISABLED: "true"
+      DO_NOT_TRACK: "1"
+      CI: "1"
+    steps:
+      # actions/checkout runs `git submodule foreach --recursive` during credential
+      # cleanup even with submodules disabled, which fails on orphaned gitlinks in .repos/.
+      - name: Checkout
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          auth_header="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\r\n')"
+          echo "::add-mask::${auth_header}"
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git -c "http.${GITHUB_SERVER_URL}/.extraheader=AUTHORIZATION: basic ${auth_header}" \
+            fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Resolve package cache path
+        id: package_cache_path
+        shell: bash
+        run: echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.package_cache_path.outputs.path }}
+          key: linux-installer-packages-${{ inputs.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        shell: bash
+        run: vp install
+
+      - name: Ensure Electron runtime is installed
+        shell: bash
+        run: vp run --filter "@t3tools/desktop" ensure:electron
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install Linux desktop build libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get install -y imagemagick
+          fi
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: ${{ env.RUST_TARGET }}
+
+      - name: Record Rust version
+        id: rust
+        shell: bash
+        run: echo "version=$(rustc --version)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Rust native targets
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/resource-monitor/target
+            native/kde-snap-shot/target
+            native/hyprland-snap-shot/target
+          key: linux-native-${{ env.RUST_TARGET }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/config.toml', 'native/resource-monitor/Cargo.*', 'native/resource-monitor/build.rs', 'native/resource-monitor/src/**', 'native/kde-snap-shot/Cargo.*', 'native/kde-snap-shot/src/**', 'native/hyprland-snap-shot/Cargo.*', 'native/hyprland-snap-shot/src/**', 'native/hyprland-snap-shot/protocols/**') }}
+          restore-keys: linux-native-${{ env.RUST_TARGET }}-${{ steps.rust.outputs.version }}-
+
+      - name: Cache Linux packaging tool archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/electron-builder/appimage@*/appimage-tools-runtime-*.tar.gz
+            ~/.cache/electron-builder/fpm@*/fpm-*.7z
+            ~/.cache/electron-builder/7zip@*/7zip-linux-*.tar.gz
+          key: electron-builder-linux-tools-${{ inputs.arch }}-${{ hashFiles('node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/linux.js', 'node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/7zip.js') }}
+
+      - name: Build Linux desktop artifacts
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ inputs.build_version }}
+        run: |
+          set -euo pipefail
+          args=(--platform linux --target "$BUILD_TARGET" --arch "$BUILD_ARCH" --verbose)
+          if [[ -n "$BUILD_VERSION" ]]; then
+            args+=(--build-version "$BUILD_VERSION")
+          fi
+          node scripts/build-desktop-artifact.ts "${args[@]}"
+
+      - name: Verify and list Linux artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release/*.AppImage release/*.deb)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::Expected at least one .AppImage or .deb artifact in release/."
+            ls -la release/ || true
+            exit 1
+          fi
+          ls -lh "${files[@]}"
+          sha256sum "${files[@]}"
+
+      - name: Upload Linux installer artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-installer-${{ inputs.arch }}
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Publish GitHub Release (optional)
+        if: ${{ inputs.create_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release/*.AppImage release/*.deb)
+          timestamp="$(date -u +%Y%m%d-%H%M%S)"
+          short_sha="${GITHUB_SHA:0:7}"
+          tag="linux-${BUILD_ARCH}-${timestamp}-${short_sha}-r${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --latest=false \
+            --title "Custom Linux Installer ($tag)" \
+            --notes "Linux ${BUILD_ARCH} (${BUILD_TARGET}) desktop installers built from commit ${GITHUB_SHA}."

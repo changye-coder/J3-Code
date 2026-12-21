@@ -1,4 +1,5 @@
 import { ActiveNewTaskContext } from "../../state/active-new-task";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
@@ -280,7 +281,7 @@ export function NewTaskFlowProvider(
       },
       messages,
     ),
-    threads,
+    threads: threads.filter((thread) => !isBotHomeChatThread(thread)),
     pendingTasks: [],
     projectSortOrder: "updated_at",
   });

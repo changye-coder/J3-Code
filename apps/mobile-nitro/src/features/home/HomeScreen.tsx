@@ -16,6 +16,7 @@ import {
   type ThreadListV2ThreadListItem,
 } from "@t3tools/client-runtime/state/thread-list";
 import { computeThreadMoveAvailability } from "@t3tools/client-runtime/state/thread-order";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import {
   areAllVisibleThreadsSelected,
   beginThreadSelectionDelete,
@@ -547,7 +548,10 @@ function ChatsContent() {
       : steadyNavigationThreadShellsAtom,
   );
   const launching = useAtomValue(launchingChatsAtom);
-  const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const threads = useMemo(
+    () => withLaunchingThreads(shells, launching).filter((thread) => !isBotHomeChatThread(thread)),
+    [shells, launching],
+  );
   const allPendingTasks = useAtomValue(pendingTasksAtom);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom);

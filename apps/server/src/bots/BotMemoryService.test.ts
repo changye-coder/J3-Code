@@ -105,6 +105,7 @@ it.effect("keeps the identity prefix stable and reports only unseen changes once
     });
     yield* service.updateProjectMemory({ projectId, content: "shared", mode: "replace" });
     const fresh = yield* service.prompt("a", bot, projectId, true);
+    expect(fresh).not.toContain("Projects you can work with");
     expect(fresh).toMatch(
       /<j3_bot_identity>.*voice.*personal.*local.*shared.*review.*<\/j3_bot_identity>/s,
     );
@@ -318,5 +319,358 @@ it.effect("rejects an intermediate directory link for reads, writes and cleanup"
       collaboration: { bots: { alpha: null } },
     });
     expect(yield* fs.readFileString(file)).toBe("safe");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("injects SOUL, global memory and a compact project directory for Bot Home Chat", () =>
+  Effect.gen(function* () {
+    const service = yield* BotMemoryService.BotMemoryService;
+    yield* service.updateProfileContent({
+      ...profile,
+      soul: "home-soul",
+      globalMemory: "home-global",
+      projectMemory: "secret-local",
+    });
+    yield* service.updateProjectMemory({ projectId, content: "secret-shared", mode: "replace" });
+    const projects = Array.from({ length: 30 }, (_, index) => ({
+      projectId: ProjectId.make(`project-${String(index).padStart(2, "0")}`),
+      title: `Project ${String(index).padStart(2, "0")}`,
+      updatedAt: `2026-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+    })).reverse();
+    const prompt = yield* service.prompt("home", bot, undefined, true, 1, {
+      homeChat: true,
+      projects,
+    });
+    expect(prompt).toContain("<j3_bot_identity>");
+    expect(prompt).toContain("home-soul");
+    expect(prompt).toContain("home-global");
+    expect(prompt).not.toContain("secret-local");
+    expect(prompt).not.toContain("secret-shared");
+    expect(prompt).not.toContain("Project MEMORY");
+    expect(prompt).not.toContain("Shared project MEMORY");
+    expect(prompt).toContain("project-29: Project 29");
+    expect(prompt).toContain("project-05: Project 05");
+    expect(prompt).not.toContain("project-04: Project 04");
+    expect(prompt).toContain("... and 5 more projects");
+    expect(prompt).toContain("pass projectId with bot_project or project_shared");
+    expect(prompt).toContain("pass projectId to t3_bot_memory_read");
+    expect(prompt).not.toContain("bot_project for this project");
+
+    const empty = yield* service.prompt("home-empty", bot, undefined, true, 1, {
+      homeChat: true,
+      projects: [],
+    });
+    expect(empty).toContain("No projects are available yet");
+    expect(empty).toContain("Use bot_global");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "tracks cross-project memory versions in both directions without rewriting the identity prefix",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* BotMemoryService.BotMemoryService;
+      const otherProject = ProjectId.make("project-two");
+      yield* service.updateProfileContent({
+        ...profile,
+        soul: "voice",
+        globalMemory: "global",
+        projectId,
+        projectMemory: "local",
+      });
+      yield* service.updateProjectMemory({ projectId, mode: "replace", content: "shared" });
+
+      const homeFresh = yield* service.prompt("home", bot, undefined, true, 1, {
+        homeChat: true,
+        projects: [],
+      });
+      const trackedProfile = yield* service.getProfileContent({ botId: bot.id, projectId });
+      const trackedShared = yield* service.getProjectMemory({ projectId });
+      service.markSeen("home", "bot_project", trackedProfile.projectMemoryUpdatedAt, projectId);
+      service.markSeen("home", "project_shared", trackedShared.updatedAt, projectId);
+
+      // A project thread changes the project memories.
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId,
+        projectMemory: "revised by project",
+      });
+      yield* service.updateProjectMemory({
+        projectId,
+        mode: "replace",
+        content: "shared revised",
+      });
+      const homeNote = yield* service.prompt("home", bot, undefined, false, 2, {
+        homeChat: true,
+      });
+      expect(homeNote).toContain("bot_project (project-one) at ");
+      expect(homeNote).toContain("project_shared (project-one) at ");
+      expect(homeNote).not.toContain("project-two");
+      expect(homeNote).not.toContain("<j3_bot_identity>");
+      expect(yield* service.prompt("home", bot, undefined, false, 3, { homeChat: true })).toBe("");
+      // The established first-turn prefix stays exactly what it was.
+      const homeAgain = yield* service.prompt("home-fresh-2", bot, undefined, true, 1, {
+        homeChat: true,
+        projects: [],
+      });
+      expect(homeAgain).toBe(
+        yield* service.prompt("home-fresh-3", bot, undefined, true, 1, {
+          homeChat: true,
+          projects: [],
+        }),
+      );
+      expect(homeFresh).toBe(homeAgain);
+
+      // A project thread tracks its own memories and sees the Home Chat's writes.
+      yield* service.prompt("project-session", bot, projectId, true, 1);
+      const projectProfile = yield* service.getProfileContent({ botId: bot.id, projectId });
+      const projectShared = yield* service.getProjectMemory({ projectId });
+      service.markSeen("project-session", "bot_project", projectProfile.projectMemoryUpdatedAt);
+      service.markSeen("project-session", "project_shared", projectShared.updatedAt);
+      expect(yield* service.prompt("project-session", bot, projectId, false, 2)).toBe("");
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId,
+        projectMemory: "from home",
+      });
+      yield* service.updateProjectMemory({
+        projectId,
+        mode: "replace",
+        content: "shared from home",
+      });
+      const projectNote = yield* service.prompt("project-session", bot, projectId, false, 3);
+      expect(projectNote).toContain("bot_project at ");
+      expect(projectNote).toContain("project_shared at ");
+      expect(projectNote).not.toContain("project-one");
+      expect(projectNote).not.toContain("j3_bot_identity");
+      expect(yield* service.prompt("project-session", bot, projectId, false, 4)).toBe("");
+
+      // Once the Home Chat has seen a write, only later changes notify it again.
+      const seenProfile = yield* service.getProfileContent({ botId: bot.id, projectId });
+      const seenShared = yield* service.getProjectMemory({ projectId });
+      service.markSeen("home", "bot_project", seenProfile.projectMemoryUpdatedAt, projectId);
+      service.markSeen("home", "project_shared", seenShared.updatedAt, projectId);
+      expect(yield* service.prompt("home", bot, undefined, false, 4, { homeChat: true })).toBe("");
+      yield* service.updateProjectMemory({
+        projectId,
+        mode: "replace",
+        content: "changed again",
+      });
+      const homeChangedAgain = yield* service.prompt("home", bot, undefined, false, 5, {
+        homeChat: true,
+      });
+      expect(homeChangedAgain).toContain("project_shared (project-one) at ");
+      expect(homeChangedAgain).not.toContain("bot_project");
+
+      yield* service.updateProfileContent({ ...profile, globalMemory: "global changed" });
+      const homeGlobal = yield* service.prompt("home", bot, undefined, false, 6, {
+        homeChat: true,
+      });
+      expect(homeGlobal).toContain("bot_global at ");
+
+      // Rolled-back tool results stop tracking the project version they acknowledged.
+      yield* service.prompt("rollback", bot, undefined, true, 1, {
+        homeChat: true,
+        projects: [],
+      });
+      yield* service.prompt("rollback", bot, undefined, false, 3, { homeChat: true });
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: otherProject,
+        projectMemory: "other initial",
+      });
+      const otherProfile = yield* service.getProfileContent({
+        botId: bot.id,
+        projectId: otherProject,
+      });
+      service.markSeen(
+        "rollback",
+        "bot_project",
+        otherProfile.projectMemoryUpdatedAt,
+        otherProject,
+      );
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: otherProject,
+        projectMemory: "other changed",
+      });
+      service.clearSession("rollback", 2);
+      expect(yield* service.prompt("rollback", bot, undefined, false, 4, { homeChat: true })).toBe(
+        "",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "rollback restores the last retained acknowledgment for flat and project-scoped memory",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* BotMemoryService.BotMemoryService;
+      yield* service.updateProfileContent({ ...profile, globalMemory: "flat-v1" });
+      yield* service.prompt("history-flat", bot, projectId, true, 1);
+      yield* service.updateProfileContent({ ...profile, globalMemory: "flat-v2" });
+      const flatNotice = yield* service.prompt("history-flat", bot, projectId, false, 2);
+      expect(flatNotice).toContain("bot_global at ");
+      service.clearSession("history-flat", 1);
+      expect(yield* service.prompt("history-flat", bot, projectId, false, 2)).toBe(flatNotice);
+
+      const homeProject = ProjectId.make("history-project");
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: homeProject,
+        projectMemory: "project-v1",
+      });
+      yield* service.updateProjectMemory({
+        projectId: homeProject,
+        mode: "replace",
+        content: "shared-v1",
+      });
+      yield* service.prompt("history-home", bot, undefined, true, 1, {
+        homeChat: true,
+        projects: [],
+      });
+      const initialProfile = yield* service.getProfileContent({
+        botId: bot.id,
+        projectId: homeProject,
+      });
+      const initialShared = yield* service.getProjectMemory({ projectId: homeProject });
+      service.markSeen(
+        "history-home",
+        "bot_project",
+        initialProfile.projectMemoryUpdatedAt,
+        homeProject,
+      );
+      service.markSeen("history-home", "project_shared", initialShared.updatedAt, homeProject);
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: homeProject,
+        projectMemory: "project-v2",
+      });
+      yield* service.updateProjectMemory({
+        projectId: homeProject,
+        mode: "replace",
+        content: "shared-v2",
+      });
+      const homeNotice = yield* service.prompt("history-home", bot, undefined, false, 2, {
+        homeChat: true,
+      });
+      expect(homeNotice).toContain(`bot_project (${homeProject}) at `);
+      expect(homeNotice).toContain(`project_shared (${homeProject}) at `);
+      service.clearSession("history-home", 1);
+      expect(
+        yield* service.prompt("history-home", bot, undefined, false, 2, { homeChat: true }),
+      ).toBe(homeNotice);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("tracks project memory with reserved object keys without collisions", () =>
+  Effect.gen(function* () {
+    const service = yield* BotMemoryService.BotMemoryService;
+    const projects = ["__proto__", "constructor", "prototype", "toString"].map((id) =>
+      ProjectId.make(id),
+    );
+    for (const id of projects) {
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: id,
+        projectMemory: "initial",
+      });
+      yield* service.updateProjectMemory({ projectId: id, mode: "replace", content: "initial" });
+    }
+    yield* service.prompt("reserved-keys", bot, undefined, true, 1, {
+      homeChat: true,
+      projects: [],
+    });
+    for (const id of projects) {
+      const currentProfile = yield* service.getProfileContent({ botId: bot.id, projectId: id });
+      const currentShared = yield* service.getProjectMemory({ projectId: id });
+      service.markSeen("reserved-keys", "bot_project", currentProfile.projectMemoryUpdatedAt, id);
+      service.markSeen("reserved-keys", "project_shared", currentShared.updatedAt, id);
+    }
+    for (const id of projects) {
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: id,
+        projectMemory: "changed",
+      });
+      yield* service.updateProjectMemory({ projectId: id, mode: "replace", content: "changed" });
+    }
+    const notice = yield* service.prompt("reserved-keys", bot, undefined, false, 2, {
+      homeChat: true,
+    });
+    for (const id of projects) {
+      expect(notice).toContain(`bot_project (${id}) at `);
+      expect(notice).toContain(`project_shared (${id}) at `);
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("restoreOnRefusal restores the exact memory snapshot captured before a prompt", () =>
+  Effect.gen(function* () {
+    const service = yield* BotMemoryService.BotMemoryService;
+    yield* service.updateProfileContent({ ...profile, globalMemory: "snapshot-v1" });
+    yield* service.prompt("refusal", bot, projectId, true, 1);
+    const restore = service.restoreOnRefusal("refusal");
+    yield* service.updateProfileContent({ ...profile, globalMemory: "snapshot-v2" });
+    const notice = yield* service.prompt("refusal", bot, projectId, false, 2);
+    expect(notice).toContain("bot_global at ");
+    yield* restore;
+    expect(yield* service.prompt("refusal", bot, projectId, false, 2)).toBe(notice);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "demoted Home Chat prunes foreign project memory tracking and stops emitting notices",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* BotMemoryService.BotMemoryService;
+      const foreignProject = ProjectId.make("foreign-project");
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: foreignProject,
+        projectMemory: "v1",
+      });
+      yield* service.prompt("demoted-home", bot, undefined, true, 1, {
+        homeChat: true,
+        projects: [],
+      });
+      const current = yield* service.getProfileContent({
+        botId: bot.id,
+        projectId: foreignProject,
+      });
+      service.markSeen(
+        "demoted-home",
+        "bot_project",
+        current.projectMemoryUpdatedAt,
+        foreignProject,
+      );
+      yield* service.updateProfileContent({
+        ...profile,
+        projectId: foreignProject,
+        projectMemory: "v2",
+      });
+      const notice = yield* service.prompt("demoted-home", bot, undefined, false, 2, {
+        homeChat: false,
+      });
+      expect(notice).not.toContain(foreignProject);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("clearSession retains base-scope tracking even after more than 256 acknowledgments", () =>
+  Effect.gen(function* () {
+    const service = yield* BotMemoryService.BotMemoryService;
+    yield* service.updateProfileContent({ ...profile, globalMemory: "v0" });
+    yield* service.prompt("long-session", bot, projectId, true, 1);
+    for (let ordinal = 2; ordinal <= 265; ordinal++) {
+      service.markSeen(
+        "long-session",
+        "bot_global",
+        `2026-01-01T00:00:${String(ordinal % 60).padStart(2, "0")}.${String(ordinal).padStart(3, "0")}Z`,
+      );
+    }
+    service.clearSession("long-session", 2);
+    yield* service.updateProfileContent({ ...profile, globalMemory: "after-rollback" });
+    const notice = yield* service.prompt("long-session", bot, projectId, false, 3);
+    expect(notice).toContain("bot_global at ");
   }).pipe(Effect.provide(layer)),
 );

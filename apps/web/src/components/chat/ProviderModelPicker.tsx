@@ -166,14 +166,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
-  const enabledBots = props.botPicker?.bots.filter((bot) => bot.enabled) ?? [];
+  const botLocked = props.botPicker?.botLocked === true;
+  const allPickerBots = props.botPicker?.bots ?? [];
+  const enabledBots = allPickerBots.filter((bot) => bot.enabled);
   const showBots = props.botPicker !== undefined && enabledBots.length > 0;
-  const requestedBotId = showBots ? (props.botPicker?.activeBotId ?? null) : null;
+  const requestedBotId = props.botPicker?.activeBotId ?? null;
   const activeBot =
-    requestedBotId === null ? null : (enabledBots.find((bot) => bot.id === requestedBotId) ?? null);
-  const botBadges = showBots
-    ? resolveBotProfileBadges(enabledBots, props.instanceEntries)
-    : new Map<string, string | null>();
+    requestedBotId === null
+      ? null
+      : (enabledBots.find((bot) => bot.id === requestedBotId) ??
+        (botLocked ? (allPickerBots.find((bot) => bot.id === requestedBotId) ?? null) : null));
+  const botBadges =
+    showBots || (botLocked && activeBot !== null)
+      ? resolveBotProfileBadges(
+          activeBot !== null && !activeBot.enabled ? [...enabledBots, activeBot] : enabledBots,
+          props.instanceEntries,
+        )
+      : new Map<string, string | null>();
+  const lockedFallbackLabel = botLocked
+    ? (activeBot?.name ?? props.botPicker?.lockedBotLabel ?? gt`Bound Bot`)
+    : null;
   const activeBotEntry =
     activeBot?.modelSelection === null || activeBot?.modelSelection === undefined
       ? activeEntry
@@ -198,13 +210,21 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : props.model === ANTIGRAVITY_DEFAULT_MODEL
       ? gt`Choose model`
       : props.model || gt`Choose model`;
-  const triggerTitle = activeBot ? activeBot.name : modelTriggerTitle;
+  const triggerTitle = activeBot
+    ? activeBot.name
+    : lockedFallbackLabel !== null
+      ? lockedFallbackLabel
+      : modelTriggerTitle;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt`${{ model }} (Unavailable)` : model;
   const modelTriggerLabel = selectedModel
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : modelTriggerTitle;
-  const triggerLabel = activeBot ? activeBot.name : modelTriggerLabel;
+  const triggerLabel = activeBot
+    ? activeBot.name
+    : lockedFallbackLabel !== null
+      ? lockedFallbackLabel
+      : modelTriggerLabel;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
@@ -246,7 +266,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   };
 
   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
-    if (props.disabled) return;
+    if (props.disabled || botLocked) return;
     props.onInstanceModelChange(instanceId, model);
     if (!docked) {
       setIsMenuOpen(false);
@@ -256,7 +276,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     window.requestAnimationFrame(() => focusEffort("levels"));
   };
   const handleBotSelect = (botId: BotId) => {
-    if (props.disabled || !showBots) return;
+    if (props.disabled || botLocked || !showBots) return;
     props.botPicker?.onBotSelect(botId);
     if (!docked) {
       setIsMenuOpen(false);
@@ -339,7 +359,41 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     "data-chat-provider-model-picker-label": "true",
   } as const;
 
-  const picker = (
+  const picker = botLocked ? (
+    <div data-testid="model-picker-bot-locked" className="flex w-64 shrink-0 flex-col gap-3 p-3.5">
+      <div className="flex items-center gap-2.5">
+        <BotAvatar
+          environmentId={props.environmentId}
+          avatar={activeBot?.avatar ?? null}
+          badgeText={
+            activeBot !== null
+              ? (botBadges.get(activeBot.id) ?? activeBot.avatar.badgeText ?? null)
+              : null
+          }
+          model={activeBot?.modelSelection?.model ?? props.model}
+          driverKind={activeBotEntry?.driverKind}
+          provider={activeBotEntry === null ? null : botAvatarProviderFromEntry(activeBotEntry)}
+          size="md"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate text-sm font-medium text-foreground">
+              {lockedFallbackLabel}
+            </span>
+            {activeBot !== null && !activeBot.enabled ? (
+              <Badge variant="outline" size="sm">
+                <T>Disabled</T>
+              </Badge>
+            ) : null}
+          </div>
+          <p className="truncate text-xs text-muted-foreground">{modelTriggerTitle}</p>
+        </div>
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        <T>Home Chat is bound to this Bot. You can adjust its effort level.</T>
+      </p>
+    </div>
+  ) : (
     <ModelPickerContent
       searchInputRef={searchInputRef}
       environmentId={props.environmentId}
@@ -478,13 +532,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </span>
               ) : null}
             </span>
-          ) : activeBot && props.triggerLabel === undefined ? (
+          ) : (activeBot || botLocked) && props.triggerLabel === undefined ? (
             <span data-chat-provider-model-picker-icon className="contents">
               <BotAvatar
                 environmentId={props.environmentId}
-                avatar={activeBot.avatar}
-                badgeText={botBadges.get(activeBot.id) ?? activeBot.avatar.badgeText ?? null}
-                model={activeBot.modelSelection?.model ?? props.model}
+                avatar={activeBot?.avatar ?? null}
+                badgeText={
+                  activeBot !== null
+                    ? (botBadges.get(activeBot.id) ?? activeBot.avatar.badgeText ?? null)
+                    : null
+                }
+                model={activeBot?.modelSelection?.model ?? props.model}
                 driverKind={activeBotEntry?.driverKind}
                 provider={
                   activeBotEntry === null ? null : botAvatarProviderFromEntry(activeBotEntry)
@@ -522,7 +580,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
-          {activeBot &&
+          {(activeBot || botLocked) &&
           props.triggerLabel === undefined &&
           props.triggerSuffix != null &&
           props.triggerSuffix !== false ? (
@@ -548,7 +606,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={isCoarsePointer || botLocked ? popupRef : searchInputRef}
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.

@@ -76,6 +76,7 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
+import { useServerConfigs } from "../../state/entities";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
@@ -115,6 +116,8 @@ import {
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
+import { HomeBotsSection } from "./HomeBotsSection";
+import { homeBotEnvironmentIds, regularHomeThreads } from "./homeBots";
 import { createSwipeRowActivation } from "./swipe-row-activation";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
 import { FabTopContext, useFabScroll } from "./FabScrollContext";
@@ -160,6 +163,7 @@ interface HomeScreenProps {
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenCollaborationSettings: (environmentId: EnvironmentId) => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
@@ -273,6 +277,24 @@ export function HomeScreen(props: HomeScreenProps) {
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const fullSwipeWidth = primaryColumn && columnMetrics ? columnMetrics.width - 20 : undefined;
   const queuedThreadKeys = useQueuedThreadKeys();
+  const serverConfigs = useServerConfigs();
+  const regularThreads = useMemo(() => regularHomeThreads(props.threads), [props.threads]);
+  const botEnvironmentIds = useMemo(
+    () => homeBotEnvironmentIds(props.environments, serverConfigs, props.selectedEnvironmentId),
+    [props.environments, serverConfigs, props.selectedEnvironmentId],
+  );
+  const botsSectionVisible = botEnvironmentIds.length > 0;
+  const botsSection = botsSectionVisible ? (
+    <HomeBotsSection
+      environmentIds={botEnvironmentIds}
+      serverConfigs={serverConfigs}
+      threads={props.threads}
+      projects={props.projects}
+      selectedThreadKey={selectedThreadKey}
+      onOpenThread={props.onOpenThread}
+      onOpenCollaborationSettings={props.onOpenCollaborationSettings}
+    />
+  ) : null;
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const homeScrollGesture = useNativeGesture();
   const insets = useSafeAreaInsets();
@@ -440,7 +462,7 @@ export function HomeScreen(props: HomeScreenProps) {
     projectTitleByKey: searchProjectTitleByKey,
     environmentLabelById: searchEnvironmentLabelById,
   } = useThreadListSearchMatches({
-    threads: props.threads,
+    threads: regularThreads,
     projects: props.projects,
     environmentLabelsById,
     environmentIds: searchEnvironmentIds,
@@ -486,7 +508,7 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleProjectFolder,
   } = useThreadListV2ShelfPreferences();
   const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
-  const listedThreadGroups = readListedThreadGroups(props.threads);
+  const listedThreadGroups = readListedThreadGroups(regularThreads);
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -496,12 +518,12 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListProjectFolders({
     enabled: boringSidebarEnabled,
     projectScopes,
-    threads: props.threads,
+    threads: regularThreads,
     filterScope: v2ScopedProjectGroup,
     collapsedKeys: collapsedProjectFolderKeys,
     selectedThreadKey,
   });
-  const now = useThreadListNow(props.threads);
+  const now = useThreadListNow(regularThreads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
     providersByEnvironmentId,
@@ -526,7 +548,7 @@ export function HomeScreen(props: HomeScreenProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    threads: props.threads,
+    threads: regularThreads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
@@ -599,7 +621,7 @@ export function HomeScreen(props: HomeScreenProps) {
   });
   const homeListItems = insertThreadListShelfSpacer(threadListV2Items);
   const hasAnyThreads =
-    props.threads.some((thread) => thread.archivedAt === null) ||
+    regularThreads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListV2Layout.settledCount > 0 ||
     (boringSidebarEnabled &&
@@ -907,60 +929,86 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  const emptyStateView = (
+    <View
+      className={cn(
+        "flex-1 items-center justify-center px-8",
+        Platform.OS !== "android" && contentBackground,
+      )}
+      style={{
+        paddingBottom: Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
+        paddingTop: emptyTopInset,
+        paddingLeft: 32 + (contentSideInsets?.left ?? 0),
+        paddingRight: 32 + (contentSideInsets?.right ?? 0),
+      }}
+    >
+      <View className="w-full max-w-[430px]">
+        <EmptyState
+          title={emptyState.title}
+          detail={emptyState.detail}
+          actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
+          onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+          action={
+            Platform.OS === "android" && emptyState.showsAddEnvironment ? (
+              <FloatingActionButton
+                label={gt`Add environment`}
+                icon="plus"
+                variant="extended"
+                tone="primary"
+                onPress={props.onAddConnection}
+              />
+            ) : undefined
+          }
+          variant="plain"
+        />
+        {emptyState.loading ? (
+          <View className="mt-4 items-center">
+            <AppActivityIndicator colorClassName="accent-icon-muted" />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+
+  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+
   if (!hasAnyThreads) {
+    if (!botsSectionVisible) {
+      return (
+        <View className={containerClassName}>
+          <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
+            {emptyStateView}
+          </ScreenContent>
+          {bottomNotice}
+        </View>
+      );
+    }
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
-          <View
-            className={cn(
-              "flex-1 items-center justify-center px-8",
-              Platform.OS !== "android" && contentBackground,
-            )}
-            style={{
-              paddingBottom:
-                Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-              paddingTop: emptyTopInset,
-              paddingLeft: 32 + (contentSideInsets?.left ?? 0),
-              paddingRight: 32 + (contentSideInsets?.right ?? 0),
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              ...(Platform.OS === "ios" ? { paddingTop: contentTopInset } : {}),
             }}
+            keyboardShouldPersistTaps="handled"
           >
-            <View className="w-full max-w-[430px]">
-              <EmptyState
-                title={emptyState.title}
-                detail={emptyState.detail}
-                actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                action={
-                  Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                    <FloatingActionButton
-                      label={gt`Add environment`}
-                      icon="plus"
-                      variant="extended"
-                      tone="primary"
-                      onPress={props.onAddConnection}
-                    />
-                  ) : undefined
-                }
-                variant="plain"
-              />
-              {emptyState.loading ? (
-                <View className="mt-4 items-center">
-                  <AppActivityIndicator colorClassName="accent-icon-muted" />
-                </View>
-              ) : null}
-            </View>
-          </View>
+            {listHeader}
+            {botsSection}
+            {emptyStateView}
+          </ScrollView>
         </ScreenContent>
         {bottomNotice}
       </View>
     );
   }
 
-  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const showBotsSection = botsSectionVisible && !hasSearchQuery;
 
   const v2ListHeader = (
     <>
       {listHeader}
+      {showBotsSection ? botsSection : null}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -968,7 +1016,7 @@ export function HomeScreen(props: HomeScreenProps) {
           projects={pickableProjectGroups(
             sortHomeProjectScopes({
               scopes: projectScopes,
-              threads: props.threads,
+              threads: regularThreads,
               pendingTasks: [],
               projectSortOrder: "updated_at",
             }),
@@ -1031,15 +1079,34 @@ export function HomeScreen(props: HomeScreenProps) {
     );
 
   if (Platform.OS === "android" && threadListV2Items.length === 0) {
+    if (!showBotsSection) {
+      return (
+        <View className={containerClassName}>
+          <ScreenContent surface="screen">
+            <View
+              className="flex-1 items-center justify-center px-4"
+              style={{ paddingBottom: insets.bottom }}
+            >
+              {v2ListEmpty}
+            </View>
+          </ScreenContent>
+          {bottomNotice}
+        </View>
+      );
+    }
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
-          <View
-            className="flex-1 items-center justify-center px-4"
-            style={{ paddingBottom: insets.bottom }}
-          >
-            {v2ListEmpty}
-          </View>
+          <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            {listHeader}
+            {botsSection}
+            <View
+              className="flex-1 items-center justify-center px-4"
+              style={{ paddingBottom: insets.bottom }}
+            >
+              {v2ListEmpty}
+            </View>
+          </ScrollView>
         </ScreenContent>
         {bottomNotice}
       </View>

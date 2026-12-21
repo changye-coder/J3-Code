@@ -96,6 +96,11 @@ const make = Effect.gen(function* () {
         () => new ThreadWorkspaceError({ reason: "Thread not found." }),
       ),
     );
+    if (thread.botHomeChat === true) {
+      return yield* new ThreadWorkspaceError({
+        reason: "A Bot Home Chat cannot become a project.",
+      });
+    }
     const project = yield* projects
       .getById(thread.projectId)
       .pipe(Effect.mapError(fail("Could not read the thread's project.")));
@@ -124,6 +129,14 @@ const make = Effect.gen(function* () {
     for (const candidate of [...snapshot.threads, ...snapshot.archivedThreads]) {
       if (yield* managedFolders.isScratchProject(candidate.projectId)) {
         moveSet.set(candidate.id, candidate);
+      }
+    }
+
+    for (const candidate of moveSet.values()) {
+      if (candidate.botHomeChat === true) {
+        return yield* new ThreadWorkspaceError({
+          reason: "A folder owned by a Bot Home Chat cannot become a project.",
+        });
       }
     }
 
@@ -197,6 +210,7 @@ const make = Effect.gen(function* () {
         return yield* new ThreadWorkspaceError({ reason: "Thread is unavailable." });
       }
       if (
+        thread.botHomeChat === true ||
         thread.lineage.relationshipToParent === "subagent" ||
         thread.handoff?.state === "pending" ||
         thread.handoff?.state === "departing" ||

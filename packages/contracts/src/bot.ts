@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { CollaborationWorkerIsolation } from "./providerPolicy.ts";
 
@@ -252,3 +252,45 @@ export class BotMemoryError extends Schema.TaggedError<BotMemoryError>()("BotMem
   cause: Schema.optional(Schema.Defect()),
   maxChars: Schema.optionalKey(Schema.Int),
 }) {}
+
+export const BotOpenHomeThreadInput = Schema.Struct({
+  botId: BotId,
+});
+export type BotOpenHomeThreadInput = typeof BotOpenHomeThreadInput.Type;
+
+export const BotOpenHomeThreadResult = Schema.Struct({
+  threadId: ThreadId,
+  created: Schema.Boolean,
+});
+export type BotOpenHomeThreadResult = typeof BotOpenHomeThreadResult.Type;
+
+export const BotResetHomeThreadInput = Schema.Struct({
+  botId: BotId,
+  /** The Home Chat thread the caller intends to reset; protects newer replacements from stale clicks. */
+  expectedThreadId: Schema.optionalKey(ThreadId),
+});
+export type BotResetHomeThreadInput = typeof BotResetHomeThreadInput.Type;
+
+export const BotResetHomeThreadResult = Schema.Struct({
+  threadId: ThreadId,
+  previousThreadId: Schema.NullOr(ThreadId),
+});
+export type BotResetHomeThreadResult = typeof BotResetHomeThreadResult.Type;
+
+export const BotHomeThreadErrorReason = Schema.Literals([
+  "not_found",
+  "bot_mode_disabled",
+  "bot_disabled",
+  "not_persistent",
+  "unavailable",
+]);
+export type BotHomeThreadErrorReason = typeof BotHomeThreadErrorReason.Type;
+
+export class BotHomeThreadError extends Schema.TaggedError<BotHomeThreadError>()(
+  "BotHomeThreadError",
+  {
+    message: Schema.String,
+    reason: BotHomeThreadErrorReason,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}

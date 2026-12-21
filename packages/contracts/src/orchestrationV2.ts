@@ -607,6 +607,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** The Bot this thread runs as, and the display snapshot kept for history after edits or deletion. */
   botId: Schema.optionalKey(Schema.NullOr(BotId)),
   botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
+  /** True for a Bot's project-less Home Chat thread. Absent reads false. */
+  botHomeChat: Schema.optionalKey(Schema.Boolean),
   /** Local branches from a previous move. The original child threads stay on the source. */
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
   lineage: OrchestrationV2AppThreadLineage,
@@ -2697,6 +2699,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** The Bot bound to this thread and the lightweight display snapshot for history. */
   botId: Schema.optionalKey(Schema.NullOr(BotId)),
   botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
+  /** True for a Bot's project-less Home Chat thread. Absent reads false. */
+  botHomeChat: Schema.optionalKey(Schema.Boolean),
   latestRunId: Schema.NullOr(RunId),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2798,6 +2802,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   handoff: OrchestrationV2ThreadShell.fields.handoff,
   botId: OrchestrationV2ThreadShell.fields.botId,
   botSnapshot: OrchestrationV2ThreadShell.fields.botSnapshot,
+  botHomeChat: OrchestrationV2ThreadShell.fields.botHomeChat,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),
   latestRunRequestedAt: OrchestrationV2ThreadShell.fields.latestRunRequestedAt,
   latestRunStartedAt: OrchestrationV2ThreadShell.fields.latestRunStartedAt,
@@ -2890,13 +2895,14 @@ export function isLiveSubagentShell(
 export function isOlderSettledThreadShell(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "lineage" | "delegatedFrom" | "settledOverride" | "settledAt"
+    "lineage" | "delegatedFrom" | "settledOverride" | "settledAt" | "botHomeChat"
   >,
   beforeMs: number,
 ): boolean {
   return (
     isListedThreadLineage(thread.lineage) &&
     thread.delegatedFrom == null &&
+    thread.botHomeChat !== true &&
     thread.settledOverride === "settled" &&
     thread.settledAt !== null &&
     DateTime.toEpochMillis(thread.settledAt) < beforeMs
@@ -3523,6 +3529,8 @@ export const OrchestrationV2Command = Schema.Union([
     toolOverrides: Schema.optional(ThreadToolOverrides),
     botId: Schema.optionalKey(Schema.NullOr(BotId)),
     botSnapshot: Schema.optionalKey(Schema.NullOr(BotDisplaySnapshot)),
+    /** Only the server sets this, for a Bot's project-less Home Chat thread. */
+    botHomeChat: Schema.optionalKey(Schema.Boolean),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this; a client's thread.create never carries one. */

@@ -273,6 +273,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
+import { SidebarBotsSection } from "./sidebar/SidebarBotsSection";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -1146,10 +1148,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  // Keep Home Chats out of regular project, No project, working, snoozed, and settled lists/counts.
+  const regularThreads = threads.filter((thread) => !isBotHomeChatThread(thread));
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? regularThreads
+      : regularThreads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -1186,7 +1190,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) =>
       key === routeRowThreadKey
-        ? threads.find((candidate) => threadShellKey(candidate) === key)
+        ? regularThreads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
@@ -3622,6 +3626,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads &&
+          connectedEnvironmentIds.some(
+            (environmentId) => serverConfigs.get(environmentId)?.settings?.botModeEnabled === true,
+          ) ? (
+            <SidebarBotsSection
+              connectedEnvironmentIds={connectedEnvironmentIds}
+              serverConfigs={serverConfigs}
+              environmentLabelById={environmentLabelById}
+              providerEntriesByEnvironment={providerEntriesByEnvironment}
+              threads={threads}
+              projects={projects}
+              routeThreadRef={routeThreadRef}
+              onAfterNavigate={isMobile ? () => setOpenMobile(false) : undefined}
+            />
+          ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext

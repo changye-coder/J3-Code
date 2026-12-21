@@ -100,6 +100,8 @@ function BotPicker(props: {
     ReadonlyArray<{ readonly slug: string; readonly name: string }>
   >;
   readonly instanceEntries?: ReturnType<typeof deriveProviderInstanceEntries>;
+  readonly botLocked?: boolean;
+  readonly lockedBotLabel?: string | null;
 }) {
   const [activeBotId, setActiveBotId] = useState<BotId | null>(props.initialActiveBotId ?? null);
   const [bots, setBots] = useState<ReadonlyArray<CollaborationBotProfile>>(props.bots ?? []);
@@ -109,6 +111,8 @@ function BotPicker(props: {
       : {
           bots,
           activeBotId,
+          botLocked: props.botLocked,
+          lockedBotLabel: props.lockedBotLabel,
           onBotSelect: (botId) => {
             setActiveBotId(botId);
             props.onBotSelect?.(botId);
@@ -391,4 +395,48 @@ it("disables fixed Bots bound to a disabled provider with a cached catalog", asy
   expect(unavailable.element().getAttribute("aria-disabled")).toBe("true");
   unavailable.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
   expect(onBotSelect).not.toHaveBeenCalled();
+});
+
+it("locks Bot identity in Home Chat while keeping the effort column interactive", async () => {
+  const onBotSelect = vi.fn();
+  const onModelSelect = vi.fn();
+  const onEffortClick = vi.fn();
+  await using _screen = await render(
+    <BotPicker
+      bots={[leadBot, reviewerBot]}
+      initialActiveBotId="lead-bot"
+      botLocked
+      docked
+      onBotSelect={onBotSelect}
+      onModelSelect={onModelSelect}
+      effortColumn={
+        <button type="button" data-effort-level aria-checked="false" onClick={onEffortClick}>
+          High effort
+        </button>
+      }
+    />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  await expect.element(page.getByTestId("model-picker-bot-locked")).toBeVisible();
+  await expect.element(page.getByText(/Home Chat is bound to this Bot/i)).toBeVisible();
+  expect(page.getByRole("option", { name: /Reviewer/ }).query()).toBeNull();
+  expect(page.getByPlaceholder("Search models...").query()).toBeNull();
+  page
+    .getByRole("button", { name: "High effort" })
+    .element()
+    .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  expect(onEffortClick).toHaveBeenCalledTimes(1);
+  expect(onBotSelect).not.toHaveBeenCalled();
+  expect(onModelSelect).not.toHaveBeenCalled();
+});
+
+it("shows a fallback label when a Home Chat's bound Bot was deleted", async () => {
+  await using _screen = await render(
+    <BotPicker bots={[]} initialActiveBotId="deleted-bot" botLocked lockedBotLabel="Former Bot" />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  await expect.element(page.getByTestId("model-picker-bot-locked")).toBeVisible();
+  await expect
+    .element(page.getByTestId("model-picker-bot-locked").getByText("Former Bot"))
+    .toBeVisible();
 });

@@ -1,6 +1,8 @@
 import * as BotMemoryService from "./bots/BotMemoryService.ts";
+import * as BotHomeThreadService from "./bots/BotHomeThreadService.ts";
 import {
   AgentToolsListError,
+  BotHomeThreadError,
   BotMemoryError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -2207,6 +2209,10 @@ export const layerWsRpc = (
       const memoryUnavailable = Effect.fail(
         new BotMemoryError({ reason: "unavailable", message: "Bot memory is unavailable." }),
       );
+      const botHomeThread = yield* Effect.serviceOption(BotHomeThreadService.BotHomeThreadService);
+      const homeThreadUnavailable = Effect.fail(
+        new BotHomeThreadError({ reason: "unavailable", message: "Bot Home Chat is unavailable." }),
+      );
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -3847,6 +3853,14 @@ export const layerWsRpc = (
             : memoryUnavailable,
         [WS_METHODS.botUpdateProjectMemory]: (input) =>
           Option.isSome(botMemory) ? botMemory.value.updateProjectMemory(input) : memoryUnavailable,
+        [WS_METHODS.botOpenHomeThread]: (input) =>
+          Option.isSome(botHomeThread)
+            ? botHomeThread.value.openHomeThread(input)
+            : homeThreadUnavailable,
+        [WS_METHODS.botResetHomeThread]: (input) =>
+          Option.isSome(botHomeThread)
+            ? botHomeThread.value.resetHomeThread(input)
+            : homeThreadUnavailable,
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

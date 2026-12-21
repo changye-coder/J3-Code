@@ -40,6 +40,7 @@ export type VisibleThreadListThread = Pick<
 > & {
   readonly projectId: string;
   readonly handoff?: EnvironmentThreadShell["handoff"];
+  readonly botHomeChat?: EnvironmentThreadShell["botHomeChat"];
 };
 
 export interface FilterVisibleThreadListOptions {
@@ -110,6 +111,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
   const listed = threads.filter(
     (thread) =>
       thread.archivedAt === null &&
+      thread.botHomeChat !== true &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,

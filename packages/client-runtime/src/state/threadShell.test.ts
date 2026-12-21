@@ -1163,6 +1163,12 @@ describe("filterVisibleThreadListThreads", () => {
     expect(filterVisibleThreadListThreads([left, archived]).map((entry) => entry.id)).toEqual([
       "thread-left",
     ]);
+
+    const homeChat = { ...thread(here, "thread-bot-home"), botHomeChat: true };
+    const regular = thread(here, "thread-regular");
+    expect(filterVisibleThreadListThreads([homeChat, regular]).map((entry) => entry.id)).toEqual([
+      "thread-regular",
+    ]);
   });
 });
 
