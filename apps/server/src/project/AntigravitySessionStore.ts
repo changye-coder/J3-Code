@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- node:sqlite and fs/promises back up external Antigravity sessions read-only.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
+import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -21,6 +21,7 @@ const MAX_ANTIGRAVITY_MESSAGE_CHARS = 128 * 1024;
 const MAX_ANTIGRAVITY_RETAINED_CHARS = 8 * 1024 * 1024;
 const MAX_ANTIGRAVITY_METADATA_BLOB_BYTES = 1024 * 1024;
 const MAX_ANTIGRAVITY_SCAN_CONVERSATIONS_PER_ROOT = 2_000;
+const DISCOVER_BATCH_CONCURRENCY = 16;
 const SNIPPET_HEAD_BYTES = 128 * 1024;
 const SNIPPET_TAIL_BYTES = 32 * 1024;
 const MAX_SUMMARY_PREVIEW_CHARS = 240;
@@ -434,9 +435,9 @@ export function parseAntigravityTranscript(
   };
 }
 
-function lstatNonSymlinkFile(filePath: string): NodeFS.Stats | null {
+async function lstatNonSymlinkFile(filePath: string): Promise<NodeFS.Stats | null> {
   try {
-    const info = NodeFS.lstatSync(filePath);
+    const info = await NodeFSP.lstat(filePath);
     if (info.isSymbolicLink() || !info.isFile()) return null;
     return info;
   } catch {
@@ -444,9 +445,9 @@ function lstatNonSymlinkFile(filePath: string): NodeFS.Stats | null {
   }
 }
 
-function lstatNonSymlinkDir(dirPath: string): NodeFS.Stats | null {
+async function lstatNonSymlinkDir(dirPath: string): Promise<NodeFS.Stats | null> {
   try {
-    const info = NodeFS.lstatSync(dirPath);
+    const info = await NodeFSP.lstat(dirPath);
     if (info.isSymbolicLink() || !info.isDirectory()) return null;
     return info;
   } catch {
@@ -468,14 +469,32 @@ function toTranscriptIdentity(
   };
 }
 
-function readSummariesIndex(rootDir: string): {
+function parseSummaryDbRow(row: Record<string, unknown>): SummaryDbRow | null {
+  const conversationId = typeof row.conversation_id === "string" ? row.conversation_id.trim() : "";
+  if (!ANTIGRAVITY_CONVERSATION_ID_PATTERN.test(conversationId)) return null;
+  const parentConversationId =
+    typeof row.parent_conversation_id === "string" ? row.parent_conversation_id.trim() : "";
+  const nestingDepth = typeof row.nesting_depth === "number" ? row.nesting_depth : 0;
+  return {
+    conversationId,
+    title: typeof row.title === "string" ? row.title.trim() : "",
+    preview: typeof row.preview === "string" ? row.preview.trim() : "",
+    stepCount: typeof row.step_count === "number" && row.step_count >= 0 ? row.step_count : 0,
+    lastModifiedTime: typeof row.last_modified_time === "string" ? row.last_modified_time : "",
+    workspaceUris: typeof row.workspace_uris === "string" ? row.workspace_uris : "",
+    parentConversationId,
+    nestingDepth,
+  };
+}
+
+async function readSummariesIndex(rootDir: string): Promise<{
   readonly rows: ReadonlyMap<string, SummaryDbRow>;
   readonly childIds: ReadonlySet<string>;
-} {
+}> {
   const rows = new Map<string, SummaryDbRow>();
   const childIds = new Set<string>();
   const summaryDbPath = NodePath.join(rootDir, "conversation_summaries.db");
-  if (lstatNonSymlinkFile(summaryDbPath) === null) {
+  if ((await lstatNonSymlinkFile(summaryDbPath)) === null) {
     return { rows, childIds };
   }
 
@@ -513,25 +532,12 @@ function readSummariesIndex(rootDir: string): {
     >;
 
     for (const row of summaryRows) {
-      const conversationId =
-        typeof row.conversation_id === "string" ? row.conversation_id.trim() : "";
-      if (!ANTIGRAVITY_CONVERSATION_ID_PATTERN.test(conversationId)) continue;
-      const parentConversationId =
-        typeof row.parent_conversation_id === "string" ? row.parent_conversation_id.trim() : "";
-      const nestingDepth = typeof row.nesting_depth === "number" ? row.nesting_depth : 0;
-      if (parentConversationId.length > 0 || nestingDepth > 0) {
-        childIds.add(conversationId);
+      const parsed = parseSummaryDbRow(row);
+      if (parsed === null) continue;
+      if (parsed.parentConversationId.length > 0 || parsed.nestingDepth > 0) {
+        childIds.add(parsed.conversationId);
       }
-      rows.set(conversationId, {
-        conversationId,
-        title: typeof row.title === "string" ? row.title.trim() : "",
-        preview: typeof row.preview === "string" ? row.preview.trim() : "",
-        stepCount: typeof row.step_count === "number" && row.step_count >= 0 ? row.step_count : 0,
-        lastModifiedTime: typeof row.last_modified_time === "string" ? row.last_modified_time : "",
-        workspaceUris: typeof row.workspace_uris === "string" ? row.workspace_uris : "",
-        parentConversationId,
-        nestingDepth,
-      });
+      rows.set(parsed.conversationId, parsed);
     }
   } catch {
     // Missing or unreadable summary DB still falls back to scanning brain/ directly.
@@ -541,20 +547,71 @@ function readSummariesIndex(rootDir: string): {
   return { rows, childIds };
 }
 
-function readTranscriptSnippet(
+async function readSingleSummaryEntry(
+  rootDir: string,
+  conversationId: string,
+): Promise<{
+  readonly summary: SummaryDbRow | undefined;
+  readonly isChild: boolean;
+}> {
+  const summaryDbPath = NodePath.join(rootDir, "conversation_summaries.db");
+  if ((await lstatNonSymlinkFile(summaryDbPath)) === null) {
+    return { summary: undefined, isChild: false };
+  }
+  let database: NodeSqlite.DatabaseSync | undefined;
+  try {
+    database = new NodeSqlite.DatabaseSync(summaryDbPath, { readOnly: true });
+    database.exec("PRAGMA busy_timeout = 200");
+    let isChild = false;
+    try {
+      const parentRow = database
+        .prepare("SELECT parent_id FROM conversation_parents WHERE conversation_id = ? LIMIT 1")
+        .get(conversationId) as { parent_id?: unknown } | undefined;
+      if (typeof parentRow?.parent_id === "string" && parentRow.parent_id.trim().length > 0) {
+        isChild = true;
+      }
+    } catch {
+      // Older or custom DBs may not contain conversation_parents.
+    }
+
+    const rawRow = database
+      .prepare(
+        `SELECT conversation_id, title, preview, step_count, last_modified_time,
+                workspace_uris, parent_conversation_id, nesting_depth
+         FROM conversation_summaries
+         WHERE conversation_id = ?
+         LIMIT 1`,
+      )
+      .get(conversationId) as Record<string, unknown> | undefined;
+    const summary = rawRow !== undefined ? (parseSummaryDbRow(rawRow) ?? undefined) : undefined;
+    if (
+      summary !== undefined &&
+      (summary.parentConversationId.length > 0 || summary.nestingDepth > 0)
+    ) {
+      isChild = true;
+    }
+    return { summary, isChild };
+  } catch {
+    return { summary: undefined, isChild: false };
+  } finally {
+    database?.close();
+  }
+}
+
+async function readTranscriptSnippet(
   filePath: string,
   fileSize: number,
-): {
+): Promise<{
   readonly firstUserText: string | null;
   readonly lastModel: string | null;
   readonly lineCount: number;
-} {
-  let fd: number | undefined;
+}> {
+  let handle: NodeFSP.FileHandle | undefined;
   try {
-    fd = NodeFS.openSync(filePath, "r");
+    handle = await NodeFSP.open(filePath, "r");
     const headBytes = Math.min(fileSize, SNIPPET_HEAD_BYTES);
     const headBuffer = Buffer.allocUnsafe(headBytes);
-    const headRead = NodeFS.readSync(fd, headBuffer, 0, headBytes, 0);
+    const { bytesRead: headRead } = await handle.read(headBuffer, 0, headBytes, 0);
     const headText = headBuffer.subarray(0, headRead).toString("utf8");
 
     let tailText = "";
@@ -562,7 +619,7 @@ function readTranscriptSnippet(
       const tailOffset = Math.max(headRead, fileSize - SNIPPET_TAIL_BYTES);
       const tailBytes = fileSize - tailOffset;
       const tailBuffer = Buffer.allocUnsafe(tailBytes);
-      const tailRead = NodeFS.readSync(fd, tailBuffer, 0, tailBytes, tailOffset);
+      const { bytesRead: tailRead } = await handle.read(tailBuffer, 0, tailBytes, tailOffset);
       tailText = tailBuffer.subarray(0, tailRead).toString("utf8");
       const firstNewline = tailText.indexOf("\n");
       if (firstNewline !== -1) tailText = tailText.slice(firstNewline + 1);
@@ -620,7 +677,7 @@ function readTranscriptSnippet(
       const extendedBytes = Math.min(fileSize, 4 * 1024 * 1024);
       if (extendedBytes > headRead) {
         const extendedBuffer = Buffer.allocUnsafe(extendedBytes);
-        const extendedRead = NodeFS.readSync(fd, extendedBuffer, 0, extendedBytes, 0);
+        const { bytesRead: extendedRead } = await handle.read(extendedBuffer, 0, extendedBytes, 0);
         scanLines(extendedBuffer.subarray(0, extendedRead).toString("utf8"), {
           countLines: false,
           updateModel: false,
@@ -634,12 +691,8 @@ function readTranscriptSnippet(
   } catch {
     return { firstUserText: null, lastModel: null, lineCount: 0 };
   } finally {
-    if (fd !== undefined) {
-      try {
-        NodeFS.closeSync(fd);
-      } catch {
-        // ignore close failure
-      }
+    if (handle !== undefined) {
+      await handle.close().catch(() => undefined);
     }
   }
 }
@@ -650,6 +703,130 @@ function compactPreview(text: string): string {
   return `${sliceUtf16Safe(collapsed, MAX_SUMMARY_PREVIEW_CHARS - 1).trimEnd()}…`;
 }
 
+async function inspectAntigravityConversation(input: {
+  readonly root: AntigravityExternalRoot;
+  readonly brainRoot: string;
+  readonly conversationId: string;
+  readonly summary: SummaryDbRow | undefined;
+  readonly fallbackNowMs: number;
+}): Promise<DiscoveredAntigravityConversation | null> {
+  const { root, brainRoot, conversationId, summary, fallbackNowMs } = input;
+  const convBrainDir = NodePath.join(brainRoot, conversationId);
+  if ((await lstatNonSymlinkDir(convBrainDir)) === null) return null;
+
+  const logsDir = NodePath.join(convBrainDir, ".system_generated", "logs");
+  const fullTranscriptPath = NodePath.join(logsDir, "transcript_full.jsonl");
+  const compactTranscriptPath = NodePath.join(logsDir, "transcript.jsonl");
+  const fullStats = await lstatNonSymlinkFile(fullTranscriptPath);
+  const compactStats = fullStats === null ? await lstatNonSymlinkFile(compactTranscriptPath) : null;
+  const transcriptStats = fullStats ?? compactStats;
+  const transcriptPath = fullStats !== null ? fullTranscriptPath : compactTranscriptPath;
+  if (transcriptStats === null || Number(transcriptStats.size) === 0) return null;
+
+  const snippet = await readTranscriptSnippet(transcriptPath, Number(transcriptStats.size));
+  if (snippet.firstUserText === null) return null;
+
+  const dbCandidate = NodePath.join(root.rootDir, "conversations", `${conversationId}.db`);
+  const annotationCandidate = NodePath.join(root.rootDir, "annotations", `${conversationId}.pbtxt`);
+  const [dbStats, annotationStats] = await Promise.all([
+    lstatNonSymlinkFile(dbCandidate),
+    lstatNonSymlinkFile(annotationCandidate),
+  ]);
+  const hasNativeDb = dbStats !== null;
+  const dbPath = hasNativeDb ? dbCandidate : null;
+  const annotationsPath = annotationStats !== null ? annotationCandidate : null;
+
+  const workspacePath =
+    parseWorkspaceUrisJson(summary?.workspaceUris) ??
+    (dbPath !== null ? readWorkspacePathFromSessionDb(dbPath, conversationId) : null);
+
+  const summaryTimeMs = parseAntigravityTimestampMs(summary?.lastModifiedTime);
+  const fileMtimeMs = Number.isFinite(transcriptStats.mtimeMs) ? transcriptStats.mtimeMs : 0;
+  const dbMtimeMs = dbStats !== null && Number.isFinite(dbStats.mtimeMs) ? dbStats.mtimeMs : 0;
+  const updatedAtMs = Math.max(summaryTimeMs ?? 0, fileMtimeMs, dbMtimeMs);
+  const safeUpdatedAtMs = updatedAtMs > 0 ? updatedAtMs : fallbackNowMs;
+  const updatedAtIso = DateTime.formatIso(DateTime.makeUnsafe(safeUpdatedAtMs));
+
+  const title =
+    (summary?.title && summary.title.length > 0 ? summary.title : undefined) ??
+    deriveAntigravityTitle(snippet.firstUserText) ??
+    "Imported Antigravity conversation";
+  const previewSource =
+    summary?.preview && summary.preview.length > 0 && summary.preview !== summary.title
+      ? summary.preview
+      : snippet.firstUserText;
+
+  return {
+    conversationId,
+    surface: root.surface,
+    rootDir: root.rootDir,
+    transcriptPath,
+    dbPath,
+    brainDir: convBrainDir,
+    annotationsPath,
+    title,
+    preview: compactPreview(previewSource),
+    workspacePath,
+    updatedAtMs: safeUpdatedAtMs,
+    updatedAtIso,
+    stepCount: Math.max(summary?.stepCount ?? 0, snippet.lineCount),
+    lastModel: snippet.lastModel,
+    hasNativeDb,
+    identity: toTranscriptIdentity(transcriptPath, transcriptStats),
+  };
+}
+
+export async function discoverAntigravityConversationById(
+  roots: ReadonlyArray<AntigravityExternalRoot>,
+  input: {
+    readonly conversationId: string;
+    readonly preferredSurface?: AntigravityConversationSurface | undefined;
+  },
+  fallbackNowMs = 0,
+): Promise<DiscoveredAntigravityConversation | null> {
+  if (!ANTIGRAVITY_CONVERSATION_ID_PATTERN.test(input.conversationId)) {
+    return null;
+  }
+  const orderedRoots =
+    input.preferredSurface === undefined
+      ? roots
+      : [...roots].toSorted((left, right) => {
+          const leftPreferred = left.surface === input.preferredSurface ? 0 : 1;
+          const rightPreferred = right.surface === input.preferredSurface ? 0 : 1;
+          return leftPreferred - rightPreferred;
+        });
+
+  let fallbackCandidate: DiscoveredAntigravityConversation | null = null;
+  for (const root of orderedRoots) {
+    if ((await lstatNonSymlinkDir(root.rootDir)) === null) continue;
+    const brainRoot = NodePath.join(root.rootDir, "brain");
+    if ((await lstatNonSymlinkDir(brainRoot)) === null) continue;
+    const { summary, isChild } = await readSingleSummaryEntry(root.rootDir, input.conversationId);
+    if (isChild) continue;
+    const discovered = await inspectAntigravityConversation({
+      root,
+      brainRoot,
+      conversationId: input.conversationId,
+      summary,
+      fallbackNowMs,
+    });
+    if (discovered === null) continue;
+    if (input.preferredSurface !== undefined && discovered.surface === input.preferredSurface) {
+      return discovered;
+    }
+    if (
+      fallbackCandidate === null ||
+      (!fallbackCandidate.hasNativeDb && discovered.hasNativeDb) ||
+      (fallbackCandidate.hasNativeDb === discovered.hasNativeDb &&
+        fallbackCandidate.surface === "cli" &&
+        discovered.surface === "ide")
+    ) {
+      fallbackCandidate = discovered;
+    }
+  }
+  return fallbackCandidate;
+}
+
 export async function discoverAntigravityConversations(
   roots: ReadonlyArray<AntigravityExternalRoot>,
   fallbackNowMs = 0,
@@ -658,17 +835,18 @@ export async function discoverAntigravityConversations(
   const byId = new Map<string, DiscoveredAntigravityConversation>();
 
   for (const root of roots) {
-    if (lstatNonSymlinkDir(root.rootDir) === null) continue;
+    if ((await lstatNonSymlinkDir(root.rootDir)) === null) continue;
     const brainRoot = NodePath.join(root.rootDir, "brain");
-    if (lstatNonSymlinkDir(brainRoot) === null) continue;
+    if ((await lstatNonSymlinkDir(brainRoot)) === null) continue;
 
-    const { rows: summaryRows, childIds } = readSummariesIndex(root.rootDir);
+    const { rows: summaryRows, childIds } = await readSummariesIndex(root.rootDir);
     const candidateIds = new Set<string>();
     for (const id of summaryRows.keys()) {
       candidateIds.add(id);
     }
     try {
-      for (const entry of NodeFS.readdirSync(brainRoot, { withFileTypes: true })) {
+      const entries = await NodeFSP.readdir(brainRoot, { withFileTypes: true });
+      for (const entry of entries) {
         if (
           entry.isDirectory() &&
           !entry.isSymbolicLink() &&
@@ -681,95 +859,47 @@ export async function discoverAntigravityConversations(
       // ignore unreadable brain dir
     }
 
-    const orderedCandidateIds = Array.from(candidateIds).toSorted((left, right) => {
-      const leftTime = parseAntigravityTimestampMs(summaryRows.get(left)?.lastModifiedTime) ?? -1;
-      const rightTime = parseAntigravityTimestampMs(summaryRows.get(right)?.lastModifiedTime) ?? -1;
-      return rightTime - leftTime || left.localeCompare(right);
-    });
+    const orderedCandidateIds = Array.from(candidateIds)
+      .filter((conversationId) => !childIds.has(conversationId))
+      .toSorted((left, right) => {
+        const leftTime = parseAntigravityTimestampMs(summaryRows.get(left)?.lastModifiedTime) ?? -1;
+        const rightTime =
+          parseAntigravityTimestampMs(summaryRows.get(right)?.lastModifiedTime) ?? -1;
+        return rightTime - leftTime || left.localeCompare(right);
+      });
 
     let discoveredInRoot = 0;
-    for (const conversationId of orderedCandidateIds) {
-      if (discoveredInRoot >= maxConversationsPerRoot) break;
-      if (childIds.has(conversationId)) continue;
-
-      const convBrainDir = NodePath.join(brainRoot, conversationId);
-      if (lstatNonSymlinkDir(convBrainDir) === null) continue;
-
-      const logsDir = NodePath.join(convBrainDir, ".system_generated", "logs");
-      const fullTranscriptPath = NodePath.join(logsDir, "transcript_full.jsonl");
-      const compactTranscriptPath = NodePath.join(logsDir, "transcript.jsonl");
-      const fullStats = lstatNonSymlinkFile(fullTranscriptPath);
-      const compactStats = fullStats === null ? lstatNonSymlinkFile(compactTranscriptPath) : null;
-      const transcriptStats = fullStats ?? compactStats;
-      const transcriptPath = fullStats !== null ? fullTranscriptPath : compactTranscriptPath;
-      if (transcriptStats === null || Number(transcriptStats.size) === 0) continue;
-
-      const snippet = readTranscriptSnippet(transcriptPath, Number(transcriptStats.size));
-      if (snippet.firstUserText === null) continue;
-
-      const dbCandidate = NodePath.join(root.rootDir, "conversations", `${conversationId}.db`);
-      const dbStats = lstatNonSymlinkFile(dbCandidate);
-      const hasNativeDb = dbStats !== null;
-      const dbPath = hasNativeDb ? dbCandidate : null;
-
-      const annotationCandidate = NodePath.join(
-        root.rootDir,
-        "annotations",
-        `${conversationId}.pbtxt`,
+    for (
+      let offset = 0;
+      offset < orderedCandidateIds.length && discoveredInRoot < maxConversationsPerRoot;
+      offset += DISCOVER_BATCH_CONCURRENCY
+    ) {
+      const batchIds = orderedCandidateIds.slice(offset, offset + DISCOVER_BATCH_CONCURRENCY);
+      const batchResults = await Promise.all(
+        batchIds.map((conversationId) =>
+          inspectAntigravityConversation({
+            root,
+            brainRoot,
+            conversationId,
+            summary: summaryRows.get(conversationId),
+            fallbackNowMs,
+          }),
+        ),
       );
-      const annotationsPath =
-        lstatNonSymlinkFile(annotationCandidate) !== null ? annotationCandidate : null;
-
-      const summary = summaryRows.get(conversationId);
-      const workspacePath =
-        parseWorkspaceUrisJson(summary?.workspaceUris) ??
-        (dbPath !== null ? readWorkspacePathFromSessionDb(dbPath, conversationId) : null);
-
-      const summaryTimeMs = parseAntigravityTimestampMs(summary?.lastModifiedTime);
-      const fileMtimeMs = Number.isFinite(transcriptStats.mtimeMs) ? transcriptStats.mtimeMs : 0;
-      const dbMtimeMs = dbStats !== null && Number.isFinite(dbStats.mtimeMs) ? dbStats.mtimeMs : 0;
-      const updatedAtMs = Math.max(summaryTimeMs ?? 0, fileMtimeMs, dbMtimeMs);
-      const safeUpdatedAtMs = updatedAtMs > 0 ? updatedAtMs : fallbackNowMs;
-      const updatedAtIso = DateTime.formatIso(DateTime.makeUnsafe(safeUpdatedAtMs));
-
-      const title =
-        (summary?.title && summary.title.length > 0 ? summary.title : undefined) ??
-        deriveAntigravityTitle(snippet.firstUserText) ??
-        "Imported Antigravity conversation";
-      const previewSource =
-        summary?.preview && summary.preview.length > 0 && summary.preview !== summary.title
-          ? summary.preview
-          : snippet.firstUserText;
-
-      const discovered: DiscoveredAntigravityConversation = {
-        conversationId,
-        surface: root.surface,
-        rootDir: root.rootDir,
-        transcriptPath,
-        dbPath,
-        brainDir: convBrainDir,
-        annotationsPath,
-        title,
-        preview: compactPreview(previewSource),
-        workspacePath,
-        updatedAtMs: safeUpdatedAtMs,
-        updatedAtIso,
-        stepCount: Math.max(summary?.stepCount ?? 0, snippet.lineCount),
-        lastModel: snippet.lastModel,
-        hasNativeDb,
-        identity: toTranscriptIdentity(transcriptPath, transcriptStats),
-      };
-
-      discoveredInRoot += 1;
-      const existing = byId.get(conversationId);
-      if (
-        existing === undefined ||
-        (!existing.hasNativeDb && discovered.hasNativeDb) ||
-        (existing.hasNativeDb === discovered.hasNativeDb &&
-          existing.surface === "cli" &&
-          discovered.surface === "ide")
-      ) {
-        byId.set(conversationId, discovered);
+      for (const discovered of batchResults) {
+        if (discovered === null) continue;
+        if (discoveredInRoot >= maxConversationsPerRoot) break;
+        discoveredInRoot += 1;
+        const existing = byId.get(discovered.conversationId);
+        if (
+          existing === undefined ||
+          (!existing.hasNativeDb && discovered.hasNativeDb) ||
+          (existing.hasNativeDb === discovered.hasNativeDb &&
+            existing.surface === "cli" &&
+            discovered.surface === "ide")
+        ) {
+          byId.set(discovered.conversationId, discovered);
+        }
       }
     }
   }
@@ -785,7 +915,7 @@ export async function readAntigravityTranscriptText(
   transcriptPath: string,
   expectedIdentity?: AntigravityTranscriptIdentity,
 ): Promise<string | null> {
-  const stats = lstatNonSymlinkFile(transcriptPath);
+  const stats = await lstatNonSymlinkFile(transcriptPath);
   if (stats === null || Number(stats.size) > MAX_ANTIGRAVITY_TRANSCRIPT_BYTES) {
     return null;
   }
@@ -865,11 +995,11 @@ export async function cloneAntigravityNativeSession(input: {
     "conversations",
     `${input.conversationId}.db`,
   );
-  if (lstatNonSymlinkFile(sourceDbPath) === null) {
+  if ((await lstatNonSymlinkFile(sourceDbPath)) === null) {
     return { cloned: false, alreadyPresent: false, targetDbPath };
   }
 
-  const existingTargetDb = lstatNonSymlinkFile(targetDbPath);
+  const existingTargetDb = await lstatNonSymlinkFile(targetDbPath);
   if (existingTargetDb !== null && !input.allowOverwrite) {
     return { cloned: true, alreadyPresent: true, targetDbPath };
   }
@@ -913,7 +1043,7 @@ export async function cloneAntigravityNativeSession(input: {
 
     const sourceBrainDir = NodePath.join(input.sourceRootDir, "brain", input.conversationId);
     const targetBrainDir = NodePath.join(targetAcpDir, "brain", input.conversationId);
-    if (input.allowOverwrite || lstatNonSymlinkDir(targetBrainDir) === null) {
+    if (input.allowOverwrite || (await lstatNonSymlinkDir(targetBrainDir)) === null) {
       await copyDirectoryWithoutSymlinks(sourceBrainDir, targetBrainDir);
     }
 
@@ -922,7 +1052,7 @@ export async function cloneAntigravityNativeSession(input: {
       "annotations",
       `${input.conversationId}.pbtxt`,
     );
-    if (lstatNonSymlinkFile(sourceAnnotation) !== null) {
+    if ((await lstatNonSymlinkFile(sourceAnnotation)) !== null) {
       const targetAnnotationsDir = NodePath.join(targetAcpDir, "annotations");
       await NodeFSP.mkdir(targetAnnotationsDir, { recursive: true });
       await NodeFSP.copyFile(
