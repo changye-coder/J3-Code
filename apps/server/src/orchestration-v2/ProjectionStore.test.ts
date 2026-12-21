@@ -3231,6 +3231,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
       readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
       readonly archived?: boolean;
       readonly snoozedUntilDay?: number;
+      readonly homeChat?: boolean;
     }) =>
       store.apply({
         id: EventId.make(`event:older:${input.name}`),
@@ -3250,6 +3251,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
           branch: null,
           worktreePath: null,
           activeProviderThreadId: null,
+          ...(input.homeChat === true ? { botHomeChat: true } : {}),
           lineage: {
             parentThreadId: input.subagent === true ? id("b") : null,
             relationshipToParent: input.subagent === true ? "subagent" : null,
@@ -3282,6 +3284,12 @@ it.effect("SQL list older settled threads below a cursor", () =>
       delegatedFrom: { environmentId: EnvironmentId.make("remote"), threadId: id("b"), title: "b" },
     });
     yield* createThread({ name: "archived", settledDay: 1, archived: true });
+    yield* createThread({
+      name: "home-chat",
+      project: "project:b",
+      settledDay: 3,
+      homeChat: true,
+    });
 
     const list = (
       before: { readonly settledAt: string; readonly threadId?: ThreadId },

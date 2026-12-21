@@ -329,7 +329,9 @@ import {
   resolveThreadDetailRef,
   useEnvironmentSupportsServerBrowser,
   useProject,
+  useProjects,
   useQuietThreadProjection,
+  useQuietThreadShells,
   useThreadUpdatedAt,
   useThreadLastVisitedAt,
   useQuietThreadVisibleTurnItems,
@@ -365,6 +367,11 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
+import {
+  deriveBotWorkPanelView,
+  isBotHomeChatThread,
+} from "@t3tools/client-runtime/state/bot-home-work-view";
+import { BotHomeChatHeader } from "./chat/BotHomeChatHeader";
 import { ChatHeader } from "./chat/ChatHeader";
 import { resolveSideChatModelSelection } from "@t3tools/shared/serverSettings";
 import { useSideChat } from "./chat/useSideChat";
@@ -1337,9 +1344,43 @@ export default function ChatView(props: ChatViewProps) {
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
-  const rightPanelState = poppedOut
+  const rightPanelBaseState = poppedOut
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
+  const botWorkAllowed =
+    isServerThread &&
+    settings.botModeEnabled === true &&
+    activeThread !== undefined &&
+    isBotHomeChatThread(activeThread);
+  const botWorkQuietThreads = useQuietThreadShells(false, botWorkAllowed);
+  const botWorkProjects = useProjects(botWorkAllowed);
+  const botWorkAttention =
+    botWorkAllowed && activeThread?.botId != null
+      ? deriveBotWorkPanelView({
+          botId: activeThread.botId,
+          homeThreadId: activeThread.id,
+          threadShells: botWorkQuietThreads,
+          projects: botWorkProjects,
+          environmentId: activeThread.environmentId,
+        }).attention.length > 0
+      : false;
+  const rightPanelSurfacesFiltered = botWorkAllowed
+    ? rightPanelBaseState.surfaces
+    : rightPanelBaseState.surfaces.filter((surface) => surface.kind !== "bot-work");
+  const rightPanelActiveSurfaceId = rightPanelSurfacesFiltered.some(
+    (surface) => surface.id === rightPanelBaseState.activeSurfaceId,
+  )
+    ? rightPanelBaseState.activeSurfaceId
+    : (rightPanelSurfacesFiltered[0]?.id ?? null);
+  const rightPanelState =
+    rightPanelSurfacesFiltered.length === rightPanelBaseState.surfaces.length
+      ? rightPanelBaseState
+      : {
+          ...rightPanelBaseState,
+          isOpen: rightPanelBaseState.isOpen && rightPanelSurfacesFiltered.length > 0,
+          surfaces: rightPanelSurfacesFiltered,
+          activeSurfaceId: rightPanelActiveSurfaceId,
+        };
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
@@ -1382,11 +1423,16 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelPresence.value !== null && poppedOut
       ? withoutConversationSurfaces(rightPanelPresence.value)
       : rightPanelPresence.value;
-  const renderedRightPanelSurfaces = renderedRightPanelState?.surfaces ?? [];
+  const renderedRightPanelSurfacesRaw = renderedRightPanelState?.surfaces ?? [];
+  const renderedRightPanelSurfaces = botWorkAllowed
+    ? renderedRightPanelSurfacesRaw
+    : renderedRightPanelSurfacesRaw.filter((surface) => surface.kind !== "bot-work");
   const renderedRightPanelSurface =
     renderedRightPanelSurfaces.find(
       (surface) => surface.id === renderedRightPanelState?.activeSurfaceId,
-    ) ?? null;
+    ) ??
+    renderedRightPanelSurfaces[0] ??
+    null;
   const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(
     activePreviewMiniPlayer?.source ?? null,
     renderedRightPanelSurface,
@@ -4102,27 +4148,52 @@ export default function ChatView(props: ChatViewProps) {
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            <ChatHeader
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
-              activeThreadLinkOrigin={
-                activeThreadShell?.linkOrigin == null
-                  ? null
-                  : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
-              }
-              activeProject={activeProject ?? null}
-              parentThreadLink={headerParentThreadLink}
-              onOpenThread={onOpenRelatedThreadStable}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              // A pop-out is pinned to its thread, so its project is a label there.
-              {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-              {...(activeDraftLogicalProjectKey
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-            />
+            {botWorkAllowed ? (
+              <BotHomeChatHeader
+                activeThreadEnvironmentId={activeThread.environmentId}
+                activeThreadId={activeThread.id}
+                isServerThread={isServerThread}
+                activeThreadTitle={activeThread.title}
+                activeThreadLinkOrigin={
+                  activeThreadShell?.linkOrigin == null
+                    ? null
+                    : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
+                }
+                activeProject={activeProject ?? null}
+                parentThreadLink={headerParentThreadLink}
+                onOpenThread={onOpenRelatedThreadStable}
+                rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                botId={activeThread.botId ?? null}
+                fallbackModel={activeThread.modelSelection.model}
+                settings={settings}
+                autoOpenEnabled={clientSettingsHydrated && !embedded}
+                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              />
+            ) : (
+              <ChatHeader
+                activeThreadEnvironmentId={activeThread.environmentId}
+                activeThreadId={activeThread.id}
+                isServerThread={isServerThread}
+                activeThreadTitle={activeThread.title}
+                activeThreadLinkOrigin={
+                  activeThreadShell?.linkOrigin == null
+                    ? null
+                    : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
+                }
+                activeProject={activeProject ?? null}
+                parentThreadLink={headerParentThreadLink}
+                onOpenThread={onOpenRelatedThreadStable}
+                rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                // A pop-out is pinned to its thread, so its project is a label there.
+                {...(poppedOut
+                  ? {}
+                  : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+                {...(activeDraftLogicalProjectKey
+                  ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+                  : {})}
+                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              />
+            )}
           </header>
         )}
 
@@ -4834,6 +4905,15 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
+          onAddBotWork={
+            botWorkAllowed
+              ? () => {
+                  if (activeThreadRef) {
+                    useRightPanelStore.getState().open(activeThreadRef, "bot-work");
+                  }
+                }
+              : undefined
+          }
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
@@ -4844,6 +4924,8 @@ export default function ChatView(props: ChatViewProps) {
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}
+          botWorkAvailable={botWorkAllowed}
+          botWorkAttention={botWorkAttention}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
         >

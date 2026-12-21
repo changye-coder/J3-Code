@@ -1,3 +1,4 @@
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { useAtomValue } from "@effect/atom-react";
 import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -47,7 +48,8 @@ function useDefaultProject(
   environmentId: EnvironmentId | null,
   projects: ReadonlyArray<EnvironmentProject>,
 ) {
-  const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
+  const navigationThreads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
+  const threads = navigationThreads.filter((thread) => !isBotHomeChatThread(thread));
   if (environmentId === null) return null;
   const latest = threads
     .filter((thread) => thread.environmentId === environmentId && thread.archivedAt === null)

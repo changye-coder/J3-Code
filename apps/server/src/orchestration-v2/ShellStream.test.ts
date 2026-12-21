@@ -400,6 +400,16 @@ describe("omitOlderSettledShells", () => {
     });
   });
 
+  it("keeps Home Chats out of the settled cut and older settled counts", () => {
+    const home = row("home", 0, { botHomeChat: true });
+    const result = omit([home, ...newest, row("old", 30)]);
+    expect(result.threads.map((thread) => thread.id)).toEqual([
+      "home",
+      ...newest.map((thread) => thread.id),
+    ]);
+    expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 1 }]);
+  });
+
   it("keeps older rows that are snoozed, live, or above a kept subagent or side chat, and still counts them", () => {
     const threads = [
       ...newest,

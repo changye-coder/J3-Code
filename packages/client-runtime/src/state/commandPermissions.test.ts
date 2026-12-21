@@ -16,6 +16,7 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
+  BotId,
   ThreadId,
   EnvironmentId,
   ScheduledTaskId,
@@ -25,12 +26,14 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
+import { createBotHomeEnvironmentAtoms } from "./botHome.ts";
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import { createPeerLinkEnvironmentAtoms } from "./peerLinks.ts";
 
@@ -457,6 +460,76 @@ it.effect("honors exact empty permissions and preserves legacy parent grants", (
     registry.set(sessions(env), AsyncResult.success(legacy));
     expect(registry.get(git.permissionAtom(env))).toBe(true);
     yield* git.authorize(registry, env);
+  }),
+);
+
+it.effect("shares one in-flight Bot Home reset per Bot and forwards expectedThreadId", () =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const calls: Array<{ readonly environmentId: EnvironmentId; readonly input: unknown }> = [];
+    const session = {
+      client: {
+        [WS_METHODS.botResetHomeThread]: (input: unknown) =>
+          Effect.suspend(() => {
+            calls.push({ environmentId: env, input });
+            return Deferred.await(gate).pipe(
+              Effect.as({
+                threadId: ThreadId.make("home-1"),
+                previousThreadId: ThreadId.make("home-0"),
+              }),
+            );
+          }),
+        [WS_METHODS.botOpenHomeThread]: (input: unknown) =>
+          Effect.sync(() => {
+            calls.push({ environmentId: env, input });
+            return { threadId: ThreadId.make("home-1"), created: false };
+          }),
+      },
+    } as unknown as RpcSession;
+    const supervisor = {
+      target: { environmentId: env, label: "target" },
+      session: yield* SubscriptionRef.make(Option.some(session)),
+    } as unknown as EnvironmentSupervisor["Service"];
+    const environmentRegistry = EnvironmentRegistry.of({
+      run: (_environmentId: EnvironmentId, effect: Effect.Effect<unknown>) =>
+        Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+    } as unknown as EnvironmentRegistry["Service"]);
+    const botRuntime = Atom.runtime(Layer.succeed(EnvironmentRegistry, environmentRegistry));
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    registry.mount(sessions(env));
+    registry.set(
+      sessions(env),
+      AsyncResult.success({ ...grant(true), scopes: [AuthOrchestrationOperateScope] }),
+    );
+
+    const atoms = createBotHomeEnvironmentAtoms(botRuntime);
+    const input = {
+      botId: BotId.make("alpha"),
+      expectedThreadId: ThreadId.make("home-0"),
+    };
+    const first = yield* atoms.resetHomeThread
+      .run(registry, { environmentId: env, input })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    const second = yield* atoms.resetHomeThread
+      .run(registry, {
+        environmentId: env,
+        input: { botId: BotId.make("alpha"), expectedThreadId: ThreadId.make("home-stale") },
+      })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Effect.yieldNow;
+    yield* Deferred.succeed(gate, undefined);
+    const [firstResult, secondResult] = yield* Effect.all([Fiber.join(first), Fiber.join(second)]);
+    expect(firstResult).toEqual(secondResult);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.input).toEqual(input);
+
+    yield* atoms.resetHomeThread.run(registry, {
+      environmentId: env,
+      input: { botId: BotId.make("beta") },
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.input).toEqual({ botId: BotId.make("beta") });
   }),
 );
 

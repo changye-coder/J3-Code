@@ -1,5 +1,6 @@
 import type { BotId, ModelSelection } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -9,6 +10,7 @@ import { msg } from "gt-react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
 import { m } from "~/i18n/messages";
+import { readThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -24,6 +26,8 @@ export function useApplyThreadBotPick() {
     options?: { readonly includeModelSelection?: boolean },
   ) => {
     if (typeof target === "string") return;
+    const shell = readThreadShell(target);
+    if (shell !== null && isBotHomeChatThread(shell)) return;
     let pick: ModelSelection | undefined;
     if (options?.includeModelSelection === true) {
       const store = useComposerDraftStore.getState();

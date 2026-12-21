@@ -31,6 +31,7 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { HomeScreen } from "./HomeScreen";
+import { regularHomeThreads } from "./homeBots";
 import { useHomeListOptions } from "./home-list-options";
 import {
   runWhenHomeCovered,
@@ -161,12 +162,13 @@ export function HomeRouteScreen() {
       ),
     [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
   );
+  const regularThreads = useMemo(() => regularHomeThreads(threads), [threads]);
   const projectFilterOptions = useMemo(
     () =>
       pickableProjectGroups(
         sortHomeProjectScopes({
           scopes: projectScopes,
-          threads,
+          threads: regularThreads,
           pendingTasks: [],
           projectSortOrder: "updated_at",
         }),
@@ -174,7 +176,7 @@ export function HomeRouteScreen() {
         key: scope.key,
         label: scope.title,
       })),
-    [projectScopes, threads],
+    [projectScopes, regularThreads],
   );
   const selectedProjectKey =
     resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
@@ -250,6 +252,9 @@ export function HomeRouteScreen() {
         onEnvironmentChange={setSelectedEnvironmentId}
         onProjectChange={setSelectedProjectKey}
         onOpenSettings={() => selectTab("settings")}
+        onOpenCollaborationSettings={(environmentId) =>
+          openSettings(navigation, "SettingsCollaboration", { environmentId })
+        }
         onOpenThread={selectThreadRoute}
         onSearchQueryChange={setSearchQuery}
         onSelectThread={handleSelectThread}

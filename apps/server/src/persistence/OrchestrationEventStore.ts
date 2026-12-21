@@ -487,6 +487,7 @@ const makeEventStore = Effect.gen(function* () {
     prompts: Set<string> | undefined,
     ordinal?: Statement.Fragment,
     skipUnchangedNode = false,
+    guardActiveProviderTurn = false,
   ) {
     const subagent =
       event.type === "subagent.updated"
@@ -518,6 +519,12 @@ const makeEventStore = Effect.gen(function* () {
         : sql`${payloadJson}`;
     const compareNode =
       skipUnchangedNode && event.type === "node.updated" ? event.payload.id : undefined;
+    const activeProviderTurnId =
+      guardActiveProviderTurn &&
+      event.type === "provider-turn.updated" &&
+      (event.payload.status === "pending" || event.payload.status === "running")
+        ? event.payload.id
+        : undefined;
     const statement = sql<{
       readonly sequence: number;
       readonly stores_full_prompt?: number;
@@ -560,13 +567,20 @@ const makeEventStore = Effect.gen(function* () {
         ${yield* encodeJson(metadataForV2Event(event))},
         2
       ${
-        compareNode === undefined
-          ? sql``
-          : sql`
+        compareNode !== undefined
+          ? sql`
         FROM (SELECT ${storedPayload} AS payload) incoming
         WHERE NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_nodes
           WHERE node_id = ${compareNode} AND payload_json = incoming.payload)
       `
+          : activeProviderTurnId !== undefined
+            ? sql`
+        FROM (SELECT 1)
+        WHERE NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns
+          WHERE provider_turn_id = ${activeProviderTurnId}
+            AND status NOT IN ('pending', 'running'))
+      `
+            : sql``
       }
       RETURNING sequence${ordinal ? sql`, json_extract(payload_json, '$.ordinal') AS ordinal` : sql``}${
         hint === undefined
@@ -849,7 +863,14 @@ const makeEventStore = Effect.gen(function* () {
     appendProjectEvent,
     prepareProgressInsert: Effect.fnUntraced(
       function* (event, ordinal, skipUnchangedNode) {
-        return (yield* prepareInsert(event, undefined, undefined, ordinal, skipUnchangedNode))!;
+        return (yield* prepareInsert(
+          event,
+          undefined,
+          undefined,
+          ordinal,
+          skipUnchangedNode,
+          true,
+        ))!;
       },
       Effect.mapError(toPersistenceDecodeError("OrchestrationEventStore.prepareProgressInsert")),
     ),

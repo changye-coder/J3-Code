@@ -1,6 +1,7 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -71,7 +72,7 @@ function IndexDraftLanding() {
 
   const recentProjects = sortScopedProjectsForSidebar(
     projects.filter((project) => project.archivedAt == null),
-    threads,
+    threads.filter((thread) => !isBotHomeChatThread(thread)),
     "updated_at",
   );
   // Keep the primary's cached projects usable while it connects. If every

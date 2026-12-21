@@ -12,6 +12,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   exitThreadSelection,
@@ -19,6 +20,8 @@ import {
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
 import type { OpenThread } from "../home/HostPressurePill";
+import { HomeBotsSection } from "../home/HomeBotsSection";
+import { homeBotEnvironmentIds, regularHomeThreads } from "../home/homeBots";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
@@ -35,7 +38,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects } from "../../state/entities";
+import { useProjects, useServerConfigs } from "../../state/entities";
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
@@ -133,6 +136,7 @@ interface ThreadNavigationSidebarProps {
   readonly selectedThreadKey: string | null;
   readonly onOpenSettings: () => void;
   readonly onOpenEnvironmentSettings: () => void;
+  readonly onOpenCollaborationSettings: (environmentId: EnvironmentId) => void;
   readonly onNewThreadOnBranch: (thread: EnvironmentThreadShell) => void;
   readonly onNewThreadInProject: (project: EnvironmentProject) => void;
   readonly onOpenPendingTask: (pendingTask: PendingNewTask) => void;
@@ -179,13 +183,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // The workspace keeps a hidden sidebar mounted. Search results read live rows, so the held
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
-  const threads = useAtomValueWhileVisible(
+  const allThreads = useAtomValueWhileVisible(
     searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
     tabActive,
   );
+  // Home Chats live in the Bots section, not in project folders, search results, or shelves.
+  const threads = useMemo(() => regularHomeThreads(allThreads), [allThreads]);
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const environmentLabelsById = useSavedEnvironmentLabels();
+  const serverConfigs = useServerConfigs();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
   const threadListActions = useThreadListActions();
@@ -246,6 +253,23 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       ),
     [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
   );
+  const botEnvironmentIds = useMemo(
+    () =>
+      homeBotEnvironmentIds(workspaceEnvironments, serverConfigs, options.selectedEnvironmentId),
+    [workspaceEnvironments, serverConfigs, options.selectedEnvironmentId],
+  );
+  const botsSection =
+    !searching && botEnvironmentIds.length > 0 ? (
+      <HomeBotsSection
+        environmentIds={botEnvironmentIds}
+        serverConfigs={serverConfigs}
+        threads={allThreads}
+        projects={projects}
+        selectedThreadKey={selectedThreadKey}
+        onOpenThread={props.onOpenThread}
+        onOpenCollaborationSettings={props.onOpenCollaborationSettings}
+      />
+    ) : null;
   const projectFilterOptions = pickableProjectGroups(
     sortHomeProjectScopes({
       scopes: projectScopes,
@@ -869,6 +893,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={botsSection ?? undefined}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -900,7 +925,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }}
       >
         {listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          <View className="flex-1">
+            {botsSection}
+            <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          </View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -932,6 +960,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={botsSection ?? undefined}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

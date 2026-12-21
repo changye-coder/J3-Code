@@ -91,6 +91,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botGetProjectMemory]: "bot",
   [WS_METHODS.botUpdateProfileContent]: "bot",
   [WS_METHODS.botUpdateProjectMemory]: "bot",
+  [WS_METHODS.botOpenHomeThread]: "bot",
+  [WS_METHODS.botResetHomeThread]: "bot",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",
   [WS_METHODS.threadHandoffCancel]: "threadHandoff",

@@ -6,6 +6,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   providerNativeInteractionMode,
   type ManagedPolicyDocument,
+  type OrchestrationProjectShell,
+  type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderReplayTranscript,
@@ -31,6 +33,7 @@ import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
@@ -201,6 +204,10 @@ export interface ProviderReplayLayerOptions {
   readonly responseStreamingMode?: ResponseStreamingMode;
   /** Server settings over the harness defaults, such as to enable a provider instance. */
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  /** Project shells the mocked ProjectService lists for context such as Bot Home Chat. */
+  readonly projectShells?: ReadonlyArray<OrchestrationProjectShell>;
+  /** Marks these project ids as the scratch project when the test provides scratch folders. */
+  readonly scratchProjectIds?: ReadonlyArray<ProjectId>;
   /** Lets a test hold a projection read open to order concurrent dispatches. */
   readonly wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
@@ -352,7 +359,10 @@ export function layerWithRegistry<Error>(
   ).pipe(Layer.provide(McpProviderSessions.layer));
   const layerContinuationRequests =
     options.continuationRequests ?? ProviderContinuationRequests.layer;
+  const layerBotMemory =
+    options.settings?.botModeEnabled === true ? BotMemoryService.layer : Layer.empty;
   const layerLeaves = Layer.mergeAll(
+    layerBotMemory,
     registryLayer.pipe(
       Layer.provide(Layer.merge(layerContinuationRequests, layerMcpProviderSessions)),
     ),
@@ -380,6 +390,16 @@ export function layerWithRegistry<Error>(
       runSetupOnce: (_worktreePath, setup) => setup,
     }),
   );
+  const layerManagedProjectFolders =
+    options.scratchProjectIds === undefined
+      ? Layer.empty
+      : Layer.succeed(
+          ManagedProjectFolders.ManagedProjectFolders,
+          ManagedProjectFolders.ManagedProjectFolders.of({
+            isScratchProject: (projectId: ProjectId) =>
+              Effect.succeed((options.scratchProjectIds ?? []).includes(projectId)),
+          } as never),
+        );
   const layerReplayRuntime = Layer.mergeAll(
     RuntimeLayer.layerCore,
     RuntimeLayer.layerEventSink,
@@ -388,6 +408,7 @@ export function layerWithRegistry<Error>(
     PreviewAgentActivity.layer,
     ThreadCommandExecutor.layer,
     WorktreeSetupTracker.layer,
+    layerManagedProjectFolders,
   ).pipe(
     Layer.provideMerge(layerLeaves),
     Layer.provide(
@@ -401,8 +422,11 @@ export function layerWithRegistry<Error>(
         runForThread: options.worktreeSetup?.run ?? (() => Effect.succeed({ status: "no-script" })),
       }),
     ),
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
-    Layer.provide(options.settings?.botModeEnabled ? BotMemoryService.layer : Layer.empty),
+    Layer.provide(
+      options.projectShells === undefined
+        ? ProviderTurnStartServiceTestkit.layer
+        : ProviderTurnStartServiceTestkit.layerWithProjectShells(options.projectShells),
+    ),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(

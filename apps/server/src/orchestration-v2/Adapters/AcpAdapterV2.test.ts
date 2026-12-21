@@ -599,6 +599,196 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    {
+      label: "normal completion as complete",
+      stopReason: "end_turn" as const,
+      expectedUsageStatus: "complete" as const,
+    },
+    {
+      label: "cancelled resolution as partial",
+      stopReason: "cancelled" as const,
+      expectedUsageStatus: "partial" as const,
+    },
+    {
+      label: "max_tokens resolution as partial",
+      stopReason: "max_tokens" as const,
+      expectedUsageStatus: "partial" as const,
+    },
+    {
+      label: "max_turn_requests resolution as partial",
+      stopReason: "max_turn_requests" as const,
+      expectedUsageStatus: "partial" as const,
+    },
+  ])(
+    "backfills per-turn usage when a detached open prompt later resolves ($label)",
+    ({ stopReason, expectedUsageStatus }) =>
+      Effect.gen(function* () {
+        const releasePrompt = yield* Deferred.make<void>();
+        const acp = yield* openAcpHarness({
+          flavor: {
+            reportsPerTurnPromptUsage: true,
+            geminiPromptUsage: true,
+            replyEndsWithUsageUpdate: true,
+            unsettledReplyVerifyGrace: "10 seconds",
+            postSettleCommandHold: {
+              timeout: "30 minutes",
+              isCommand: (tool) => tool.kind === "execute",
+            },
+            steersWithPrompt: () => true,
+            executedModel: () => Effect.succeed("gemini-test-model"),
+            watchPromptOutcome: () => Effect.succeed(() => Effect.succeed("completed" as const)),
+          },
+          runtime: {
+            onPrompt: () =>
+              Deferred.await(releasePrompt).pipe(
+                Effect.as({
+                  stopReason,
+                  usage: {
+                    inputTokens: 120,
+                    outputTokens: 45,
+                    cachedReadTokens: 30,
+                    thoughtTokens: 10,
+                    totalTokens: 195,
+                  },
+                }),
+              ),
+          },
+        });
+
+        const t1 = yield* acp.thread.startTurn("start background server");
+        yield* emit(
+          acp.controller(),
+          u.tc("cmd_bg", "Run server", "execute", "in_progress"),
+          u.msg("Started in the background."),
+          { sessionUpdate: "usage_update", used: 9000, size: 1048576 },
+        );
+
+        yield* TestClock.adjust("10 seconds");
+        const terminal = yield* t1.awaitTerminal();
+        assert.equal(terminal.status, "completed");
+        const turnId = terminal.providerTurnId;
+
+        const initialTurnEvent = acp
+          .eventsOf("provider_turn.updated")
+          .find((e) => e.providerTurn.id === turnId && e.providerTurn.status === "completed");
+        assert.isDefined(initialTurnEvent);
+        assert.isUndefined(initialTurnEvent!.sessionScoped);
+        assert.equal(initialTurnEvent!.providerTurn.model, "gemini-test-model");
+        assert.isNotNull(initialTurnEvent!.providerTurn.completedAt);
+        assert.deepEqual(initialTurnEvent!.providerTurn.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: "unavailable",
+          hasSubagents: false,
+          models: ["gemini-test-model"],
+        });
+        const initialCompletedAt = initialTurnEvent!.providerTurn.completedAt;
+
+        yield* TestClock.adjust("5 seconds");
+        yield* Deferred.succeed(releasePrompt, undefined);
+        const backfill = yield* acp.harness.awaitEventOf(
+          "provider_turn.updated",
+          (e) => e.providerTurn.id === turnId && e.sessionScoped === true,
+        );
+
+        assert.equal(backfill.threadId, acp.thread.threadId);
+        assert.equal(backfill.providerTurn.status, "completed");
+        assert.deepEqual(backfill.providerTurn.completedAt, initialCompletedAt);
+        assert.equal(backfill.providerTurn.model, "gemini-test-model");
+        assert.deepEqual(backfill.providerTurn.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: expectedUsageStatus,
+          hasSubagents: false,
+          inputTokens: 150,
+          outputTokens: 45,
+          cachedInputTokens: 30,
+          reasoningTokens: 10,
+          models: ["gemini-test-model"],
+        });
+        assert.equal(acp.eventsOf("turn.terminal").length, 1);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "does not upgrade earlier partial prompt usage to complete when a detached prompt resolves without usage",
+    () =>
+      Effect.gen(function* () {
+        const releaseFirstPrompt = yield* Deferred.make<void>();
+        const releaseSecondPrompt = yield* Deferred.make<void>();
+        let promptCall = 0;
+        const acp = yield* openAcpHarness({
+          flavor: {
+            reportsPerTurnPromptUsage: true,
+            geminiPromptUsage: true,
+            replyEndsWithUsageUpdate: true,
+            unsettledReplyVerifyGrace: "10 seconds",
+            postSettleCommandHold: {
+              timeout: "30 minutes",
+              isCommand: (tool) => tool.kind === "execute",
+            },
+            steersWithPrompt: () => true,
+            executedModel: () => Effect.succeed("gemini-test-model"),
+            watchPromptOutcome: () => Effect.succeed(() => Effect.succeed("completed" as const)),
+          },
+          runtime: {
+            onPrompt: () => {
+              promptCall += 1;
+              if (promptCall === 1) {
+                return Deferred.await(releaseFirstPrompt).pipe(
+                  Effect.as({
+                    stopReason: "end_turn" as const,
+                    usage: {
+                      inputTokens: 120,
+                      outputTokens: 45,
+                      cachedReadTokens: 30,
+                      totalTokens: 195,
+                    },
+                  }),
+                );
+              }
+              return Deferred.await(releaseSecondPrompt).pipe(
+                Effect.as({ stopReason: "end_turn" as const }),
+              );
+            },
+          },
+        });
+
+        const t1 = yield* acp.thread.startTurn("first prompt");
+        yield* emit(acp.controller(), u.msg("Working on first prompt."));
+        // Steer into a second prompt that starts a background command before prompt 1 settles.
+        yield* t1.steer("second prompt with background command");
+        yield* Deferred.succeed(releaseFirstPrompt, undefined);
+        yield* emit(
+          acp.controller(),
+          u.tc("cmd_bg_2", "Run server", "execute", "in_progress"),
+          u.msg("Started in the background."),
+          { sessionUpdate: "usage_update", used: 9000, size: 1048576 },
+        );
+
+        yield* TestClock.adjust("10 seconds");
+        const terminal = yield* t1.awaitTerminal();
+        assert.equal(terminal.status, "completed");
+        const turnId = terminal.providerTurnId;
+
+        const initialTurnEvent = acp
+          .eventsOf("provider_turn.updated")
+          .find((e) => e.providerTurn.id === turnId && e.providerTurn.status === "completed");
+        assert.isDefined(initialTurnEvent);
+        assert.equal(initialTurnEvent!.providerTurn.turnTokenUsage?.usageStatus, "partial");
+
+        // Late resolution of the detached second prompt has end_turn but omits usage:
+        // must NOT emit a sessionScoped backfill that promotes prompt 1's partial usage to complete.
+        yield* TestClock.adjust("5 seconds");
+        yield* Deferred.succeed(releaseSecondPrompt, undefined);
+        yield* TestClock.adjust("1 second");
+
+        const backfills = acp
+          .eventsOf("provider_turn.updated")
+          .filter((e) => e.providerTurn.id === turnId && e.sessionScoped === true);
+        assert.equal(backfills.length, 0);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("fails an end_turn the outcome check rejects and restarts before the next turn", () =>
     Effect.gen(function* () {
       const checking = yield* Deferred.make<void>();

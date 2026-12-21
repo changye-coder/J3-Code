@@ -108,12 +108,18 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
         handoff: _handoff,
+        // A Home Chat is the Bot's single entry point; forks and side chats are ordinary threads.
+        botHomeChat: _botHomeChat,
+        autoSettleDisabledAt,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
         ...inherited
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        ...(input.sourceProjection.thread.botHomeChat === true || autoSettleDisabledAt === undefined
+          ? {}
+          : { autoSettleDisabledAt }),
         ...(input.group === undefined ? {} : { group: input.group }),
         // PR context follows the conversation; watching remains the source thread's responsibility.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(

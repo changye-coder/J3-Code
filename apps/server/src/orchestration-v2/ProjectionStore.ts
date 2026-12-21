@@ -671,6 +671,7 @@ export interface ActiveShellIndexEntry extends Pick<
   | "pinnedAt"
   | "pinOrderKey"
   | "snoozedUntil"
+  | "botHomeChat"
 > {
   /** False only when no run, request, work item, or watch can make the shell live. */
   readonly mayBeLive: boolean;
@@ -1770,7 +1771,7 @@ const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
 const decodeProviderThreadPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderThreadJsonSchema),
 );
-const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
+export const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
 );
 const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
@@ -2293,6 +2294,9 @@ export function threadShellFromProjection(
     ...(projection.thread.botSnapshot === undefined
       ? {}
       : { botSnapshot: projection.thread.botSnapshot }),
+    ...(projection.thread.botHomeChat === undefined
+      ? {}
+      : { botHomeChat: projection.thread.botHomeChat }),
     ...(projection.thread.collaborationPolicy === undefined
       ? {}
       : { collaborationPolicy: projection.thread.collaborationPolicy }),
@@ -2638,6 +2642,9 @@ function shellFromState(input: {
     ...(input.state.thread.botSnapshot === undefined
       ? {}
       : { botSnapshot: input.state.thread.botSnapshot }),
+    ...(input.state.thread.botHomeChat === undefined
+      ? {}
+      : { botHomeChat: input.state.thread.botHomeChat }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
@@ -3540,18 +3547,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "provider-turn.updated": {
-              const existingRows =
-                event.payload.tokenUsage === undefined
-                  ? yield* readProjectionRow(
-                      writes,
-                      sql<PayloadRow>`
+              const isNonTerminal =
+                event.payload.status === "running" || event.payload.status === "pending";
+              const needsExisting = !isNonTerminal || event.payload.tokenUsage === undefined;
+              const existingRows = needsExisting
+                ? yield* readProjectionRow(
+                    writes,
+                    sql<PayloadRow>`
                     SELECT payload_json
                     FROM orchestration_v2_projection_provider_turns
                     WHERE provider_turn_id = ${event.payload.id}
                     LIMIT 1
                   `,
-                    )
-                  : [];
+                  )
+                : [];
               const existing = existingRows[0];
               const providerTurn =
                 existing === undefined
@@ -3560,9 +3569,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       [yield* decodeProviderTurnPayload(existing.payload_json)],
                       event.payload,
                     );
-              const payloadJson = encoded ?? (yield* encodeProviderTurnPayload(providerTurn));
+              const reuseEncoded = encoded !== undefined && providerTurn === event.payload;
+              const payloadJson = reuseEncoded
+                ? encoded
+                : yield* encodeProviderTurnPayload(providerTurn);
               const payload = parseEncodedPayload(payloadJson);
-              writes.push(sql`
+              writes.push(
+                isNonTerminal && !needsExisting
+                  ? sql`
               INSERT INTO orchestration_v2_projection_provider_turns (
                 provider_turn_id,
                 thread_id,
@@ -3585,7 +3599,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${providerTurn.status},
                 ${nullableStringField(payload, "startedAt")},
                 ${nullableStringField(payload, "completedAt")},
-                ${encoded === undefined ? payloadJson : insertedPayload}
+                ${reuseEncoded ? insertedPayload : payloadJson}
               )
               ON CONFLICT(provider_turn_id)
               DO UPDATE SET
@@ -3598,7 +3612,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 started_at = excluded.started_at,
                 completed_at = excluded.completed_at,
                 payload_json = excluded.payload_json
-            `);
+              WHERE orchestration_v2_projection_provider_turns.status IN ('pending', 'running')
+            `
+                  : sql`
+              INSERT INTO orchestration_v2_projection_provider_turns (
+                provider_turn_id,
+                thread_id,
+                provider_thread_id,
+                node_id,
+                run_attempt_id,
+                ordinal,
+                status,
+                started_at,
+                completed_at,
+                payload_json
+              )
+              VALUES (
+                ${event.payload.id},
+                ${event.threadId},
+                ${providerTurn.providerThreadId},
+                ${providerTurn.nodeId},
+                ${providerTurn.runAttemptId},
+                ${providerTurn.ordinal},
+                ${providerTurn.status},
+                ${nullableStringField(payload, "startedAt")},
+                ${nullableStringField(payload, "completedAt")},
+                ${reuseEncoded ? insertedPayload : payloadJson}
+              )
+              ON CONFLICT(provider_turn_id)
+              DO UPDATE SET
+                thread_id = excluded.thread_id,
+                provider_thread_id = excluded.provider_thread_id,
+                node_id = excluded.node_id,
+                run_attempt_id = excluded.run_attempt_id,
+                ordinal = excluded.ordinal,
+                status = excluded.status,
+                started_at = excluded.started_at,
+                completed_at = excluded.completed_at,
+                payload_json = excluded.payload_json
+            `,
+              );
               break;
             }
             case "runtime-request.updated": {
@@ -12528,6 +12581,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly delegated_from_title: string | null;
         readonly settled_override: string | null;
         readonly settled_at: string | null;
+        readonly bot_home_chat: number | null;
         readonly pinned_at: string | null;
         readonly pin_order_key: string | null;
         readonly snoozed_until: string | null;
@@ -12546,6 +12600,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.delegatedFrom.title")} AS delegated_from_title,
           ${indexedField("$.settledOverride")} AS settled_override,
           ${indexedField("$.settledAt")} AS settled_at,
+          ${indexedField("$.botHomeChat")} AS bot_home_chat,
           ${indexedField("$.pinnedAt")} AS pinned_at,
           ${indexedField("$.pinOrderKey")} AS pin_order_key,
           ${indexedField("$.snoozedUntil")} AS snoozed_until,
@@ -12584,6 +12639,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ? row.settled_override
             : null,
         settledAt: row.settled_at === null ? null : DateTime.makeUnsafe(row.settled_at),
+        ...(row.bot_home_chat === 1 ? { botHomeChat: true } : {}),
         pinnedAt: row.pinned_at === null ? null : DateTime.makeUnsafe(row.pinned_at),
         pinOrderKey: row.pin_order_key,
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
@@ -12729,6 +12785,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND ${field("$.lineage.relationshipToParent")} IS NOT 'subagent'
           AND ${field("$.lineage.sideChat")} IS NOT 1
           AND ${field("$.settledOverride")} = 'settled'
+          AND ${field("$.botHomeChat")} IS NOT 1
           ${projectIds === undefined ? sql`` : sql`AND t.project_id IN ${sql.in(projectIds)}`}
       `;
       const belowCursor =

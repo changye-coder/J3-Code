@@ -1,3 +1,4 @@
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT, useLocale } from "gt-react";
@@ -15,6 +16,8 @@ import {
   createThreadTokenMetricsTracker,
   formatCachePercent,
   formatTokenRate,
+  isLiveUsageForActiveTurn,
+  resolveCacheHitMetrics,
   type ThreadTokenMetricsSnapshot,
 } from "./threadTokenMetrics.logic";
 import { UsageRow } from "./ThreadDetailsUsage";
@@ -81,6 +84,8 @@ function snapshotsEqual(
   return (
     left.phase === right.phase &&
     left.isStreaming === right.isStreaming &&
+    left.runningTurnHasTokenUsage === right.runningTurnHasTokenUsage &&
+    left.runningTurnStartedAtMs === right.runningTurnStartedAtMs &&
     left.currentTokPerSec === right.currentTokPerSec &&
     left.latestTurn?.tokPerSec === right.latestTurn?.tokPerSec &&
     left.latestTurn?.isExact === right.latestTurn?.isExact &&
@@ -99,13 +104,20 @@ function snapshotsEqual(
     left.ttftMs === right.ttftMs &&
     left.sparkline.length === right.sparkline.length &&
     left.sparkline.every((value, index) => value === right.sparkline[index]) &&
+    left.cache?.isExact === right.cache?.isExact &&
+    (left.cache && !left.cache.isExact ? left.cache.source : null) ===
+      (right.cache && !right.cache.isExact ? right.cache.source : null) &&
     left.cache?.latestHitRate === right.cache?.latestHitRate &&
     left.cache?.latestCachedTokens === right.cache?.latestCachedTokens &&
     left.cache?.latestInputTokens === right.cache?.latestInputTokens &&
-    left.cache?.sessionHitRate === right.cache?.sessionHitRate &&
-    left.cache?.sessionCachedTokens === right.cache?.sessionCachedTokens &&
-    left.cache?.sessionInputTokens === right.cache?.sessionInputTokens &&
-    left.cache?.turnCount === right.cache?.turnCount
+    (left.cache?.isExact ? left.cache.sessionHitRate : null) ===
+      (right.cache?.isExact ? right.cache.sessionHitRate : null) &&
+    (left.cache?.isExact ? left.cache.sessionCachedTokens : null) ===
+      (right.cache?.isExact ? right.cache.sessionCachedTokens : null) &&
+    (left.cache?.isExact ? left.cache.sessionInputTokens : null) ===
+      (right.cache?.isExact ? right.cache.sessionInputTokens : null) &&
+    (left.cache?.isExact ? left.cache.turnCount : null) ===
+      (right.cache?.isExact ? right.cache.turnCount : null)
   );
 }
 
@@ -203,7 +215,9 @@ function startSubscription(entry: SubscriptionEntry): void {
       prev?.totalOutputIsExact !== next?.totalOutputIsExact ||
       (next?.totalOutputIsExact === true && prev?.totalOutputTokens !== next?.totalOutputTokens) ||
       (prev?.averageTokPerSec === null) !== (next?.averageTokPerSec === null) ||
-      prev?.cache?.turnCount !== next?.cache?.turnCount;
+      prev?.cache?.isExact !== next?.cache?.isExact ||
+      (prev?.cache?.isExact ? prev.cache.turnCount : null) !==
+        (next?.cache?.isExact ? next.cache.turnCount : null);
 
     const elapsed = nowMs - entry.lastNotifyAtMs;
     if (importantTransition || elapsed >= NOTIFY_THROTTLE_MS) {
@@ -355,6 +369,64 @@ function ThroughputSparkline({ samples }: { readonly samples: ReadonlyArray<numb
  */
 export function ThreadDetailsTokenMetricsRows({
   metrics,
+  usage = null,
+}: {
+  readonly metrics: ThreadTokenMetricsSnapshot | null;
+  readonly usage?: ContextWindowSnapshot | null;
+}) {
+  const gt = useGT();
+  const formattingLocale = useFormattingLocale();
+  const cache = resolveCacheHitMetrics(
+    metrics?.cache ?? null,
+    usage,
+    isLiveUsageForActiveTurn(metrics, usage),
+  );
+  const cacheFill = cache !== null ? Math.round(cache.latestHitRate * 100) : null;
+  const cacheValue =
+    cache !== null ? `${cache.isExact ? "" : "~"}${formatCachePercent(cache.latestHitRate)}` : null;
+  return (
+    <>
+      <ThreadDetailsSpeedRows metrics={metrics} />
+      {cache !== null && cacheValue !== null ? (
+        <UsageRow
+          label={gt({ context: "prompt cache hit rate label in thread details" })`Cache`}
+          fill={cacheFill}
+          tone={null}
+          muted
+          value={cacheValue}
+          ariaValue={gt`Cache hit rate ${{ percent: cacheValue }}`}
+          tooltip={
+            <>
+              <span className="text-foreground">
+                {cache.isExact
+                  ? gt`Latest turn cache hit: ${{ percent: cacheValue }}`
+                  : gt`Estimated cache hit: ${{ percent: cacheValue }}`}
+              </span>
+              <span className="text-muted-foreground">
+                {gt`${{ cached: formatContextWindowTokens(cache.latestCachedTokens, formattingLocale) }} cached of ${{ input: formatContextWindowTokens(cache.latestInputTokens, formattingLocale) }} input tokens`}
+              </span>
+              {!cache.isExact ? (
+                <span className="text-muted-foreground">
+                  {cache.source === "partial"
+                    ? gt`Estimated from partial turn usage until complete turn cache counters are available.`
+                    : gt`Estimated from the latest snapshot until complete turn cache counters are available.`}
+                </span>
+              ) : null}
+              {cache.isExact && cache.turnCount > 1 ? (
+                <span className="text-muted-foreground">
+                  {gt`Session total: ${{ percent: formatCachePercent(cache.sessionHitRate) }} (${{ cached: formatContextWindowTokens(cache.sessionCachedTokens, formattingLocale) }} / ${{ input: formatContextWindowTokens(cache.sessionInputTokens, formattingLocale) }} · ${{ turns: cache.turnCount }} turns)`}
+                </span>
+              ) : null}
+            </>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+function ThreadDetailsSpeedRows({
+  metrics,
 }: {
   readonly metrics: ThreadTokenMetricsSnapshot | null;
 }) {
@@ -450,10 +522,6 @@ export function ThreadDetailsTokenMetricsRows({
               : avgFormatted !== null
                 ? gt`Avg ${{ avg: avgFormatted }}`
                 : null;
-
-  const cache = metrics.cache;
-  const cacheFill = cache !== null ? Math.round(cache.latestHitRate * 100) : null;
-  const cacheValue = cache !== null ? formatCachePercent(cache.latestHitRate) : null;
 
   return (
     <>
@@ -606,31 +674,6 @@ export function ThreadDetailsTokenMetricsRows({
             </div>
           ) : null}
         </>
-      ) : null}
-      {cache !== null && cacheValue !== null ? (
-        <UsageRow
-          label={gt({ context: "prompt cache hit rate label in thread details" })`Cache`}
-          fill={cacheFill}
-          tone={null}
-          muted
-          value={cacheValue}
-          ariaValue={gt`Cache hit rate ${{ percent: cacheValue }}`}
-          tooltip={
-            <>
-              <span className="text-foreground">
-                {gt`Latest turn cache hit: ${{ percent: cacheValue }}`}
-              </span>
-              <span className="text-muted-foreground">
-                {gt`${{ cached: formatContextWindowTokens(cache.latestCachedTokens, formattingLocale) }} cached of ${{ input: formatContextWindowTokens(cache.latestInputTokens, formattingLocale) }} input tokens`}
-              </span>
-              {cache.turnCount > 1 ? (
-                <span className="text-muted-foreground">
-                  {gt`Session total: ${{ percent: formatCachePercent(cache.sessionHitRate) }} (${{ cached: formatContextWindowTokens(cache.sessionCachedTokens, formattingLocale) }} / ${{ input: formatContextWindowTokens(cache.sessionInputTokens, formattingLocale) }} · ${{ turns: cache.turnCount }} turns)`}
-                </span>
-              ) : null}
-            </>
-          }
-        />
       ) : null}
     </>
   );

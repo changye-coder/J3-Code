@@ -12,8 +12,13 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
+  botEditableOptionDescriptors,
+  botIdentityLockedForThread,
   botPickerUnavailableReason,
   canCommitPendingModel,
+  filterBotEffortOptionSelection,
+  homeChatLockedModelSelection,
+  isBotEffortOptionKey,
   isValidFixedBotQueuedEditSelection,
   favoriteCatalogModels,
   filterBotPickerEntries,
@@ -126,6 +131,80 @@ describe("thread settings sheet state", () => {
         },
       ]),
     ).toBe(false);
+  });
+});
+
+describe("botIdentityLockedForThread", () => {
+  it("locks Bot identity only for Bot Home Chats", () => {
+    expect(botIdentityLockedForThread({ botHomeChat: true })).toBe(true);
+    expect(botIdentityLockedForThread({ botHomeChat: false })).toBe(false);
+    expect(botIdentityLockedForThread({})).toBe(false);
+  });
+});
+
+describe("homeChatLockedModelSelection", () => {
+  const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+
+  it("keeps only the bound model selectable on a locked Home Chat", () => {
+    expect(homeChatLockedModelSelection({ botIdentityLocked: true, selection })).toEqual(selection);
+    expect(homeChatLockedModelSelection({ botIdentityLocked: false, selection })).toBeNull();
+    expect(homeChatLockedModelSelection({ botIdentityLocked: true, selection: null })).toBeNull();
+  });
+});
+
+describe("Bot effort option rule", () => {
+  it("matches the server isBotEffort option ids case-insensitively", () => {
+    for (const id of [
+      "reasoning_effort",
+      "reasoning-effort",
+      "ReasoningEffort",
+      "effort",
+      "thought_level",
+      "thinking",
+      "thinking_level",
+      "thinking-effort",
+      "thinkingBudget",
+      "thinking_tokens",
+      "thinkingMode",
+    ]) {
+      expect(isBotEffortOptionKey(id), id).toBe(true);
+    }
+    for (const id of ["fastMode", "serviceTier", "reasoningSummary", "temperature", "verbosity"]) {
+      expect(isBotEffortOptionKey(id), id).toBe(false);
+    }
+  });
+
+  it("exposes only effort descriptors on Bot-bound threads", () => {
+    const descriptors = [
+      { id: "reasoning_effort", label: "Reasoning" },
+      { id: "serviceTier", label: "Service tier" },
+      { id: "thinkingBudget", label: "Thinking budget" },
+      { id: "fastMode", label: "Fast mode" },
+    ];
+    expect(botEditableOptionDescriptors(descriptors, { botBound: true }).map((d) => d.id)).toEqual([
+      "reasoning_effort",
+      "thinkingBudget",
+    ]);
+    expect(botEditableOptionDescriptors(descriptors, { botBound: false })).toEqual(descriptors);
+  });
+
+  it("keeps baseline non-effort options while applying only effort picks", () => {
+    expect(
+      filterBotEffortOptionSelection(
+        [
+          { id: "serviceTier", value: "priority" },
+          { id: "reasoning_effort", value: "medium" },
+        ],
+        [
+          { id: "reasoning_effort", value: "high" },
+          { id: "fastMode", value: true },
+        ],
+      ),
+    ).toEqual([
+      { id: "serviceTier", value: "priority" },
+      { id: "reasoning_effort", value: "high" },
+    ]);
+    expect(filterBotEffortOptionSelection(undefined, undefined)).toBeUndefined();
   });
 });
 

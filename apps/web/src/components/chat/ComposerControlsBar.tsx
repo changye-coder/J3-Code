@@ -267,6 +267,10 @@ export function ComposerControlsBar(props: {
         },
       ]
     : [];
+  const botEffortOnly =
+    botPicker?.botLocked === true ||
+    (botPicker?.activeBotId != null &&
+      botPicker.bots.some((bot) => bot.id === botPicker.activeBotId));
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -309,13 +313,14 @@ export function ComposerControlsBar(props: {
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      effortColumn={<ComposerEffortColumn traits={traitsInput} effortOnly={botEffortOnly} />}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
+          effortOnly={botEffortOnly}
         />
       }
       terminalOpen={terminalOpen}

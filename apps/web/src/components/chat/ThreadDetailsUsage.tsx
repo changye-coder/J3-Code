@@ -419,7 +419,7 @@ export function ThreadDetailsContext({
             }
           />
         ) : null}
-        <ThreadDetailsTokenMetricsRows metrics={tokenMetrics} />
+        <ThreadDetailsTokenMetricsRows metrics={tokenMetrics} usage={usage} />
       </div>
     </ThreadDetailsSection>
   );

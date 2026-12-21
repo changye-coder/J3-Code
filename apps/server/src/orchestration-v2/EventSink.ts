@@ -3,10 +3,12 @@ import {
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   OrchestrationV2StoredEvent,
   ProviderThreadId,
+  type ProviderTurnId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
@@ -16,6 +18,10 @@ import {
   ThreadId,
   ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
+import {
+  isEndedProviderTurnStatus,
+  withPreviousProviderTurnUsage,
+} from "@t3tools/shared/orchestrationV2Timeline";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
@@ -542,14 +548,42 @@ const layerBase: Layer.Layer<
             : [],
         ),
       );
+      const pendingProviderTurns = new Map<ProviderTurnId, OrchestrationV2ProviderTurn>();
       return Effect.forEach(
         events,
         (input) =>
-          Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
+          Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent | null, unknown> {
             const event = yield* keepNewerContextUsage(
               yield* keepRecordedAnswer(input),
               keepStoredContextUsage,
             );
+            if (event.type === "provider-turn.updated") {
+              let stored = pendingProviderTurns.get(event.payload.id);
+              if (stored === undefined) {
+                const rows = yield* sql<{ readonly payload_json: string }>`
+                  SELECT payload_json
+                  FROM orchestration_v2_projection_provider_turns
+                  WHERE provider_turn_id = ${event.payload.id}
+                  LIMIT 1
+                `;
+                if (rows[0] !== undefined) {
+                  stored = yield* ProjectionStore.decodeProviderTurnPayload(rows[0].payload_json);
+                }
+              }
+              if (stored !== undefined) {
+                if (
+                  isEndedProviderTurnStatus(stored.status) &&
+                  !isEndedProviderTurnStatus(event.payload.status)
+                ) {
+                  return null;
+                }
+                const merged = withPreviousProviderTurnUsage([stored], event.payload);
+                pendingProviderTurns.set(event.payload.id, merged);
+                return merged === event.payload ? event : { ...event, payload: merged };
+              }
+              pendingProviderTurns.set(event.payload.id, event.payload);
+              return event;
+            }
             if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(
               event.payload,
@@ -559,6 +593,10 @@ const layerBase: Layer.Layer<
             return { ...event, payload };
           }),
         { concurrency: 1 },
+      ).pipe(
+        Effect.map((normalized) =>
+          normalized.filter((event): event is OrchestrationV2DomainEvent => event !== null),
+        ),
       );
     };
 
@@ -733,7 +771,9 @@ const layerBase: Layer.Layer<
           event.type === "node.updated" ||
           event.type === "message.updated" ||
           event.type === "plan.updated" ||
-          (event.type === "provider-turn.updated" && event.payload.tokenUsage !== undefined)
+          (event.type === "provider-turn.updated" &&
+            event.payload.tokenUsage !== undefined &&
+            (event.payload.status === "running" || event.payload.status === "pending"))
         ) {
           const insert = yield* prepareInsert(event, position?.ordinal, input.skipUnchangedNode);
           const projections = yield* projectionStore.prepareProgress(
@@ -792,6 +832,12 @@ const layerBase: Layer.Layer<
             input.moveTurnItemToEnd,
             input.keepStoredContextUsage,
           );
+          if (normalized.length === 0) {
+            if (input.effects.length > 0) {
+              yield* effectOutbox.enqueue(input.effects);
+            }
+            return { committed: [], outcomes: [] };
+          }
           const committed = yield* eventStore.append({
             ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
             events: normalized,

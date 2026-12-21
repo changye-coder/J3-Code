@@ -25,6 +25,7 @@ import {
   toOrchestratorMcpModelProfile,
 } from "./orchestratorMcp.ts";
 import {
+  isOlderSettledThreadShell,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -842,5 +843,24 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
+  });
+});
+
+describe("older settled thread shells", () => {
+  const shell = {
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("thread-1"),
+    },
+    settledOverride: "settled" as const,
+    settledAt: now,
+  };
+  const beforeMs = DateTime.toEpochMillis(now) + 1;
+
+  it("counts settled top-level threads but never Bot Home Chats", () => {
+    expect(isOlderSettledThreadShell(shell, beforeMs)).toBe(true);
+    expect(isOlderSettledThreadShell({ ...shell, botHomeChat: true }, beforeMs)).toBe(false);
+    expect(isOlderSettledThreadShell({ ...shell, botHomeChat: false }, beforeMs)).toBe(true);
   });
 });
