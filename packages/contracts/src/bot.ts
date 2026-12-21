@@ -56,7 +56,7 @@ const IntlWithSegmenter = Intl as typeof Intl & {
   ) => GraphemeSegmenter;
 };
 
-function countVisibleBadgeGraphemes(value: string): number {
+export function countVisibleBadgeGraphemes(value: string): number {
   if (IntlWithSegmenter.Segmenter !== undefined) {
     const segments = new IntlWithSegmenter.Segmenter(undefined, { granularity: "grapheme" });
     let count = 0;
@@ -72,6 +72,14 @@ function countVisibleBadgeGraphemes(value: string): number {
     count += 1;
   }
   return count;
+}
+
+/** Matches `BotBadgeText`: 1-2 visible graphemes within 16 UTF-16 code units. */
+export function isValidBotBadgeText(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 16) return false;
+  const count = countVisibleBadgeGraphemes(trimmed);
+  return count >= 1 && count <= 2;
 }
 
 /** 1–2 visible graphemes, such as `前`, `审`, `1`, or `FE`. */

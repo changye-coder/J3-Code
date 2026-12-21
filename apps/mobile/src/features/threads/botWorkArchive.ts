@@ -1,14 +1,11 @@
 import {
   deriveBotWorkPanelView,
-  isBotHomeChatThread,
+  mergeBotWorkArchivedItems,
   type BotWorkItem,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import {
-  scopeProject,
-  scopeThreadShell,
-  type EnvironmentProject,
-  type EnvironmentThreadShell,
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import type {
   BotId,
@@ -29,52 +26,21 @@ export function mergeBotWorkSettledItems(input: {
   readonly scratchWorkspaceRoot?: string | null | undefined;
   readonly projects: ReadonlyArray<EnvironmentProject>;
 }): ReadonlyArray<BotWorkItem> {
-  const scratchProjectIds = new Set<string>();
-  const mergedProjects: Array<EnvironmentProject> = [...input.projects];
-  const seenProjectKeys = new Set(
-    input.projects.map((project) => `${project.environmentId}:${project.id}`),
-  );
-  for (const project of input.projects) {
-    if (project.environmentId === input.environmentId && project.isScratch === true) {
-      scratchProjectIds.add(project.id);
-    }
-  }
-  for (const archivedProject of input.archivedProjects ?? []) {
-    const scratch = isScratchProject(archivedProject, input.scratchWorkspaceRoot ?? null);
-    if (scratch) scratchProjectIds.add(archivedProject.id);
-    const key = `${input.environmentId}:${archivedProject.id}`;
-    if (seenProjectKeys.has(key)) continue;
-    seenProjectKeys.add(key);
-    mergedProjects.push({
-      ...scopeProject(input.environmentId, archivedProject),
-      ...(scratch ? { isScratch: true } : {}),
-    });
-  }
-  const archivedShells = input.archivedThreads
-    .filter(
-      (thread) =>
-        thread.botId === input.botId &&
-        thread.deletedAt === null &&
-        thread.archivedAt !== null &&
-        !isBotHomeChatThread(thread) &&
-        !scratchProjectIds.has(thread.projectId),
-    )
-    .map((thread) => scopeThreadShell(input.environmentId, thread));
   const view = deriveBotWorkPanelView({
     botId: input.botId,
     homeThreadId: input.homeThreadId,
-    threadShells: [...input.threadShells, ...archivedShells],
-    projects: mergedProjects,
+    threadShells: input.threadShells,
+    projects: input.projects,
     environmentId: input.environmentId,
   });
-  const seen = new Set<string>();
-  const items: BotWorkItem[] = [];
-  for (const item of view.settled) {
-    if (scratchProjectIds.has(item.projectId)) continue;
-    const key = `${item.environmentId}:${item.threadId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(item);
-  }
-  return items;
+  return mergeBotWorkArchivedItems({
+    environmentId: input.environmentId,
+    botId: input.botId,
+    homeThreadId: input.homeThreadId,
+    settledItems: view.settled,
+    archivedThreads: input.archivedThreads,
+    archivedProjects: input.archivedProjects,
+    projects: input.projects,
+    scratchWorkspaceRoot: input.scratchWorkspaceRoot,
+  });
 }

@@ -4,6 +4,7 @@ import {
   BOT_PROJECT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
   isManagedSettingPath,
+  isValidBotBadgeText,
   MAX_COLLABORATION_BOTS,
   type BotAvatarConfig,
   type BotChatAvatarSize,
@@ -28,6 +29,7 @@ import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import * as Dialog from "../../components/ui/Dialog";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { buildModelOptions } from "../../lib/modelOptions";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { botMemoryEnvironment } from "../../state/botMemory";
 import { useProjects } from "../../state/entities";
@@ -434,10 +436,13 @@ function BotEditor(props: {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const profileRequestSeq = useRef(0);
+  const availableModels = buildModelOptions(props.config, modelSelection, undefined, null);
   const defaultModelSelection =
     props.config?.settings.collaboration.defaultPlanner ??
     props.config?.settings.collaboration.defaultWorker?.modelSelection ??
+    availableModels[0]?.selection ??
     null;
   const requestProfileContent = (projectId: ProjectId | null) =>
     getProfileContent({
@@ -598,7 +603,7 @@ function BotEditor(props: {
     personalLocked || projectLoadState !== "loaded" || memoryProjectId === null;
   const trimmedBadge = badgeText.trim();
   const badgeProblem =
-    trimmedBadge.length > 0 && [...trimmedBadge].length > 2
+    trimmedBadge.length > 0 && !isValidBotBadgeText(trimmedBadge)
       ? gt`Badge text must be 1-2 visible characters.`
       : null;
   const accentProblem =
@@ -799,11 +804,54 @@ function BotEditor(props: {
               />
             </View>
             {modelBinding === "fixed" ? (
-              <Text textRole="footnote" className="text-foreground-muted">
-                {modelSelection
-                  ? `${modelSelection.instanceId} · ${modelSelection.model}`
-                  : gt`Choose a model in a thread picker first.`}
-              </Text>
+              <View className="gap-2">
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text textRole="footnote" className="min-w-0 flex-1 text-foreground-muted">
+                    {modelSelection
+                      ? (() => {
+                          const matched = availableModels.find(
+                            (option) =>
+                              option.selection.instanceId === modelSelection.instanceId &&
+                              option.selection.model === modelSelection.model,
+                          );
+                          return matched
+                            ? `${matched.providerLabel} · ${matched.label}`
+                            : `${modelSelection.instanceId} · ${modelSelection.model}`;
+                        })()
+                      : gt`Choose a model in a thread picker first.`}
+                  </Text>
+                  {availableModels.length > 0 && props.canWrite ? (
+                    <Chip
+                      label={gt`Choose model`}
+                      size="small"
+                      selected={modelPickerOpen}
+                      onPress={() => setModelPickerOpen((open) => !open)}
+                    />
+                  ) : null}
+                </View>
+                {modelPickerOpen && availableModels.length > 0 ? (
+                  <View className="flex-row flex-wrap gap-1.5">
+                    {availableModels.map((option) => {
+                      const selected =
+                        modelSelection?.instanceId === option.selection.instanceId &&
+                        modelSelection.model === option.selection.model;
+                      return (
+                        <Chip
+                          key={option.key}
+                          label={`${option.providerLabel} · ${option.shortName ?? option.label}`}
+                          size="small"
+                          selected={selected}
+                          disabled={!props.canWrite}
+                          onPress={() => {
+                            setModelSelection(option.selection);
+                            setModelPickerOpen(false);
+                          }}
+                        />
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
             ) : (
               <Text textRole="footnote" className="text-foreground-muted">
                 <T>Auto dispatch chooses a model and effort for each task.</T>

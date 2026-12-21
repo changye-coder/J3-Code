@@ -75,7 +75,7 @@ export function BotHomeChatHeader(
     bot?.modelSelection == null
       ? undefined
       : entries.find((entry) => entry.instanceId === bot.modelSelection?.instanceId);
-  const badges = resolveBotProfileBadges(bot ? [bot] : [], entries);
+  const badges = resolveBotProfileBadges(Object.values(settings.collaboration.bots), entries);
   const view = useBotWorkPanelView(
     botId === null
       ? null

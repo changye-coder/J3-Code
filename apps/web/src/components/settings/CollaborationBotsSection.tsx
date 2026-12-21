@@ -6,6 +6,7 @@ import {
   BOT_PROJECT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
   isManagedSettingPath,
+  isValidBotBadgeText,
   MAX_COLLABORATION_BOTS,
   type BotAvatarConfig,
   type BotAvatarMode,
@@ -87,7 +88,6 @@ import { SettingsRow, SettingsSection, SETTINGS_PICKER_TRIGGER_CLASSNAME } from 
 import { useSearchableSetting } from "./settingsSearch";
 
 const BOT_ID_PATTERN = /^(?!__proto__$|constructor$|prototype$)[a-z0-9][a-z0-9_-]*$/;
-const BOT_BADGE_MAX_GRAPHEMES = 2;
 const MAX_AVATAR_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_AVATAR_DATA_URL_BYTES = 48 * 1024;
 const AVATAR_TARGET_SIZES = [96, 64, 48] as const;
@@ -167,18 +167,9 @@ function uniqueBotId(name: string, bots: CollaborationBots): string {
   return base;
 }
 
-function countGraphemes(value: string): number {
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  let count = 0;
-  for (const entry of segmenter.segment(value)) {
-    if (entry.segment.trim().length > 0) count += 1;
-  }
-  return count;
-}
-
 function badgeTextInvalid(value: string): boolean {
   const trimmed = value.trim();
-  return trimmed.length > 0 && countGraphemes(trimmed) > BOT_BADGE_MAX_GRAPHEMES;
+  return trimmed.length > 0 && !isValidBotBadgeText(trimmed);
 }
 
 function accentColorInvalid(value: string): boolean {

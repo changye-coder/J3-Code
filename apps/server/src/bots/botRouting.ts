@@ -8,12 +8,10 @@ import {
   resolveCollaborationModelProfile,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
+import { isBotEffortOptionKey } from "@t3tools/shared/botAvatars";
 import { evaluateProviderQuota } from "@t3tools/shared/quotaSummary";
 
-export const isBotEffort = (key: string) =>
-  /^(reasoning[_-]?effort|effort|thought[_-]?level|thinking(?:[_-]?(?:level|effort|budget|tokens|mode))?)$/i.test(
-    key,
-  );
+export const isBotEffort = isBotEffortOptionKey;
 
 export function selectAutoBotModel(input: {
   providers: readonly ServerProvider[];

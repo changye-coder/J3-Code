@@ -3,10 +3,14 @@ import type {
   CollaborationBotProfile,
   CollaborationBots,
   EnvironmentId,
+  OrchestrationProjectShell,
+  OrchestrationV2ThreadShell,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 
+import { isScratchProject } from "./projects.ts";
+import { presentThreadShell } from "./shell.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import {
@@ -299,4 +303,78 @@ export function shouldAutoOpenBotWorkPanel(
   view: Pick<BotWorkPanelView, "attention" | "working">,
 ): boolean {
   return view.attention.length > 0 || view.working.length > 0;
+}
+
+export interface MergeBotWorkArchivedItemsInput {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly homeThreadId: ThreadId | null;
+  readonly settledItems: ReadonlyArray<BotWorkItem>;
+  readonly archivedThreads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly archivedProjects?: ReadonlyArray<OrchestrationProjectShell> | undefined;
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly scratchWorkspaceRoot?: string | null | undefined;
+}
+
+/**
+ * Merges live settled work items with archived project threads for one Bot,
+ * filtering out scratch projects and Home Chats and deduplicating by thread ID.
+ */
+export function mergeBotWorkArchivedItems(
+  input: MergeBotWorkArchivedItemsInput,
+): ReadonlyArray<BotWorkItem> {
+  const projectTitles = new Map<string, string>();
+  const scratchIds = new Set<string>();
+  for (const project of input.projects) {
+    if (project.environmentId !== input.environmentId) continue;
+    projectTitles.set(project.id, project.title);
+    if (project.isScratch === true) scratchIds.add(project.id);
+  }
+  for (const project of input.archivedProjects ?? []) {
+    if (isScratchProject(project, input.scratchWorkspaceRoot ?? null)) scratchIds.add(project.id);
+    if (!projectTitles.has(project.id)) projectTitles.set(project.id, project.title);
+  }
+  const merged = new Map<string, BotWorkItem>();
+  for (const item of input.settledItems) {
+    if (item.environmentId === input.environmentId && scratchIds.has(item.projectId)) continue;
+    merged.set(`${item.environmentId}:${item.threadId}`, item);
+  }
+  for (const rawThread of input.archivedThreads) {
+    const thread = presentThreadShell(input.environmentId, rawThread);
+    const key = `${input.environmentId}:${thread.id}`;
+    if (
+      thread.deletedAt !== null ||
+      thread.archivedAt === null ||
+      thread.botId !== input.botId ||
+      thread.id === input.homeThreadId ||
+      isBotHomeChatThread(thread) ||
+      scratchIds.has(thread.projectId) ||
+      merged.has(key)
+    ) {
+      continue;
+    }
+    const isSubagent =
+      thread.delegatedFrom != null || thread.lineage.relationshipToParent === "subagent";
+    merged.set(key, {
+      threadId: thread.id,
+      environmentId: input.environmentId,
+      projectId: thread.projectId,
+      projectTitle: projectTitles.get(thread.projectId) ?? thread.projectId,
+      title: thread.title,
+      role: isSubagent ? "subagent" : "main",
+      parentThreadId: isSubagent
+        ? (thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId)
+        : null,
+      status: resolveThreadListStatus(thread),
+      updatedAt: thread.updatedAt,
+      createdAt: thread.createdAt,
+      isArchived: true,
+      isSettled: thread.settledOverride === "settled",
+      needsAttention: false,
+      isWorking: false,
+      branch: thread.branch,
+      worktreePath: thread.worktreePath,
+    });
+  }
+  return [...merged.values()].sort(compareWorkItems);
 }
