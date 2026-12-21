@@ -17,7 +17,7 @@ const SLIDING_WINDOW_MS = 2_500;
 const MIN_WINDOW_SPAN_MS = 400;
 const EMA_TIME_CONSTANT_MS = 800;
 const GENERATION_GAP_CAP_MS = 2_500;
-const STALE_LIVE_MS = 2_000;
+export const STALE_LIVE_MS = 2_000;
 const MIN_PEAK_DURATION_MS = 1_000;
 const MIN_LIVE_PEAK_TOKENS = 16;
 const MIN_EXACT_PEAK_TOKENS = 8;
@@ -812,6 +812,7 @@ export interface ThreadTokenMetricsTracker {
     projection: OrchestrationV2ThreadProjection | null,
     nowMs: number,
   ) => ThreadTokenMetricsSnapshot | null;
+  getLiveStaleAtMs: (threadKey: string) => number | null;
   markDetached: (threadKey: string, nowMs: number) => void;
   resetThread: (threadKey: string) => void;
 }
@@ -851,6 +852,14 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
       if (existing.activeTurnId !== null) {
         existing.detachedAtMs = nowMs;
       }
+    },
+
+    getLiveStaleAtMs(threadKey) {
+      const existing = states.get(threadKey);
+      if (existing === undefined || existing.activeTurnId === null) return null;
+      const turnState = existing.turnStates.get(existing.activeTurnId);
+      if (turnState === undefined || turnState.lastDeltaAtMs === null) return null;
+      return turnState.lastDeltaAtMs + STALE_LIVE_MS + 1;
     },
 
     observe(threadKey, projection, nowMs) {

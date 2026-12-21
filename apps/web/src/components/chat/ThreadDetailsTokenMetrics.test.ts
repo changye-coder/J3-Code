@@ -205,4 +205,62 @@ describe("ThreadDetailsTokenMetrics store snapshot stability", () => {
     expect(Object.is(snapA, snapB)).toBe(true);
     expect(snapA?.currentTokPerSec).toBe(snapB?.currentTokPerSec);
   });
+
+  it("coalesces rapid mid-stream updates in the throttle window and transitions stale without polling", () => {
+    vi.useFakeTimers();
+    const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
+    vi.setSystemTime(baseMs);
+
+    const ref = {
+      environmentId: EnvironmentId.make("env-throttle-stale"),
+      threadId: ThreadId.make("thread-throttle-stale"),
+    };
+
+    let currentProjection = makeStreamingProjection("");
+    const listenerBox: { current: ((value: unknown) => void) | null } = { current: null };
+
+    vi.spyOn(appAtomRegistry, "get").mockImplementation(
+      () => ({ projection: currentProjection }) as never,
+    );
+    vi.spyOn(appAtomRegistry, "subscribe").mockImplementation(((
+      _atom: unknown,
+      fn: (v: unknown) => void,
+    ) => {
+      listenerBox.current = fn;
+      return () => {
+        listenerBox.current = null;
+      };
+    }) as never);
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeThreadMetrics(ref, listener);
+
+    // First delta transitions prefill -> streaming immediately.
+    vi.setSystemTime(baseMs + 300);
+    currentProjection = makeStreamingProjection("a".repeat(80));
+    listenerBox.current?.({ projection: currentProjection });
+    expect(readThreadMetricsSnapshot(ref)?.isStreaming).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Rapid deltas within 100ms coalesce into a single observe+notify on timer fire.
+    vi.setSystemTime(baseMs + 320);
+    currentProjection = makeStreamingProjection("a".repeat(140));
+    listenerBox.current?.({ projection: currentProjection });
+    vi.setSystemTime(baseMs + 350);
+    currentProjection = makeStreamingProjection("a".repeat(220));
+    listenerBox.current?.({ projection: currentProjection });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(100);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(readThreadMetricsSnapshot(ref)?.isStreaming).toBe(true);
+
+    // After STALE_LIVE_MS (2000ms) with no further deltas, single-shot timer marks stream paused.
+    vi.advanceTimersByTime(2_050);
+    expect(readThreadMetricsSnapshot(ref)?.isStreaming).toBe(false);
+    expect(readThreadMetricsSnapshot(ref)?.phase).toBe("tool");
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    unsubscribe();
+  });
 });

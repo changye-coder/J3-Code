@@ -23,7 +23,6 @@ import {
 import { UsageRow } from "./ThreadDetailsUsage";
 
 const NOTIFY_THROTTLE_MS = 100;
-const DECAY_TICK_MS = 200;
 const MAX_FALLBACK_SNAPSHOTS = 16;
 /** Default reference ceiling (tok/s) so bar length stays comparable across models and turns. */
 const DEFAULT_SPEED_BAR_CEILING = 150;
@@ -57,10 +56,13 @@ interface SubscriptionEntry {
   readonly listeners: Set<() => void>;
   snapshot: ThreadTokenMetricsSnapshot | null;
   lastProjection: OrchestrationV2ThreadProjection | null;
+  pendingProjection: OrchestrationV2ThreadProjection | null;
+  hasPendingProjection: boolean;
   unsubscribeAtom: (() => void) | null;
   throttleTimer: ReturnType<typeof setTimeout> | null;
-  decayTimer: ReturnType<typeof setInterval> | null;
-  lastNotifyAtMs: number;
+  staleTimer: ReturnType<typeof setTimeout> | null;
+  staleTimerTargetMs: number | null;
+  lastObserveAtMs: number;
 }
 
 interface FallbackCacheEntry {
@@ -121,35 +123,80 @@ function snapshotsEqual(
   );
 }
 
-function syncDecayTimer(entry: SubscriptionEntry): void {
-  const shouldTick = entry.snapshot?.isStreaming === true && entry.listeners.size > 0;
-  if (shouldTick && entry.decayTimer === null) {
-    entry.decayTimer = setInterval(() => {
-      const currentThread = appAtomRegistry.get(environmentThreadDetails.threadAtom(entry.ref));
-      const projection = currentThread?.projection ?? null;
-      entry.lastProjection = projection;
-      const next = sharedTracker.observe(entry.key, projection, Date.now());
-      if (!snapshotsEqual(entry.snapshot, next)) {
-        entry.snapshot = next;
-        entry.lastNotifyAtMs = Date.now();
-        for (const listener of entry.listeners) listener();
-      }
-      syncDecayTimer(entry);
-    }, DECAY_TICK_MS);
-  } else if (!shouldTick && entry.decayTimer !== null) {
-    clearInterval(entry.decayTimer);
-    entry.decayTimer = null;
+function clearStaleTimer(entry: SubscriptionEntry): void {
+  if (entry.staleTimer !== null) {
+    clearTimeout(entry.staleTimer);
+    entry.staleTimer = null;
   }
+  entry.staleTimerTargetMs = null;
 }
 
-function flushNotify(entry: SubscriptionEntry): void {
+function syncStaleTimer(entry: SubscriptionEntry, nowMs: number): void {
+  const shouldWatchStale = entry.snapshot?.isStreaming === true && entry.listeners.size > 0;
+  if (!shouldWatchStale) {
+    clearStaleTimer(entry);
+    return;
+  }
+  const staleAtMs = sharedTracker.getLiveStaleAtMs(entry.key);
+  if (staleAtMs === null) {
+    clearStaleTimer(entry);
+    return;
+  }
+  if (entry.staleTimer !== null && entry.staleTimerTargetMs === staleAtMs) {
+    return;
+  }
+  clearStaleTimer(entry);
+  entry.staleTimerTargetMs = staleAtMs;
+  entry.staleTimer = setTimeout(
+    () => {
+      entry.staleTimer = null;
+      entry.staleTimerTargetMs = null;
+      const currentThread = appAtomRegistry.get(environmentThreadDetails.threadAtom(entry.ref));
+      const projection = currentThread?.projection ?? null;
+      observeAndNotify(entry, projection, Date.now());
+    },
+    Math.max(1, staleAtMs - nowMs),
+  );
+}
+
+function isImportantProjectionChange(
+  prev: OrchestrationV2ThreadProjection | null,
+  next: OrchestrationV2ThreadProjection | null,
+  snapshot: ThreadTokenMetricsSnapshot | null,
+): boolean {
+  if (snapshot === null || snapshot.phase !== "streaming") return true;
+  if (prev === null || next === null) return true;
+  if (prev.thread.activeProviderThreadId !== next.thread.activeProviderThreadId) return true;
+  if (prev.providerTurns.length !== next.providerTurns.length) return true;
+  const prevLastTurn = prev.providerTurns.at(-1);
+  const nextLastTurn = next.providerTurns.at(-1);
+  return (
+    prevLastTurn?.id !== nextLastTurn?.id ||
+    prevLastTurn?.status !== nextLastTurn?.status ||
+    prevLastTurn?.turnTokenUsage !== nextLastTurn?.turnTokenUsage
+  );
+}
+
+function observeAndNotify(
+  entry: SubscriptionEntry,
+  projection: OrchestrationV2ThreadProjection | null,
+  nowMs: number,
+): void {
   if (entry.throttleTimer !== null) {
     clearTimeout(entry.throttleTimer);
     entry.throttleTimer = null;
   }
-  entry.lastNotifyAtMs = Date.now();
-  for (const listener of entry.listeners) listener();
-  syncDecayTimer(entry);
+  entry.hasPendingProjection = false;
+  entry.pendingProjection = null;
+  entry.lastProjection = projection;
+  entry.lastObserveAtMs = nowMs;
+  const prev = entry.snapshot;
+  const next = sharedTracker.observe(entry.key, projection, nowMs);
+  if (!snapshotsEqual(prev, next)) {
+    entry.snapshot = next;
+    for (const listener of entry.listeners) listener();
+  }
+  syncStaleTimer(entry, nowMs);
 }
 
 function setFallbackCache(
@@ -185,10 +232,13 @@ function acquireSubscription(ref: ScopedThreadRef): SubscriptionEntry {
     listeners: new Set(),
     snapshot: initialSnapshot,
     lastProjection: initialProjection,
+    pendingProjection: null,
+    hasPendingProjection: false,
     unsubscribeAtom: null,
     throttleTimer: null,
-    decayTimer: null,
-    lastNotifyAtMs: 0,
+    staleTimer: null,
+    staleTimerTargetMs: null,
+    lastObserveAtMs: 0,
   };
   subscriptions.set(key, entry);
   return entry;
@@ -200,45 +250,37 @@ function startSubscription(entry: SubscriptionEntry): void {
   entry.unsubscribeAtom = appAtomRegistry.subscribe(atom, (thread) => {
     const nowMs = Date.now();
     const projection = thread?.projection ?? null;
-    entry.lastProjection = projection;
-    const prev = entry.snapshot;
-    const next = sharedTracker.observe(entry.key, projection, nowMs);
-    if (snapshotsEqual(prev, next)) return;
-
-    entry.snapshot = next;
-    const importantTransition =
-      (prev === null) !== (next === null) ||
-      prev?.phase !== next?.phase ||
-      prev?.isStreaming !== next?.isStreaming ||
-      prev?.latestTurn?.isExact !== next?.latestTurn?.isExact ||
-      prev?.averageIsExact !== next?.averageIsExact ||
-      prev?.totalOutputIsExact !== next?.totalOutputIsExact ||
-      (next?.totalOutputIsExact === true && prev?.totalOutputTokens !== next?.totalOutputTokens) ||
-      (prev?.averageTokPerSec === null) !== (next?.averageTokPerSec === null) ||
-      prev?.cache?.isExact !== next?.cache?.isExact ||
-      (prev?.cache?.isExact ? prev.cache.turnCount : null) !==
-        (next?.cache?.isExact ? next.cache.turnCount : null);
-
-    const elapsed = nowMs - entry.lastNotifyAtMs;
-    if (importantTransition || elapsed >= NOTIFY_THROTTLE_MS) {
-      flushNotify(entry);
-    } else if (entry.throttleTimer === null) {
-      entry.throttleTimer = setTimeout(() => {
-        flushNotify(entry);
-      }, NOTIFY_THROTTLE_MS - elapsed);
+    const elapsed = nowMs - entry.lastObserveAtMs;
+    if (
+      elapsed >= NOTIFY_THROTTLE_MS ||
+      isImportantProjectionChange(entry.lastProjection, projection, entry.snapshot)
+    ) {
+      observeAndNotify(entry, projection, nowMs);
+    } else {
+      entry.pendingProjection = projection;
+      entry.hasPendingProjection = true;
+      if (entry.throttleTimer === null) {
+        entry.throttleTimer = setTimeout(() => {
+          entry.throttleTimer = null;
+          if (!entry.hasPendingProjection) return;
+          observeAndNotify(entry, entry.pendingProjection, Date.now());
+        }, NOTIFY_THROTTLE_MS - elapsed);
+      }
     }
   });
   // Re-sample once immediately if the projection changed between acquire and subscribe.
   const latestThread = appAtomRegistry.get(atom);
   const latestProjection = latestThread?.projection ?? null;
+  const nowMs = Date.now();
   if (latestProjection !== entry.lastProjection) {
     entry.lastProjection = latestProjection;
-    const refreshed = sharedTracker.observe(entry.key, latestProjection, Date.now());
+    entry.lastObserveAtMs = nowMs;
+    const refreshed = sharedTracker.observe(entry.key, latestProjection, nowMs);
     if (!snapshotsEqual(entry.snapshot, refreshed)) {
       entry.snapshot = refreshed;
     }
   }
-  syncDecayTimer(entry);
+  syncStaleTimer(entry, nowMs);
 }
 
 function stopSubscriptionIfUnused(entry: SubscriptionEntry): void {
@@ -251,10 +293,9 @@ function stopSubscriptionIfUnused(entry: SubscriptionEntry): void {
     clearTimeout(entry.throttleTimer);
     entry.throttleTimer = null;
   }
-  if (entry.decayTimer !== null) {
-    clearInterval(entry.decayTimer);
-    entry.decayTimer = null;
-  }
+  entry.hasPendingProjection = false;
+  entry.pendingProjection = null;
+  clearStaleTimer(entry);
   sharedTracker.markDetached(entry.key, Date.now());
   setFallbackCache(entry.key, entry.lastProjection, entry.snapshot);
   subscriptions.delete(entry.key);
