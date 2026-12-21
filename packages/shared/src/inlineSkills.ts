@@ -3,6 +3,12 @@ import { SKILL_MENTION_PATTERN } from "./composerInlineTokens.ts";
 
 export type InlineSkill = Pick<ServerProviderSkill, "name" | "displayName">;
 
+const CURRENCY_SYMBOL_REGEX = /\p{Sc}/u;
+
+export function hasInlineSkillCandidate(text: string, skills: readonly InlineSkill[]): boolean {
+  return skills.length > 0 && CURRENCY_SYMBOL_REGEX.test(text);
+}
+
 export function formatProviderSkillDisplayName(
   skill: Pick<ServerProviderSkill, "name"> & { readonly displayName?: string | null | undefined },
 ): string {
@@ -13,6 +19,7 @@ export function* matchInlineSkills<Skill extends InlineSkill>(
   text: string,
   skills: readonly Skill[],
 ) {
+  if (!hasInlineSkillCandidate(text, skills)) return;
   const byName = new Map<string, Skill | undefined>();
   for (const match of text.matchAll(SKILL_MENTION_PATTERN)) {
     const name = match[2] ?? "";
