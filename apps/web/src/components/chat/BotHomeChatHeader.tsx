@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  deriveBotWorkPanelView,
-  shouldAutoOpenBotWorkPanel,
-} from "@t3tools/client-runtime/state/bot-home-work-view";
+import { shouldAutoOpenBotWorkPanel } from "@t3tools/client-runtime/state/bot-home-work-view";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -18,7 +15,7 @@ import { useBotWorkAutoOpen } from "~/hooks/useBotWorkAutoOpen";
 import { applyProviderInstanceSettings, deriveProviderInstanceEntries } from "~/providerInstances";
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { botHomeEnvironment, botHomeResetKey, useBotHomeResetStore } from "~/state/botHome";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { useBotWorkPanelView } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -56,8 +53,6 @@ export function BotHomeChatHeader(
     headerProps.activeThreadEnvironmentId,
     headerProps.activeThreadId,
   );
-  const threadShells = useQuietThreadShells(false);
-  const projects = useProjects();
   const providers = useEnvironmentProviders().get(headerProps.activeThreadEnvironmentId);
   const canReset = useAtomValue(
     botHomeEnvironment.resetHomeThread.permissionAtom(headerProps.activeThreadEnvironmentId),
@@ -81,16 +76,15 @@ export function BotHomeChatHeader(
       ? undefined
       : entries.find((entry) => entry.instanceId === bot.modelSelection?.instanceId);
   const badges = resolveBotProfileBadges(bot ? [bot] : [], entries);
-  const view =
+  const view = useBotWorkPanelView(
     botId === null
       ? null
-      : deriveBotWorkPanelView({
+      : {
           botId,
           homeThreadId: headerProps.activeThreadId,
-          threadShells,
-          projects,
           environmentId: headerProps.activeThreadEnvironmentId,
-        });
+        },
+  );
   const attentionCount = view?.attention.length ?? 0;
   const workingCount = view?.working.length ?? 0;
   const shouldAutoOpen = view !== null && shouldAutoOpenBotWorkPanel(view);

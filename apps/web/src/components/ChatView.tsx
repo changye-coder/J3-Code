@@ -327,11 +327,10 @@ import {
 } from "../state/environments";
 import {
   resolveThreadDetailRef,
+  useBotWorkHasAttention,
   useEnvironmentSupportsServerBrowser,
   useProject,
-  useProjects,
   useQuietThreadProjection,
-  useQuietThreadShells,
   useThreadUpdatedAt,
   useThreadLastVisitedAt,
   useQuietThreadVisibleTurnItems,
@@ -367,10 +366,7 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
-import {
-  deriveBotWorkPanelView,
-  isBotHomeChatThread,
-} from "@t3tools/client-runtime/state/bot-home-work-view";
+import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import { BotHomeChatHeader } from "./chat/BotHomeChatHeader";
 import { ChatHeader } from "./chat/ChatHeader";
 import { resolveSideChatModelSelection } from "@t3tools/shared/serverSettings";
@@ -1352,18 +1348,15 @@ export default function ChatView(props: ChatViewProps) {
     settings.botModeEnabled === true &&
     activeThread !== undefined &&
     isBotHomeChatThread(activeThread);
-  const botWorkQuietThreads = useQuietThreadShells(false, botWorkAllowed);
-  const botWorkProjects = useProjects(botWorkAllowed);
-  const botWorkAttention =
+  const botWorkAttention = useBotWorkHasAttention(
     botWorkAllowed && activeThread?.botId != null
-      ? deriveBotWorkPanelView({
+      ? {
+          environmentId: activeThread.environmentId,
           botId: activeThread.botId,
           homeThreadId: activeThread.id,
-          threadShells: botWorkQuietThreads,
-          projects: botWorkProjects,
-          environmentId: activeThread.environmentId,
-        }).attention.length > 0
-      : false;
+        }
+      : null,
+  );
   const rightPanelSurfacesFiltered = botWorkAllowed
     ? rightPanelBaseState.surfaces
     : rightPanelBaseState.surfaces.filter((surface) => surface.kind !== "bot-work");

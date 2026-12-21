@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  deriveBotWorkPanelView,
   isBotHomeChatThread,
   type BotWorkItem,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
@@ -32,9 +31,9 @@ import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { isThreadPoppedOut } from "~/threadPopoutStore";
 import {
+  useBotWorkPanelView,
   useProjects,
   useQuietThreadShell,
-  useQuietThreadShells,
   useServerConfigs,
 } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -286,7 +285,6 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
   const [settledExpanded, setSettledExpanded] = useState(false);
   const currentShell = useQuietThreadShell(threadRef);
   const serverConfig = useServerConfigs().get(threadRef.environmentId);
-  const threadShells = useQuietThreadShells(false);
   const projects = useProjects();
   const providers = useEnvironmentProviders().get(threadRef.environmentId);
   const settings = serverConfig?.settings;
@@ -338,16 +336,15 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
     });
   };
 
-  const view =
+  const view = useBotWorkPanelView(
     botId === null
       ? null
-      : deriveBotWorkPanelView({
+      : {
           botId,
           homeThreadId: threadRef.threadId,
-          threadShells,
-          projects,
           environmentId: threadRef.environmentId,
-        });
+        },
+  );
 
   const totalItems =
     view === null
