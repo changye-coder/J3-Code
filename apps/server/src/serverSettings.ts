@@ -51,7 +51,10 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isBotAvatarServerPath } from "@t3tools/shared/botAvatars";
 import * as ServerConfig from "./config.ts";
+import { persistBotAvatarSource } from "./bots/botAvatarStorage.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
@@ -963,9 +966,11 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
+  const platformOption = yield* Effect.serviceOption(HostProcess.Platform);
+  const platform = Option.getOrUndefined(platformOption);
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
   const {
@@ -1096,6 +1101,62 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const persistBotCustomAvatars = Effect.fn("serverSettings.persistBotCustomAvatars")(function* (
+    settings: ServerSettings,
+    options: { readonly strict: boolean },
+  ): Effect.fn.Return<ServerSettings, ServerSettingsError> {
+    let changed = false;
+    const nextBots: Record<string, ServerSettings["collaboration"]["bots"][string]> = {
+      ...settings.collaboration.bots,
+    };
+    for (const [botId, bot] of Object.entries(settings.collaboration.bots)) {
+      const source = bot.avatar.customDataUrl;
+      if (bot.avatar.mode !== "custom" || source === undefined || isBotAvatarServerPath(source)) {
+        continue;
+      }
+      const persistedPath = yield* persistBotAvatarSource({
+        stateDir,
+        source,
+        fs,
+        path: pathService,
+        platform,
+      }).pipe(
+        Effect.catch((cause) =>
+          options.strict
+            ? Effect.fail(
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: "write-file",
+                  cause,
+                }),
+              )
+            : Effect.logWarning("failed to migrate inline Bot custom avatar to static file", {
+                botId,
+                cause,
+              }).pipe(Effect.as(source)),
+        ),
+      );
+      if (persistedPath !== source) {
+        changed = true;
+        nextBots[botId] = {
+          ...bot,
+          avatar: {
+            ...bot.avatar,
+            customDataUrl: persistedPath,
+          },
+        };
+      }
+    }
+    if (!changed) return settings;
+    return {
+      ...settings,
+      collaboration: {
+        ...settings.collaboration,
+        bots: nextBots,
+      },
+    };
+  });
+
   const loadSettingsFromDisk = Effect.gen(function* () {
     let settings = managed.defaults;
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
@@ -1211,9 +1272,12 @@ const make = Effect.gen(function* () {
     const sourceControlMigration = hasLegacySourceControl
       ? migrateLegacySourceControlSettings(folded, legacySourceControl)
       : { settings: folded, secretMoves: [] };
-    const migrated = settingsFileTrusted
+    const secretsMigrated = settingsFileTrusted
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
       : folded;
+    const migrated = settingsFileTrusted
+      ? yield* persistBotCustomAvatars(secretsMigrated, { strict: false })
+      : secretsMigrated;
     if (
       migrated !== loaded ||
       (settingsFileTrusted && legacyProviders !== undefined) ||
@@ -1583,7 +1647,10 @@ const make = Effect.gen(function* () {
           current,
           withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
         );
-        const next = yield* normalizeServerSettings(persisted.settings);
+        const withStaticAvatars = yield* persistBotCustomAvatars(persisted.settings, {
+          strict: true,
+        });
+        const next = yield* normalizeServerSettings(withStaticAvatars);
         const resolved = yield* Effect.uninterruptibleMask(() =>
           Effect.gen(function* () {
             yield* bumpSecretWriteGeneration;

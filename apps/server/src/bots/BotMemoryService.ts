@@ -14,7 +14,7 @@ import {
   type OrchestratorMcpBotMemoryScope,
   type ProjectId,
 } from "@t3tools/contracts";
-import { resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
+import { isBotAvatarServerPath, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -29,6 +29,12 @@ import { retryWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  BOT_AVATAR_FILENAME_PATTERN,
+  BOT_AVATAR_MAX_BYTES,
+  detectBotAvatarImageExt,
+  persistBotAvatarSource,
+} from "./botAvatarStorage.ts";
 import {
   formatBotProjectDirectory,
   type BotProjectDirectoryProject,
@@ -58,17 +64,6 @@ export function displaySnapshot(
 const unavailable = (message = "Bot memory unavailable.", cause?: unknown) =>
   new BotMemoryError({ reason: "unavailable", message, cause });
 const ioError = (cause: unknown) => unavailable("Bot storage unavailable.", cause);
-const avatarPattern = /^([a-f0-9]{64})\.(png|jpg|webp)$/;
-function imageType(bytes: Uint8Array) {
-  const at = (offset: number, ...signature: number[]) =>
-    signature.every((v, i) => bytes[offset + i] === v);
-  if (bytes.length >= 24 && at(0, 137, 80, 78, 71, 13, 10, 26, 10) && at(12, 73, 72, 68, 82))
-    return "png";
-  if (bytes.length >= 12 && at(0, 255, 216, 255) && at(bytes.length - 2, 255, 217)) return "jpg";
-  if (bytes.length >= 20 && at(0, 82, 73, 70, 70) && at(8, 87, 69, 66, 80, 86, 80, 56))
-    return "webp";
-  return undefined;
-}
 const isBotId = Schema.is(BotId);
 const validId = (id: string) =>
   id.length > 0 &&
@@ -209,13 +204,13 @@ const make = Effect.gen(function* () {
     return "botId" in input ? config.collaboration.bots[input.botId] : undefined;
   });
   const readAvatar = Effect.fn("BotMemoryService.readAvatar")(function* (name: string) {
-    const match = avatarPattern.exec(name);
+    const match = BOT_AVATAR_FILENAME_PATTERN.exec(name);
     if (!match) return yield* unavailable("Invalid avatar name.");
     const file = yield* checked("avatars", name);
     const info = yield* fs.stat(file).pipe(Effect.mapError(ioError));
-    if (info.size > 49152n) return yield* unavailable("Invalid avatar size.");
+    if (info.size > BigInt(BOT_AVATAR_MAX_BYTES)) return yield* unavailable("Invalid avatar size.");
     const bytes = yield* fs.readFile(file).pipe(Effect.mapError(ioError));
-    if (imageType(bytes) !== match[2] || (yield* hash(bytes)) !== match[1])
+    if (detectBotAvatarImageExt(bytes) !== match[2] || (yield* hash(bytes)) !== match[1])
       return yield* unavailable("Invalid avatar.");
     return { bytes, contentType: match[2] === "jpg" ? "image/jpeg" : "image/" + match[2] };
   });
@@ -225,29 +220,18 @@ const make = Effect.gen(function* () {
   ) {
     const avatar = resolveBotAvatarPreset(bot.avatar, selection);
     if (avatar.source !== "custom") return displaySnapshot(bot, selection);
-    const [header, encoded] = avatar.dataUrl.split(",");
-    const bytes = Buffer.from(encoded ?? "", "base64");
-    if (bytes.toString("base64") !== encoded) return yield* unavailable("Invalid avatar encoding.");
-    const ext = imageType(bytes);
-    if (!ext || header !== "data:image/" + (ext === "jpg" ? "jpeg" : ext) + ";base64")
-      return yield* unavailable("Invalid Bot avatar image.");
-    const name = (yield* hash(bytes)) + "." + ext;
-    yield* lock("avatar:" + name)(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const target = yield* checked("avatars", name);
-          if (yield* fs.exists(target).pipe(Effect.mapError(ioError))) return;
-          const directory = path.dirname(target);
-          yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(ioError));
-          const temp = yield* fs.makeTempFileScoped({ directory }).pipe(Effect.mapError(ioError));
-          yield* fs.writeFile(temp, bytes).pipe(Effect.mapError(ioError));
-          yield* fs
-            .rename(temp, target)
-            .pipe(retryWindowsRenameLock(platform), Effect.mapError(ioError));
-        }),
-      ),
-    );
-    return displaySnapshot(bot, selection, "/api/bot-avatars/" + name);
+    if (isBotAvatarServerPath(avatar.dataUrl)) {
+      return displaySnapshot(bot, selection, avatar.dataUrl);
+    }
+    const avatarUrl = yield* persistBotAvatarSource({
+      stateDir,
+      source: avatar.dataUrl,
+      fs,
+      path,
+      platform,
+      withAvatarLock: (name, effect) => lock("avatar:" + name)(effect),
+    }).pipe(Effect.mapError((cause) => unavailable(cause.message, cause.cause ?? cause)));
+    return displaySnapshot(bot, selection, avatarUrl);
   });
   const versionsByFile = new Map<string, { digest: string; time: number }>();
   const read = Effect.fn("BotMemoryService.read")(function* (parts: string[] | undefined) {
