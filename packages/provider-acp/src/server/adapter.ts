@@ -2176,6 +2176,10 @@ interface ActiveAcpTurn {
   interrupted: boolean;
   finalized: boolean;
   finalizedStatus: "completed" | "interrupted" | "failed" | "cancelled" | null;
+  finalizedCompletedAt: DateTime.Utc | null;
+  finalizedExecutedModel: string | undefined;
+  /** True when early detach finalized this turn while `session/prompt` was still open on the wire. */
+  finalizedWithOpenPrompt: boolean;
   promptSettled: boolean;
   promptSettledStatus: "completed" | "interrupted" | "failed" | "cancelled" | null;
   workAccepted: boolean;
@@ -2194,6 +2198,8 @@ interface ActiveAcpTurn {
   /** Completed when an update after dispatch matches `cancelAfterPromptStarts.isStart`. */
   readonly promptStarted: Deferred.Deferred<void, never>;
   promptUsage: EffectAcpSchema.Usage | undefined;
+  /** True when any prompt contributing to `promptUsage` ended with cancelled/error/refusal. */
+  promptUsageIncomplete: boolean;
   backgroundFinalizeGeneration: number;
   unsettledReplyVerifyGeneration: number;
   unsettledReplyVerifyFiber: Fiber.Fiber<void> | undefined;
@@ -10832,6 +10838,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           context: ActiveAcpTurn,
           status: OrchestrationV2ProviderTurn["status"],
           completedAt: DateTime.Utc | null,
+          provisionalUsage = false,
         ): OrchestrationV2ProviderTurn => ({
           id: context.providerTurnId,
           providerThreadId: context.input.providerThread.id,
@@ -10853,11 +10860,34 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 turnTokenUsage: acpPerTurnPromptUsage(
                   context.promptUsage,
                   context.subagents.size > 0,
-                  status,
+                  (context.promptUsageIncomplete || provisionalUsage) && status === "completed"
+                    ? "interrupted"
+                    : status,
                   flavor.geminiPromptUsage,
                 ),
               }),
         });
+
+        const buildSettledProviderTurn = (
+          context: ActiveAcpTurn,
+          status: "completed" | "interrupted" | "failed" | "cancelled",
+          completedAt: DateTime.Utc,
+          executedModel: string | undefined,
+          provisionalUsage = false,
+        ): OrchestrationV2ProviderTurn => {
+          const settledTurn = providerTurnPayload(context, status, completedAt, provisionalUsage);
+          return executedModel === undefined
+            ? settledTurn
+            : {
+                ...settledTurn,
+                model: executedModel,
+                ...(settledTurn.turnTokenUsage === undefined
+                  ? {}
+                  : {
+                      turnTokenUsage: { ...settledTurn.turnTokenUsage, models: [executedModel] },
+                    }),
+              };
+        };
 
         const terminalizeOpenSubagents = Effect.fnUntraced(function* (
           context: ActiveAcpTurn,
@@ -11104,19 +11134,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             flavor.executedModel === undefined
               ? undefined
               : yield* flavor.executedModel(context.nativeThreadId);
-          const settledTurn = providerTurnPayload(context, settledStatus, now);
-          const turn: OrchestrationV2ProviderTurn =
-            executedModel === undefined
-              ? settledTurn
-              : {
-                  ...settledTurn,
-                  model: executedModel,
-                  ...(settledTurn.turnTokenUsage === undefined
-                    ? {}
-                    : {
-                        turnTokenUsage: { ...settledTurn.turnTokenUsage, models: [executedModel] },
-                      }),
-                };
+          context.finalizedCompletedAt = now;
+          context.finalizedExecutedModel = executedModel;
+          const turn = buildSettledProviderTurn(
+            context,
+            settledStatus,
+            now,
+            executedModel,
+            context.finalizedWithOpenPrompt,
+          );
           yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver,
@@ -11373,6 +11399,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   }
                   // Keep agy and its running commands alive; releasing foregroundIdle lets
                   // queued turns send a new prompt without cancelling background work.
+                  context.finalizedWithOpenPrompt = true;
                   yield* Deferred.succeed(context.foregroundIdle, undefined);
                   yield* finalizeTurn(context, "completed");
                   return "detached" as const;
@@ -11896,6 +11923,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         ): Effect.Effect<void> => {
           const sequence = ++context.promptSequence;
           const superseded = () => context.promptSequence !== sequence;
+          let usageCapturedBeforeFinalize = false;
           const rollbackOfferedAppContext = () => {
             if (
               settle.appContext?.offered !== undefined &&
@@ -11917,12 +11945,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }),
           ).pipe(
             // Settle the wire before the completion callback's permit so a settled-soft
-            // Stop sees the native return. Capture usage only before finalize: a late
-            // response must not flip a settled turn.
+            // Stop sees the native return. Capture usage before finalize when possible;
+            // detached open-prompt turns backfill usage under runtimeCallbackPermit below.
             Effect.tap((result) =>
               Effect.suspend(() => {
                 if (flavor.reportsPerTurnPromptUsage === true && !context.finalized) {
+                  if (result.usage == null || result.stopReason !== "end_turn") {
+                    context.promptUsageIncomplete = true;
+                  }
                   context.promptUsage = addAcpUsage(context.promptUsage, result.usage);
+                  usageCapturedBeforeFinalize = true;
                 }
                 return superseded()
                   ? Effect.void
@@ -11986,6 +12018,34 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     });
                   } else {
                     rollbackOfferedAppContext();
+                  }
+                  if (
+                    flavor.reportsPerTurnPromptUsage === true &&
+                    !usageCapturedBeforeFinalize &&
+                    context.finalized &&
+                    context.finalizedWithOpenPrompt &&
+                    context.finalizedStatus !== null &&
+                    context.finalizedCompletedAt !== null
+                  ) {
+                    if (result.usage == null || result.stopReason !== "end_turn") {
+                      context.promptUsageIncomplete = true;
+                    }
+                    if (result.usage != null) {
+                      context.promptUsage = addAcpUsage(context.promptUsage, result.usage);
+                      yield* emitProviderEvent({
+                        type: "provider_turn.updated",
+                        driver,
+                        threadId: context.input.threadId,
+                        providerTurn: buildSettledProviderTurn(
+                          context,
+                          context.finalizedStatus,
+                          context.finalizedCompletedAt,
+                          context.finalizedExecutedModel,
+                          false,
+                        ),
+                        sessionScoped: true,
+                      });
+                    }
                   }
                   if (context.finalized || followsAgentWorkState || superseded()) return;
                   yield* cancelUnsettledReplyVerification(context);
@@ -12427,6 +12487,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               interrupted: false,
               finalized: false,
               finalizedStatus: null,
+              finalizedCompletedAt: null,
+              finalizedExecutedModel: undefined,
+              finalizedWithOpenPrompt: false,
               promptSettled: false,
               promptSettledStatus: null,
               workAccepted: false,
@@ -12438,6 +12501,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               promptSentAt: null,
               promptStarted,
               promptUsage: undefined,
+              promptUsageIncomplete: false,
               backgroundFinalizeGeneration: 0,
               unsettledReplyVerifyGeneration: 0,
               unsettledReplyVerifyFiber: undefined,

@@ -94,6 +94,65 @@ describe("ThreadDetailsTokenMetrics store snapshot stability", () => {
     vi.useRealTimers();
   });
 
+  it("keeps partial-only cache snapshots stable and publishes updated counters", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const base = makeStreamingProjection("");
+    let currentProjection: OrchestrationV2ThreadProjection = {
+      ...base,
+      turnItems: [],
+      providerTurns: base.providerTurns.map((turn) => ({
+        ...turn,
+        status: "interrupted",
+        turnTokenUsage: {
+          usageScope: "main_agent",
+          hasSubagents: false,
+          usageStatus: "partial",
+          inputTokens: 100,
+          cachedInputTokens: 81,
+        },
+      })),
+    };
+    const ref = {
+      environmentId: EnvironmentId.make("env-partial-cache"),
+      threadId: ThreadId.make("thread-partial-cache"),
+    };
+    const listenerBox: { current: ((value: unknown) => void) | null } = { current: null };
+    vi.spyOn(appAtomRegistry, "get").mockImplementation(
+      () => ({ projection: currentProjection }) as never,
+    );
+    vi.spyOn(appAtomRegistry, "subscribe").mockImplementation(((
+      _atom: unknown,
+      fn: (v: unknown) => void,
+    ) => {
+      listenerBox.current = fn;
+      return () => {
+        listenerBox.current = null;
+      };
+    }) as never);
+    const listener = vi.fn();
+    const unsubscribe = subscribeThreadMetrics(ref, listener);
+    const first = readThreadMetricsSnapshot(ref);
+    expect(first?.cache?.isExact).toBe(false);
+    expect(first?.cache?.latestHitRate).toBe(0.81);
+    expect(first?.cache).not.toHaveProperty("sessionHitRate");
+    currentProjection = { ...currentProjection };
+    listenerBox.current?.({ projection: currentProjection });
+    expect(readThreadMetricsSnapshot(ref)).toBe(first);
+    expect(listener).not.toHaveBeenCalled();
+    currentProjection = {
+      ...currentProjection,
+      providerTurns: currentProjection.providerTurns.map((turn) => ({
+        ...turn,
+        turnTokenUsage: { ...turn.turnTokenUsage!, cachedInputTokens: 90 },
+      })),
+    };
+    listenerBox.current?.({ projection: currentProjection });
+    expect(readThreadMetricsSnapshot(ref)?.cache?.latestHitRate).toBe(0.9);
+    expect(listener).toHaveBeenCalledOnce();
+    unsubscribe();
+  });
+
   it("keeps referentially identical fallback snapshots across time after unsubscribing mid-burst", () => {
     vi.useFakeTimers();
     const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
