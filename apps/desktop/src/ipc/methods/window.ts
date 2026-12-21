@@ -627,7 +627,7 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
     ) {
       return;
     }
-    yield* electronWindow.reveal(window.value);
+    yield* (yield* DesktopWindow.DesktopWindow).revealMain(window.value);
   }),
 });
 

@@ -203,7 +203,14 @@ export const make = Effect.gen(function* () {
     }
 
     if (platform === "win32") {
+      const keepRunningInTray = DesktopEarlyElectronStartup.resolveEarlyKeepRunningInTray({
+        env: process.env,
+        homeDirectory,
+        joinPath: NodePath.join,
+        readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
+      });
       const disableFeatures = DesktopEarlyElectronStartup.resolveWindowsDisableFeaturesSwitch({
+        keepRunningInTray,
         enableFeatures: readCommandLineSwitchValue(Electron.app.commandLine, "enable-features"),
         disableFeatures: readCommandLineSwitchValue(Electron.app.commandLine, "disable-features"),
       });

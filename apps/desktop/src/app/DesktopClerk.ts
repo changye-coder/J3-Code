@@ -1,3 +1,4 @@
+import type * as Electron from "electron";
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
@@ -68,6 +69,7 @@ export class DesktopClerk extends Context.Service<
         reportFailure: Effect.Effect<void>,
       ) => Effect.Effect<void>;
       readonly awaitLanguageReady?: Effect.Effect<void>;
+      readonly revealMain?: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     }) => Effect.Effect<
       void,
       never,
@@ -204,6 +206,8 @@ export const make = Effect.gen(function* () {
       const desktopState = yield* DesktopState.DesktopState;
       const context = yield* Effect.context<ElectronWindow.ElectronWindow>();
       const runPromise = Effect.runPromiseWith(context);
+      const revealMainWindow = (window: Electron.BrowserWindow) =>
+        options?.revealMain ? options.revealMain(window) : electronWindow.reveal(window);
       let channelSwitchPromptOpen = false;
 
       const promptChannelSwitch = (additionalData: unknown) => {
@@ -225,7 +229,7 @@ export const make = Effect.gen(function* () {
             yield* electronApp.whenReady;
             if (options?.awaitLanguageReady) yield* options.awaitLanguageReady;
             const mainWindow = yield* electronWindow.currentMainOrFirst;
-            if (Option.isSome(mainWindow)) yield* electronWindow.reveal(mainWindow.value);
+            if (Option.isSome(mainWindow)) yield* revealMainWindow(mainWindow.value);
             const { response } = yield* electronDialog.showMessageBox(
               {
                 type: "question",
@@ -308,7 +312,7 @@ export const make = Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;
             if (Option.isNone(mainWindow)) return;
             yield* Effect.promise(() => mainWindow.value.loadURL(destination));
-            yield* electronWindow.reveal(mainWindow.value);
+            yield* revealMainWindow(mainWindow.value);
           }).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not return to provider setup", cause),
@@ -363,7 +367,7 @@ export const make = Effect.gen(function* () {
             // A relaunch must not reshow a window that quit is closing.
             if (yield* Ref.get(desktopState.quitting)) return;
             const mainWindow = yield* electronWindow.currentMainOrFirst;
-            if (Option.isSome(mainWindow)) yield* electronWindow.reveal(mainWindow.value);
+            if (Option.isSome(mainWindow)) yield* revealMainWindow(mainWindow.value);
           }),
         );
       };

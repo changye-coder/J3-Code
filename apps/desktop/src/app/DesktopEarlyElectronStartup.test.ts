@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   restoreEarlyLinuxDeviceScaleFactor,
+  resolveEarlyKeepRunningInTray,
   resolveEarlyLinuxPasswordStorePreference,
   resolveLinuxDisableFeaturesSwitch,
   resolveWindowsDisableFeaturesSwitch,
@@ -90,17 +91,69 @@ describe("DesktopEarlyElectronStartup", () => {
   });
 
   describe("resolveWindowsDisableFeaturesSwitch", () => {
-    it("disables CalculateNativeWinOcclusion while preserving existing disable-features and explicit enables", () => {
+    it("reads keepRunningInTray from flat or wrapped client-settings.json before Electron is ready", () => {
       assert.equal(
-        resolveWindowsDisableFeaturesSwitch({ enableFeatures: null, disableFeatures: null }),
+        resolveEarlyKeepRunningInTray({
+          env: { T3CODE_HOME: "/home/user/.t3-test" },
+          homeDirectory: "/home/user",
+          joinPath,
+          readFileString: (path) => {
+            assert.equal(path, "/home/user/.t3-test/userdata/client-settings.json");
+            return JSON.stringify({ keepRunningInTray: true });
+          },
+        }),
+        true,
+      );
+      assert.equal(
+        resolveEarlyKeepRunningInTray({
+          env: { T3CODE_HOME: "/home/user/.t3-test" },
+          homeDirectory: "/home/user",
+          joinPath,
+          readFileString: () => JSON.stringify({ settings: { keepRunningInTray: true } }),
+        }),
+        true,
+      );
+      assert.equal(
+        resolveEarlyKeepRunningInTray({
+          env: {},
+          homeDirectory: "/home/user",
+          joinPath,
+          readFileString: () => {
+            throw new Error("missing");
+          },
+        }),
+        false,
+      );
+    });
+
+    it("disables CalculateNativeWinOcclusion only when keepRunningInTray is enabled", () => {
+      assert.equal(
+        resolveWindowsDisableFeaturesSwitch({
+          keepRunningInTray: false,
+          enableFeatures: null,
+          disableFeatures: null,
+        }),
+        null,
+      );
+      assert.equal(
+        resolveWindowsDisableFeaturesSwitch({
+          keepRunningInTray: true,
+          enableFeatures: null,
+          disableFeatures: null,
+        }),
         "CalculateNativeWinOcclusion",
       );
       assert.equal(
-        resolveWindowsDisableFeaturesSwitch({ enableFeatures: null, disableFeatures: "Foo" }),
+        resolveWindowsDisableFeaturesSwitch({
+          keepRunningInTray: true,
+          enableFeatures: null,
+          disableFeatures: "Foo",
+        }),
         "Foo,CalculateNativeWinOcclusion",
       );
       assert.equal(
         resolveWindowsDisableFeaturesSwitch({
+          keepRunningInTray: true,
           enableFeatures: null,
           disableFeatures: "Foo,CalculateNativeWinOcclusion",
         }),
@@ -108,6 +161,7 @@ describe("DesktopEarlyElectronStartup", () => {
       );
       assert.equal(
         resolveWindowsDisableFeaturesSwitch({
+          keepRunningInTray: true,
           enableFeatures: "CalculateNativeWinOcclusion",
           disableFeatures: null,
         }),

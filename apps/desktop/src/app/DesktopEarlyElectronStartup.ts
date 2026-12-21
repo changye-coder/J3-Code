@@ -45,10 +45,13 @@ const EarlyDesktopSettingsJson = fromLenientJson(
 );
 const decodeEarlyDesktopSettingsJson = Schema.decodeSync(EarlyDesktopSettingsJson);
 
+const EarlyClientSettingsJson = fromLenientJson(Schema.Record(Schema.String, Schema.Unknown));
+const decodeEarlyClientSettingsJson = Schema.decodeSync(EarlyClientSettingsJson);
+
 const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
-function resolveEarlyDesktopSettingsPath(input: {
+function resolveEarlyStateDir(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
@@ -59,13 +62,37 @@ function resolveEarlyDesktopSettingsPath(input: {
     joinPath: input.joinPath,
     t3Home,
   });
-  const stateDir = resolveDesktopStateDir({
+  return resolveDesktopStateDir({
     baseDir,
     isDevelopment: isDevelopmentEnvironment(input.env),
     joinPath: input.joinPath,
     t3Home,
   });
-  return input.joinPath(stateDir, "desktop-settings.json");
+}
+
+function resolveEarlyDesktopSettingsPath(input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly homeDirectory: string;
+  readonly joinPath: JoinPath;
+}): string {
+  return input.joinPath(resolveEarlyStateDir(input), "desktop-settings.json");
+}
+
+export function resolveEarlyKeepRunningInTray(input: EarlyDesktopSettingsInput): boolean {
+  const clientSettingsPath = input.joinPath(resolveEarlyStateDir(input), "client-settings.json");
+  try {
+    const parsed = decodeEarlyClientSettingsJson(input.readFileString(clientSettingsPath));
+    const settings =
+      Object.hasOwn(parsed, "settings") &&
+      typeof parsed.settings === "object" &&
+      parsed.settings !== null &&
+      !Array.isArray(parsed.settings)
+        ? (parsed.settings as Record<string, unknown>)
+        : parsed;
+    return settings.keepRunningInTray === true;
+  } catch {
+    return false;
+  }
 }
 
 export function resolveEarlyLinuxPasswordStorePreference(
@@ -151,9 +178,13 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
 }
 
 export function resolveWindowsDisableFeaturesSwitch(input: {
+  readonly keepRunningInTray: boolean;
   readonly enableFeatures: string | null;
   readonly disableFeatures: string | null;
 }): string | null {
+  if (!input.keepRunningInTray) {
+    return null;
+  }
   const enabled = featureListNames(input.enableFeatures);
   const disabled = featureListNames(input.disableFeatures);
   if (
