@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   sideThreadOpenIntentOf,
   type SideThreadOpenIntent,
@@ -25,10 +25,7 @@ import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { linkedThreadSurface } from "~/linkedThreadSurface";
 import { useQuietThreadShell } from "~/state/entities";
-import { useEnvironment } from "~/state/environments";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
-import { orchestrationEnvironment } from "~/state/orchestration";
-import { useEnvironmentQuery } from "~/state/query";
 
 import { FlowProviderGlyph } from "./FlowProviderGlyph";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
@@ -68,6 +65,7 @@ function FlowNode(props: {
   readonly providersByEnvironment?:
     | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
     | undefined;
+  readonly remoteTitlesByKey: ReadonlyMap<string, string>;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly selectedNodeId: string | null;
   readonly onSelectNode: (nodeId: string) => void;
@@ -88,19 +86,11 @@ function FlowNode(props: {
     ? scopeThreadRef(remoteChild.environmentId, remoteChild.threadId)
     : null;
   const remoteShell = useQuietThreadShell(remoteRef);
-  const remoteConnected =
-    useEnvironment(remoteChild?.environmentId ?? null)?.connection.phase === "connected";
-  const remoteTitles = useEnvironmentQuery(
-    remoteRef !== null && remoteConnected && remoteShell === null
-      ? orchestrationEnvironment.threadTitles({
-          environmentId: remoteRef.environmentId,
-          input: { threadIds: [remoteRef.threadId] },
-        })
-      : null,
-  );
   const remoteTitle =
     remoteShell?.title?.trim() ||
-    (remoteRef !== null ? remoteTitles.data?.[remoteRef.threadId]?.trim() : undefined) ||
+    (remoteRef !== null
+      ? props.remoteTitlesByKey.get(scopedThreadKey(remoteRef))?.trim()
+      : undefined) ||
     rawLabel;
   const displayLabel = remoteChild !== null ? remoteTitle : rawLabel;
   const remoteOpener = useLinkedThreadOpener(
@@ -379,6 +369,7 @@ export function SubagentsFlowTab(props: {
   readonly providersByEnvironment?:
     | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
     | undefined;
+  readonly remoteTitlesByKey: ReadonlyMap<string, string>;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
 }) {
@@ -519,6 +510,7 @@ export function SubagentsFlowTab(props: {
               threadRef={props.threadRef}
               providers={props.providers}
               providersByEnvironment={props.providersByEnvironment}
+              remoteTitlesByKey={props.remoteTitlesByKey}
               openSurfaceIds={props.openSurfaceIds}
               selectedNodeId={selectedNodeId}
               onSelectNode={setSelectedNodeId}

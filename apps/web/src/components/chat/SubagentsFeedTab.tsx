@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import {
   filterCollaborationFeed,
@@ -28,10 +28,7 @@ import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
-import { useEnvironment } from "~/state/environments";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
-import { orchestrationEnvironment } from "~/state/orchestration";
-import { useEnvironmentQuery } from "~/state/query";
 
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { Badge } from "../ui/badge";
@@ -79,24 +76,15 @@ function useRemoteSubagentOpener(
   panelRef: ScopedThreadRef,
   remoteChild: OrchestrationV2RemoteTaskChild | null,
   fallbackLabel: string,
+  remoteTitlesByKey: ReadonlyMap<string, string>,
 ) {
   const childRef = remoteChild
     ? scopeThreadRef(remoteChild.environmentId, remoteChild.threadId)
     : null;
   const childShell = useQuietThreadShell(childRef);
-  const connected =
-    useEnvironment(remoteChild?.environmentId ?? null)?.connection.phase === "connected";
-  const titles = useEnvironmentQuery(
-    childRef !== null && connected && childShell === null
-      ? orchestrationEnvironment.threadTitles({
-          environmentId: childRef.environmentId,
-          input: { threadIds: [childRef.threadId] },
-        })
-      : null,
-  );
   const remoteTitle =
     childShell?.title?.trim() ||
-    (childRef !== null ? titles.data?.[childRef.threadId]?.trim() : undefined) ||
+    (childRef !== null ? remoteTitlesByKey.get(scopedThreadKey(childRef))?.trim() : undefined) ||
     fallbackLabel;
   const opener = useLinkedThreadOpener(panelRef, remoteChild ?? undefined, remoteTitle);
   return { remoteTitle, opener };
@@ -131,6 +119,7 @@ function DirectiveCard(props: {
   readonly providersByEnvironment?:
     | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
     | undefined;
+  readonly remoteTitlesByKey: ReadonlyMap<string, string>;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
@@ -158,6 +147,7 @@ function DirectiveCard(props: {
     props.threadRef,
     remoteChild,
     item.to.label,
+    props.remoteTitlesByKey,
   );
   const targetLabel = remoteChild !== null ? remoteTitle : item.to.label;
   const openProps =
@@ -283,6 +273,7 @@ function ReportCard(props: {
   readonly providersByEnvironment?:
     | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
     | undefined;
+  readonly remoteTitlesByKey: ReadonlyMap<string, string>;
   readonly expanded: boolean;
   readonly onToggleExpand: () => void;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
@@ -321,6 +312,7 @@ function ReportCard(props: {
     props.threadRef,
     remoteChild,
     item.from.label,
+    props.remoteTitlesByKey,
   );
   const senderLabel = remoteChild !== null ? remoteTitle : item.from.label;
   const openProps =
@@ -457,6 +449,7 @@ export function SubagentsFeedTab(props: {
   readonly providersByEnvironment?:
     | ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>
     | undefined;
+  readonly remoteTitlesByKey: ReadonlyMap<string, string>;
   readonly onOpenSideThread: (threadId: ThreadId, intent: SideThreadOpenIntent) => void;
 }) {
   const gt = useGT();
@@ -562,6 +555,7 @@ export function SubagentsFeedTab(props: {
                         timestampFormat={timestampFormat}
                         providers={props.providers}
                         providersByEnvironment={props.providersByEnvironment}
+                        remoteTitlesByKey={props.remoteTitlesByKey}
                         expanded={expandedIds.has(item.id)}
                         onToggleExpand={() => toggleExpanded(item.id)}
                         onOpenSideThread={props.onOpenSideThread}
@@ -577,6 +571,7 @@ export function SubagentsFeedTab(props: {
                         timestampFormat={timestampFormat}
                         providers={props.providers}
                         providersByEnvironment={props.providersByEnvironment}
+                        remoteTitlesByKey={props.remoteTitlesByKey}
                         expanded={expandedIds.has(item.id)}
                         onToggleExpand={() => toggleExpanded(item.id)}
                         onOpenSideThread={props.onOpenSideThread}
