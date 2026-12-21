@@ -24,7 +24,7 @@ export function useBotAvatarUrl(
   const environment = environmentId ?? null;
   const serverPath = url !== null && isBotAvatarServerPath(url);
   const key = serverPath && environment !== null && url !== null ? `${environment}:${url}` : null;
-  const preparedConnection = usePreparedConnection(environment);
+  const preparedConnection = usePreparedConnection(serverPath ? environment : null);
   const preparedKey =
     preparedConnection._tag === "Some"
       ? `${preparedConnection.value.httpBaseUrl}:${preparedConnection.value.httpAuthorization === null ? "open" : "auth"}`
@@ -54,7 +54,7 @@ export function useBotAvatarUrl(
   const requestSeq = useRef(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves an authenticated media URL for the owning environment
   useEffect(() => {
-    if (sourceKey === null || environment === null || url === null) return;
+    if (!serverPath || sourceKey === null || environment === null || url === null) return;
     let cancelled = false;
     const seq = ++requestSeq.current;
     void botAvatarUrlReader.resolveBotAvatarUrl(environment, url).then((next) => {
@@ -66,7 +66,7 @@ export function useBotAvatarUrl(
       cancelled = true;
       requestSeq.current += 1;
     };
-  }, [environment, sourceKey, url]);
+  }, [environment, serverPath, sourceKey, url]);
   const retry = (): Promise<string | null> => {
     if (sourceKey === null || !serverPath || environment === null || url === null) {
       return Promise.resolve(null);

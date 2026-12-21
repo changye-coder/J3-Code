@@ -12,6 +12,63 @@ import { resolveStorage } from "./lib/storage";
 
 export const ARCHIVED_SUBAGENTS_STORAGE_KEY = "t3code:archived-subagents:v1";
 const ARCHIVED_SUBAGENTS_STORAGE_VERSION = 1;
+const MAX_ARCHIVED_SUBAGENT_THREADS = 200;
+const MAX_ARCHIVED_SUBAGENTS_PER_THREAD = 100;
+
+function pruneArchivedThreadItems(
+  items: Readonly<Record<string, ArchivedSubagentEntry>>,
+): Record<string, ArchivedSubagentEntry> {
+  const entries = Object.entries(items);
+  if (entries.length <= MAX_ARCHIVED_SUBAGENTS_PER_THREAD) {
+    return { ...items };
+  }
+  const kept = entries
+    .map(([key, entry], index) => ({ key, entry, index }))
+    .toSorted(
+      (left, right) =>
+        right.entry.activityAtMs - left.entry.activityAtMs || right.index - left.index,
+    )
+    .slice(0, MAX_ARCHIVED_SUBAGENTS_PER_THREAD)
+    .toSorted((left, right) => left.index - right.index);
+  const pruned: Record<string, ArchivedSubagentEntry> = {};
+  for (const { key, entry } of kept) {
+    pruned[key] = entry;
+  }
+  return pruned;
+}
+
+function pruneArchivedSubagentsByThreadKey(
+  byThreadKey: Readonly<Record<string, Readonly<Record<string, ArchivedSubagentEntry>>>>,
+): Record<string, Record<string, ArchivedSubagentEntry>> {
+  const threadEntries = Object.entries(byThreadKey);
+  const keptThreads =
+    threadEntries.length <= MAX_ARCHIVED_SUBAGENT_THREADS
+      ? threadEntries
+      : threadEntries
+          .map(([key, items], index) => {
+            let maxActivityAtMs = 0;
+            for (const item of Object.values(items)) {
+              if (item.activityAtMs > maxActivityAtMs) maxActivityAtMs = item.activityAtMs;
+            }
+            return { key, items, index, maxActivityAtMs };
+          })
+          .toSorted(
+            (left, right) =>
+              right.maxActivityAtMs - left.maxActivityAtMs || right.index - left.index,
+          )
+          .slice(0, MAX_ARCHIVED_SUBAGENT_THREADS)
+          .toSorted((left, right) => left.index - right.index)
+          .map(({ key, items }) => [key, items] as const);
+
+  const pruned: Record<string, Record<string, ArchivedSubagentEntry>> = {};
+  for (const [threadKey, items] of keptThreads) {
+    const nextItems = pruneArchivedThreadItems(items);
+    if (Object.keys(nextItems).length > 0) {
+      pruned[threadKey] = nextItems;
+    }
+  }
+  return pruned;
+}
 
 const EMPTY_ARCHIVED_SUBAGENTS: ArchivedSubagentsByItemKey = Object.freeze({});
 
@@ -62,14 +119,20 @@ export const useArchivedSubagentsStore = create<ArchivedSubagentsStoreState>()(
           ) {
             return state;
           }
-          return {
-            byThreadKey: {
-              ...base,
-              [threadKey]: {
-                ...current,
+          const { [threadKey]: _existingThread, ...otherThreads } = base;
+          const nextItems = current
+            ? {
+                ...Object.fromEntries(
+                  Object.entries(current).filter(([existingKey]) => existingKey !== itemKey),
+                ),
                 [itemKey]: entry,
-              },
-            },
+              }
+            : { [itemKey]: entry };
+          return {
+            byThreadKey: pruneArchivedSubagentsByThreadKey({
+              ...otherThreads,
+              [threadKey]: nextItems,
+            }),
           };
         }),
       restoreSubagent: (ref, itemKey) =>
@@ -107,7 +170,9 @@ export const useArchivedSubagentsStore = create<ArchivedSubagentsStoreState>()(
             : undefined;
         return {
           ...currentState,
-          byThreadKey: sanitizeArchivedSubagentsByThreadKey(persisted?.byThreadKey),
+          byThreadKey: pruneArchivedSubagentsByThreadKey(
+            sanitizeArchivedSubagentsByThreadKey(persisted?.byThreadKey),
+          ),
         };
       },
     },
