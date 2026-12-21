@@ -1616,18 +1616,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
+  const reservedSlashCommandNames = collectReservedSlashCommandNames(selectedProviderSlashCommands);
   const effectiveCustomCommands = selectEffectiveCustomCommands(
     customCommandsState,
     gitCwd !== null ? { environmentId, cwd: gitCwd } : null,
-    collectReservedSlashCommandNames(selectedProviderSlashCommands),
+    reservedSlashCommandNames,
   );
   const activeCustomCommandCall =
-    !isLiteralPendingAnswer && !activePendingProgress
+    !isLiteralPendingAnswer &&
+    !activePendingProgress &&
+    prompt.includes("/") &&
+    (prompt.includes("(") || prompt.includes("\uff08"))
       ? detectActiveCustomCommandCall({
           text: prompt,
           cursor: expandCollapsedComposerCursor(prompt, composerCursor),
           commands: effectiveCustomCommands,
-          reservedNames: collectReservedSlashCommandNames(selectedProviderSlashCommands),
+          reservedNames: reservedSlashCommandNames,
           resolve: m,
         })
       : null;

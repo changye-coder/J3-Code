@@ -163,6 +163,8 @@ const SYMLINK_TARGET_STAT_TIMEOUT = Duration.seconds(1);
 const MAX_PENDING_SYMLINK_TARGET_STATS = 2;
 const WINDOWS_DRIVE_PROBE_TIMEOUT = Duration.millis(200);
 const WINDOWS_DRIVES_CACHE_TTL_MS = 10_000;
+const WORKTREE_ROOTS_CACHE_TTL_MS = 8_000;
+const WORKTREE_ROOTS_CACHE_MAX_WORKSPACES = 32;
 const WINDOWS_DRIVE_LETTERS = Array.from({ length: 26 }, (_, index) =>
   String.fromCharCode(65 + index),
 );
@@ -189,6 +191,15 @@ export const make = Effect.gen(function* () {
   };
   const vcsProcess = yield* VcsProcess.VcsProcess;
   const composerMentionSearcher = makeComposerMentionSearcher({ path, vcsProcess });
+  const worktreeRootsCache = new Map<
+    string,
+    {
+      readonly realCwd: string;
+      readonly worktreeRoots: ReadonlyArray<string>;
+      readonly worktreesDirMtimeMs: number | null;
+      readonly expiresAtMs: number;
+    }
+  >();
   let windowsDrivesCache: {
     readonly drives: ReadonlyArray<string>;
     readonly expiresAt: number;
@@ -242,6 +253,7 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => cwd),
       );
       composerMentionSearcher.invalidate(normalizedCwd);
+      worktreeRootsCache.delete(normalizedCwd);
       for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
         const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant);
         if (!(yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey))) {
@@ -432,43 +444,81 @@ export const make = Effect.gen(function* () {
     ) {
       return [];
     }
-    const listWorktrees = (args: ReadonlyArray<string>) =>
-      vcsProcess
-        .run({
-          operation: "WorkspaceEntries.listWorktrees",
-          command: "git",
-          args: ["worktree", "list", "--porcelain", ...args],
-          cwd,
-          allowNonZeroExit: true,
-          timeoutMs: 5_000,
-        })
-        .pipe(Effect.orElseSucceed(() => undefined));
-    // Only NUL framing keeps a newline in a worktree path. Pre-2.36 Git rejects `-z` as a usage
-    // error (129); outside a repository both forms exit 128, so only a usage error retries.
-    const framed = yield* listWorktrees(["-z"]);
-    const plain = framed?.exitCode === 129 ? yield* listWorktrees([]) : undefined;
-    const listed =
-      framed?.exitCode === 0
-        ? framed.stdout
-        : plain?.exitCode === 0
-          ? plain.stdout.replaceAll("\n", "\0")
-          : undefined;
-    if (listed === undefined) return [];
-    const realCwd = yield* Effect.promise(() => NodeFSP.realpath(cwd).catch(() => cwd));
-    const worktreeRoots = listed.split("\0\0").flatMap((record) => {
-      const fields = record.split("\0");
-      const worktree = fields.find((field) => field.startsWith("worktree "));
-      // A `prunable` record's directory is gone; another checkout may now sit there.
-      if (worktree === undefined || fields.some((field) => field.startsWith("prunable"))) return [];
-      const root = worktree.slice("worktree ".length);
-      const relativeRoot = path.relative(realCwd, root);
-      return relativeRoot === "" ||
-        relativeRoot === ".." ||
-        relativeRoot.startsWith(`..${path.sep}`) ||
-        path.isAbsolute(relativeRoot)
-        ? []
-        : [relativeRoot.split(path.sep).join("/")];
-    });
+    const now = yield* Clock.currentTimeMillis;
+    const readWorktreesDirMtimeMs = (rootDir: string) =>
+      NodeFSP.stat(path.join(rootDir, ".git", "worktrees")).then(
+        (stat) => stat.mtimeMs,
+        () => null,
+      );
+    const cachedWorktrees = worktreeRootsCache.get(cwd);
+    let realCwd: string;
+    let worktreeRoots: ReadonlyArray<string>;
+    if (
+      cachedWorktrees !== undefined &&
+      now < cachedWorktrees.expiresAtMs &&
+      (yield* Effect.promise(() => readWorktreesDirMtimeMs(cachedWorktrees.realCwd))) ===
+        cachedWorktrees.worktreesDirMtimeMs
+    ) {
+      realCwd = cachedWorktrees.realCwd;
+      worktreeRoots = cachedWorktrees.worktreeRoots;
+    } else {
+      const listWorktrees = (args: ReadonlyArray<string>) =>
+        vcsProcess
+          .run({
+            operation: "WorkspaceEntries.listWorktrees",
+            command: "git",
+            args: ["worktree", "list", "--porcelain", ...args],
+            cwd,
+            allowNonZeroExit: true,
+            timeoutMs: 5_000,
+          })
+          .pipe(Effect.orElseSucceed(() => undefined));
+      // Only NUL framing keeps a newline in a worktree path. Pre-2.36 Git rejects `-z` as a usage
+      // error (129); outside a repository both forms exit 128, so only a usage error retries.
+      const framed = yield* listWorktrees(["-z"]);
+      const plain = framed?.exitCode === 129 ? yield* listWorktrees([]) : undefined;
+      const listed =
+        framed?.exitCode === 0
+          ? framed.stdout
+          : plain?.exitCode === 0
+            ? plain.stdout.replaceAll("\n", "\0")
+            : undefined;
+      realCwd = yield* Effect.promise(() => NodeFSP.realpath(cwd).catch(() => cwd));
+      const worktreesDirMtimeMs = yield* Effect.promise(() => readWorktreesDirMtimeMs(realCwd));
+      worktreeRoots =
+        listed === undefined
+          ? []
+          : listed.split("\0\0").flatMap((record) => {
+              const fields = record.split("\0");
+              const worktree = fields.find((field) => field.startsWith("worktree "));
+              // A `prunable` record's directory is gone; another checkout may now sit there.
+              if (worktree === undefined || fields.some((field) => field.startsWith("prunable"))) {
+                return [];
+              }
+              const root = worktree.slice("worktree ".length);
+              const relativeRoot = path.relative(realCwd, root);
+              return relativeRoot === "" ||
+                relativeRoot === ".." ||
+                relativeRoot.startsWith(`..${path.sep}`) ||
+                path.isAbsolute(relativeRoot)
+                ? []
+                : [relativeRoot.split(path.sep).join("/")];
+            });
+      if (
+        worktreeRootsCache.size >= WORKTREE_ROOTS_CACHE_MAX_WORKSPACES &&
+        !worktreeRootsCache.has(cwd)
+      ) {
+        const oldestKey = worktreeRootsCache.keys().next().value;
+        if (oldestKey !== undefined) worktreeRootsCache.delete(oldestKey);
+      }
+      worktreeRootsCache.set(cwd, {
+        realCwd,
+        worktreeRoots,
+        worktreesDirMtimeMs,
+        expiresAtMs: (yield* Clock.currentTimeMillis) + WORKTREE_ROOTS_CACHE_TTL_MS,
+      });
+    }
+    if (worktreeRoots.length === 0) return [];
     const matches = yield* Effect.forEach(
       worktreeRoots,
       (relativeRoot) =>
