@@ -3,13 +3,18 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FolderOpenIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useProjects } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { AntigravityImportDialog } from "../antigravity/AntigravityImportDialog";
 import { PageEmptyState } from "../PageEmptyState";
+
+const LazyAntigravityImportDialog = lazy(() =>
+  import("../antigravity/AntigravityImportDialog").then((module) => ({
+    default: module.AntigravityImportDialog,
+  })),
+);
 import { Button } from "../ui/button";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
@@ -135,25 +140,29 @@ function ImportProjectsSection() {
           </div>
         }
       />
-      <AntigravityImportDialog
-        open={antigravityDialogOpen}
-        onOpenChange={setAntigravityDialogOpen}
-        environmentId={environment.environmentId}
-        projects={environmentProjects}
-        initialProjectId={
-          scope.kind === "project"
-            ? scope.group.memberProjects.find(
-                (member) => member.environmentId === environment.environmentId,
-              )?.id
-            : undefined
-        }
-        onOpenThread={(threadId) => {
-          void router.navigate({
-            to: "/$environmentId/$threadId",
-            params: buildThreadRouteParams(scopeThreadRef(environment.environmentId, threadId)),
-          });
-        }}
-      />
+      {antigravityDialogOpen ? (
+        <Suspense fallback={null}>
+          <LazyAntigravityImportDialog
+            open={antigravityDialogOpen}
+            onOpenChange={setAntigravityDialogOpen}
+            environmentId={environment.environmentId}
+            projects={environmentProjects}
+            initialProjectId={
+              scope.kind === "project"
+                ? scope.group.memberProjects.find(
+                    (member) => member.environmentId === environment.environmentId,
+                  )?.id
+                : undefined
+            }
+            onOpenThread={(threadId) => {
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(environment.environmentId, threadId)),
+              });
+            }}
+          />
+        </Suspense>
+      ) : null}
     </SettingsSection>
   );
 }

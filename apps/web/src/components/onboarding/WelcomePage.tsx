@@ -41,7 +41,7 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_URL } from "../../branding";
@@ -106,8 +106,13 @@ import { terminalEnvironment } from "../../state/terminal";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
-import { AntigravityImportDialog } from "../antigravity/AntigravityImportDialog";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
+
+const LazyAntigravityImportDialog = lazy(() =>
+  import("../antigravity/AntigravityImportDialog").then((module) => ({
+    default: module.AntigravityImportDialog,
+  })),
+);
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -369,14 +374,16 @@ export function WelcomePage({
                   )}
                 </div>
               ) : null}
-              {hasAntigravityProvider ? (
-                <AntigravityImportDialog
-                  open={antigravityDialogOpen}
-                  onOpenChange={setAntigravityDialogOpen}
-                  environmentId={environmentId}
-                  projects={environmentProjects}
-                  onImported={() => scans[0]?.refresh()}
-                />
+              {hasAntigravityProvider && antigravityDialogOpen ? (
+                <Suspense fallback={null}>
+                  <LazyAntigravityImportDialog
+                    open={antigravityDialogOpen}
+                    onOpenChange={setAntigravityDialogOpen}
+                    environmentId={environmentId}
+                    projects={environmentProjects}
+                    onImported={() => scans[0]?.refresh()}
+                  />
+                </Suspense>
               ) : null}
               {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             </div>

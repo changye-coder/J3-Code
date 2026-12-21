@@ -374,11 +374,8 @@ import {
 } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
 import { ComposerCustomCommandHint } from "./ComposerCustomCommandHint";
-import {
-  CustomCommandManagerDialog,
-  type CustomCommandManagerMode,
-} from "./CustomCommandManagerDialog";
-import { SkillManagerDialog, type SkillManagerTab } from "./SkillManagerDialog";
+import type { CustomCommandManagerMode } from "./CustomCommandManagerDialog";
+import type { SkillManagerTab } from "./SkillManagerDialog";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
@@ -656,6 +653,16 @@ export interface ChatComposerProps {
 const LazyComposerAddProviderDialog = lazy(() =>
   import("./ComposerAddProviderDialog").then((module) => ({
     default: module.ComposerAddProviderDialog,
+  })),
+);
+const LazySkillManagerDialog = lazy(() =>
+  import("./SkillManagerDialog").then((module) => ({
+    default: module.SkillManagerDialog,
+  })),
+);
+const LazyCustomCommandManagerDialog = lazy(() =>
+  import("./CustomCommandManagerDialog").then((module) => ({
+    default: module.CustomCommandManagerDialog,
   })),
 );
 
@@ -5420,37 +5427,45 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           />
         </Suspense>
       ) : null}
-      <SkillManagerDialog
-        open={skillManagerState.open}
-        initialTab={skillManagerState.tab}
-        environmentId={environmentId}
-        providerDriver={selectedProvider}
-        providerInstanceId={selectedProviderEntry?.instanceId}
-        providerDisplayName={selectedProviderEntry?.displayName ?? selectedProvider}
-        cwd={gitCwd}
-        skills={selectedProviderSkills}
-        onOpenChange={(open) =>
-          setSkillManagerState((current) =>
-            current.open === open ? current : { ...current, open },
-          )
-        }
-        onInsertSkill={onInsertManagedSkillStable}
-        onViewInstructions={routeThreadRef ? onViewManagedSkillInstructionsStable : undefined}
-      />
-      <CustomCommandManagerDialog
-        open={customCommandManagerState.open}
-        initialMode={customCommandManagerState.mode}
-        environmentId={environmentId}
-        cwd={gitCwd}
-        projectName={projectName}
-        providerSlashCommands={selectedProviderSlashCommands}
-        onOpenChange={(open) =>
-          setCustomCommandManagerState((current) =>
-            current.open === open ? current : { ...current, open },
-          )
-        }
-        onInsertCommand={onInsertManagedCustomCommandStable}
-      />
+      {skillManagerState.open ? (
+        <Suspense fallback={null}>
+          <LazySkillManagerDialog
+            open={skillManagerState.open}
+            initialTab={skillManagerState.tab}
+            environmentId={environmentId}
+            providerDriver={selectedProvider}
+            providerInstanceId={selectedProviderEntry?.instanceId}
+            providerDisplayName={selectedProviderEntry?.displayName ?? selectedProvider}
+            cwd={gitCwd}
+            skills={selectedProviderSkills}
+            onOpenChange={(open) =>
+              setSkillManagerState((current) =>
+                current.open === open ? current : { ...current, open },
+              )
+            }
+            onInsertSkill={onInsertManagedSkillStable}
+            onViewInstructions={routeThreadRef ? onViewManagedSkillInstructionsStable : undefined}
+          />
+        </Suspense>
+      ) : null}
+      {customCommandManagerState.open ? (
+        <Suspense fallback={null}>
+          <LazyCustomCommandManagerDialog
+            open={customCommandManagerState.open}
+            initialMode={customCommandManagerState.mode}
+            environmentId={environmentId}
+            cwd={gitCwd}
+            projectName={projectName}
+            providerSlashCommands={selectedProviderSlashCommands}
+            onOpenChange={(open) =>
+              setCustomCommandManagerState((current) =>
+                current.open === open ? current : { ...current, open },
+              )
+            }
+            onInsertCommand={onInsertManagedCustomCommandStable}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 });
