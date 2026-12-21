@@ -16,6 +16,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -93,6 +94,16 @@ const make = Effect.gen(function* () {
   const adapters = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderAdapterRegistry.ProviderAdapterRegistryV2),
   );
+  const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+
+  const cleanupPreparedFolder = Effect.fn("BotHomeThreadService.cleanupPreparedFolder")(function* (
+    worktreePath: string | null,
+  ) {
+    if (worktreePath === null || fileSystem === undefined) return;
+    yield* fileSystem
+      .remove(worktreePath, { recursive: true, force: true })
+      .pipe(Effect.ignore({ log: true }));
+  });
 
   const readSettings = settings.getSettings;
   const locks = new Map<string, { readonly mutex: Semaphore.Semaphore; users: number }>();
@@ -336,7 +347,9 @@ const make = Effect.gen(function* () {
     config: ServerSettingsValue,
   ) {
     const prepared = yield* prepareHomeThread(bot, config);
-    return yield* commitHomeThread(bot, prepared);
+    return yield* commitHomeThread(bot, prepared).pipe(
+      Effect.tapError(() => cleanupPreparedFolder(prepared.worktreePath)),
+    );
   });
 
   const openHomeThread = Effect.fn("BotHomeThreadService.openHomeThread")(function* (
@@ -370,59 +383,61 @@ const make = Effect.gen(function* () {
         }
         // Preflight the replacement before stopping or archiving the current Home Chat.
         const prepared = yield* prepareHomeThread(bot, config);
-        const threadsToStop: Array<ThreadId> = [];
-        for (const thread of existing) {
-          if (shellHasActiveWork(thread) || (yield* hasActiveDelegatedChildren(thread.id))) {
-            threadsToStop.push(thread.id);
+        return yield* Effect.gen(function* () {
+          const threadsToStop: Array<ThreadId> = [];
+          for (const thread of existing) {
+            if (shellHasActiveWork(thread) || (yield* hasActiveDelegatedChildren(thread.id))) {
+              threadsToStop.push(thread.id);
+            }
           }
-        }
-        for (const threadId of threadsToStop) {
-          yield* dispatch(
-            {
-              type: "thread.stop",
-              commandId: yield* allocateCommand("reset-stop"),
-              threadId,
-              reason: "Bot Home Chat reset.",
-              cancelQueued: true,
-            },
-            "Could not stop the previous Bot Home Chat.",
-          );
-        }
-        yield* waitForDelegatedChildren(existing.map((thread) => thread.id));
-        for (const thread of existing) {
-          yield* dispatch(
-            {
-              type: "thread.archive",
-              commandId: yield* allocateCommand("reset-archive"),
-              threadId: thread.id,
-            },
-            "Could not archive the previous Bot Home Chat.",
-          );
-        }
-        const previousThreadId = currentActive?.id ?? null;
-        const created = yield* commitHomeThread(bot, prepared).pipe(
-          Effect.tapError(() =>
-            Effect.forEach(
-              existing,
-              (thread) =>
-                allocateCommand("reset-restore").pipe(
-                  Effect.flatMap((commandId) =>
-                    dispatch(
-                      {
-                        type: "thread.unarchive",
-                        commandId,
-                        threadId: thread.id,
-                      },
-                      "Could not restore the previous Bot Home Chat.",
+          for (const threadId of threadsToStop) {
+            yield* dispatch(
+              {
+                type: "thread.stop",
+                commandId: yield* allocateCommand("reset-stop"),
+                threadId,
+                reason: "Bot Home Chat reset.",
+                cancelQueued: true,
+              },
+              "Could not stop the previous Bot Home Chat.",
+            );
+          }
+          yield* waitForDelegatedChildren(existing.map((thread) => thread.id));
+          for (const thread of existing) {
+            yield* dispatch(
+              {
+                type: "thread.archive",
+                commandId: yield* allocateCommand("reset-archive"),
+                threadId: thread.id,
+              },
+              "Could not archive the previous Bot Home Chat.",
+            );
+          }
+          const previousThreadId = currentActive?.id ?? null;
+          const created = yield* commitHomeThread(bot, prepared).pipe(
+            Effect.tapError(() =>
+              Effect.forEach(
+                existing,
+                (thread) =>
+                  allocateCommand("reset-restore").pipe(
+                    Effect.flatMap((commandId) =>
+                      dispatch(
+                        {
+                          type: "thread.unarchive",
+                          commandId,
+                          threadId: thread.id,
+                        },
+                        "Could not restore the previous Bot Home Chat.",
+                      ),
                     ),
+                    Effect.ignore,
                   ),
-                  Effect.ignore,
-                ),
-              { discard: true },
+                { discard: true },
+              ),
             ),
-          ),
-        );
-        return { threadId: created.threadId, previousThreadId };
+          );
+          return { threadId: created.threadId, previousThreadId };
+        }).pipe(Effect.tapError(() => cleanupPreparedFolder(prepared.worktreePath)));
       }),
     );
   });

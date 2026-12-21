@@ -75,7 +75,14 @@ jobs:
           key: windows-installer-packages-${{ inputs.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Install dependencies
-        run: vp install
+        run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      - name: Cache Electron runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: windows-electron-cache-${{ inputs.arch }}-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: windows-electron-cache-${{ inputs.arch }}-
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter "@t3tools/desktop" ensure:electron
