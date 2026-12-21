@@ -8,7 +8,7 @@
 ## 1. 当前基线与发布状态
 
 - **仓库**：`changye-coder/J3-Code`（上游基线：T3 Code `v0.1.16`，PR #13 同步）
-- **当前 `main` 基线**：`a85ec4f517`（2026-12-19，已合入 PR #1–#22、#24–#26）
+- **当前 `main` 基线**：`c56ff2c03a`（2026-12-21，已合入 PR #1–#27）
 - **最新正式发布**：[`0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)
   - 已提供三端预编译包：**Windows x64**（`.exe` + `.blockmap` + `latest.yml`）、**Linux x64**（`.AppImage` + `.deb`）、**Android ARM64**（`.apk`）
 - **云端打包工作流**（`.github/workflows/`）：
@@ -20,12 +20,12 @@
 
 ## 2. J3 Code 定制功能版图
 
-| 模块                         | 状态          | 核心能力                                                                                                                                                                                                                                                  |
-| :--------------------------- | :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **协作模式 2.0 & Labs Bot**  | 🟡 主体已合入 | 模型能力画像与 `/sync-model-profiles`、智能调度 2.0 与同池配额路由、可续聊 Worker、Web 3 标签协作面板（Overview / Flow 真实图标 / Feed）与画像编辑器、Labs Bot 模式与双层压缩记忆；待合并：Bot Home Chat、跨项目工作面板与 `projectId` 记忆（**PR #27**） |
-| **用量、测速与提供方稳定性** | 🟡 部分 Open  | Token 测速准确度优化、Antigravity 冷探测防清空与断网保登录态、Codex `archived_sessions` 用量补采、提问卡 UI 恢复；待合并：ACP 后台分离迟到 `PromptResponse.usage` 回填与前端缓存命中率估算兜底（**PR #23**）                                              |
-| **基础定制与跨端体验**       | ✅ 已合入     | 同步上游 `v0.1.16`；原生 MCP 审批/确认卡片、子代理工作树折叠/回收与归档、文件引用/技能/行内斜杠命令、默认侧聊模型、移动端 Tailscale 欢迎页、Windows 托盘恢复白屏修复与 J3 品牌适配                                                                        |
-| **三端打包流与发版体系**     | ✅ 已合入     | Windows（NSIS）、Linux（`ubuntu-24.04` 云端构建 `.AppImage` + `.deb`）、Android（APK）三端预编译发布与 `README.md` 下载直链                                                                                                                               |
+| 模块                         | 状态      | 核心能力                                                                                                                                                                                                                                      |
+| :--------------------------- | :-------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **协作模式 2.0 & Labs Bot**  | ✅ 已合入 | 模型能力画像与 `/sync-model-profiles`、智能调度 2.0 与同池配额路由、可续聊 Worker、Web 3 标签协作面板（Overview / Flow 真实图标 / Feed）与画像编辑器、Labs Bot 模式与双层压缩记忆、Bot Home Chat、跨项目工作面板与 `projectId` 记忆（PR #27） |
+| **用量、测速与提供方稳定性** | ✅ 已合入 | Token 测速准确度优化、Antigravity 冷探测防清空与断网保登录态、Codex `archived_sessions` 用量补采、提问卡 UI 恢复、ACP 后台分离迟到 `PromptResponse.usage` 回填与前端缓存命中率估算兜底（PR #23）                                              |
+| **基础定制与跨端体验**       | ✅ 已合入 | 同步上游 `v0.1.16`；原生 MCP 审批/确认卡片、子代理工作树折叠/回收与归档、文件引用/技能/行内斜杠命令、默认侧聊模型、移动端 Tailscale 欢迎页、Windows 托盘恢复白屏修复与 J3 品牌适配                                                            |
+| **三端打包流与发版体系**     | ✅ 已合入 | Windows（NSIS）、Linux（`ubuntu-24.04` 云端构建 `.AppImage` + `.deb`）、Android（APK）三端预编译发布与 `README.md` 下载直链                                                                                                                   |
 
 ---
 
@@ -33,12 +33,11 @@
 
 ### 待审阅 / 合并 PR
 
-1. **PR #23**（`fix/cache-fallback-and-acp-late-usage`）：ACP 分离后台命令迟到用量回填 + Web 端缓存命中率估算兜底（含 11 国翻译，已完成两轮跨模型审查与定向测试）。
-2. **PR #27**（`j3/collab-v2-phase3c`）：协作模式 2.0 Phase 3C（Bot Home Chat、跨项目工作面板、`projectId` 记忆），待审阅、验证与合并。
+- 当前无待合并功能 PR（PR #23 与 PR #27 均已合入 `main`）。
 
 ### 后续可选排期
 
-- **下一发版节点（`0.1.16-j3-r3`）**：PR #23 与 PR #27 合入后，按需重打 Windows / Linux / Android 安装包并更新 `README.md`。
+- **下一发版节点（`0.1.16-j3-r3`）**：PR #23 与 PR #27 已合入 `main`，可按需重打 Windows / Linux / Android 安装包并更新 `README.md`。
 - **Linux 实机反馈跟进**：关注 AppImage / `.deb` 在真实桌面环境下的托盘、Wayland 剪贴板与 `libsecret`/`gnome-keyring` 表现。
 - **体验与代码打磨（低优先级）**：
   - `apps/server/src/textGeneration/CodexTextGeneration.ts`：补充 `extractJsonObject()` 容错解析与空/截断输出单次重试，缓解偶发 `Codex returned invalid structured output` 报错。
@@ -49,8 +48,8 @@
 
 ## 4. 最近关键变更（保留最近 ~5 条）
 
-- **2026-12-19**：合入 PR #24 / #25 / #26，上线 Linux `x64`（`.AppImage` + `.deb`）云端打包流并将双安装包上架 `0.1.16-j3-r2`；提交 PR #23（Open）与 PR #27（Open）。
+- **2026-12-21**：合入 PR #27（Bot Home Chat、跨项目工作面板与 `projectId` 记忆，`59d3d257`）与 PR #23（ACP 后台分离迟到用量回填 + Web 端缓存命中率估算兜底，`c56ff2c0`）。
+- **2026-12-19**：合入 PR #24 / #25 / #26，上线 Linux `x64`（`.AppImage` + `.deb`）云端打包流并将双安装包上架 `0.1.16-j3-r2`。
 - **2026-12-18**：合入 PR #20 / #21 / #22，修复 Windows 托盘恢复白屏，发布 `0.1.16-j3-r2`（Windows + Android）并更新 `README.md`。
 - **2026-12-17**：合入 PR #18（Codex `archived_sessions` 用量补采 + 提问卡 UI 恢复）与 PR #19（Labs Bot 模式、双层记忆、Flow 真实提供方图标）。
 - **2026-12-16**：合入 PR #15（3 标签协作面板 + 模型画像编辑器）、PR #16（Token 测速优化）、PR #17（Antigravity 冷探测与断网保护）。
-- **2026-12-15**：合入 PR #14（智能调度 2.0、配额摘要、同池配额路由与 `full-access` 权限修复）。
