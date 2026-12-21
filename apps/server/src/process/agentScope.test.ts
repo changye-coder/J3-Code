@@ -18,7 +18,7 @@ import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { make, ownedAgentSlice } from "./agentScope.ts";
+import { make, makeWindows, needsWindowsDescendantScan, ownedAgentSlice } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 const memory = vi.hoisted(() => ({ total: 16 * 1024 ** 3, swapKb: 2 * 1024 ** 2 }));
@@ -396,5 +396,70 @@ describe("AgentScope service", () => {
         expect(yield* scope.oomKilled("a")).toBe(false);
       }),
     ),
+  );
+
+  it.effect(
+    "Windows scope skips descendant scan for native .exe and handles stop-before-hold",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<{
+          readonly pid: number;
+          readonly options:
+            | {
+                readonly killOnClose?: boolean | undefined;
+                readonly scanDescendants?: boolean | undefined;
+              }
+            | undefined;
+        }> = [];
+        let endedCount = 0;
+        const scope = makeWindows((pid, options) => {
+          calls.push({ pid, options });
+          return () => {
+            endedCount += 1;
+          };
+        });
+
+        const native = yield* scope.wrap({
+          command: "C:\\Program Files\\nodejs\\node.exe",
+          args: ["agent.js"],
+          name: "claude",
+        });
+        yield* scope.hold(native.unit!, 101);
+        expect(calls[0]).toEqual({
+          pid: 101,
+          options: { killOnClose: true, scanDescendants: false },
+        });
+        yield* scope.stop(native.unit!);
+        expect(endedCount).toBe(1);
+
+        const shim = yield* scope.wrap({
+          command: "C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd",
+          args: [],
+          name: "codex",
+          survivesRestart: true,
+        });
+        yield* scope.hold(shim.unit!, 202);
+        expect(calls[1]).toEqual({
+          pid: 202,
+          options: { killOnClose: false, scanDescendants: true },
+        });
+        yield* scope.stop(shim.unit!);
+        expect(endedCount).toBe(2);
+
+        // Fast-exit race: stop arrives before hold — must not create or leak a job handle.
+        const raced = yield* scope.wrap({
+          command: "C:\\Tools\\codex.exe",
+          args: [],
+          name: "fast",
+        });
+        yield* scope.stop(raced.unit!);
+        yield* scope.hold(raced.unit!, 303);
+        expect(calls).toHaveLength(2);
+
+        expect(needsWindowsDescendantScan("C:\\Windows\\System32\\cmd.exe")).toBe(true);
+        expect(needsWindowsDescendantScan("pwsh.exe")).toBe(true);
+        expect(needsWindowsDescendantScan("codex")).toBe(true);
+        expect(needsWindowsDescendantScan("C:\\bin\\codex.exe")).toBe(false);
+      }),
   );
 });

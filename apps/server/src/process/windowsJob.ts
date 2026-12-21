@@ -11,6 +11,12 @@ const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const TH32CS_SNAPPROCESS = 0x2;
 // PROCESSENTRY32W on 64-bit Windows: th32ProcessID at 8, th32ParentProcessID at 32.
 const PROCESS_ENTRY_SIZE = 568;
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9;
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+// JOBOBJECT_EXTENDED_LIMIT_INFORMATION on 64-bit Windows: 144 bytes,
+// BasicLimitInformation.LimitFlags (DWORD) at byte offset 16.
+const JOB_EXTENDED_LIMIT_INFO_SIZE = 144;
+const JOB_BASIC_LIMIT_FLAGS_OFFSET = 16;
 
 let ffi: typeof import("ffi-rs") | undefined;
 
@@ -111,6 +117,44 @@ const parentByPid = () => {
 const assign = (job: bigint, process: bigint) =>
   call("AssignProcessToJobObject", [job, process], false) !== 0;
 
+const setKillOnJobClose = (job: bigint): boolean => {
+  const {
+    DataType,
+    PointerType,
+    arrayConstructor,
+    createPointer,
+    freePointer,
+    load,
+    unwrapPointer,
+  } = loadFfi();
+  const info = Buffer.alloc(JOB_EXTENDED_LIMIT_INFO_SIZE);
+  info.writeUInt32LE(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_BASIC_LIMIT_FLAGS_OFFSET);
+  const types = [arrayConstructor({ type: DataType.U8Array, length: info.length })];
+  const pointers = createPointer({ paramsType: types, paramsValue: [info] });
+  try {
+    return (
+      load({
+        library: KERNEL32,
+        funcName: "SetInformationJobObject",
+        retType: DataType.I32,
+        paramsType: [DataType.BigInt, DataType.U32, DataType.External, DataType.U32],
+        paramsValue: [
+          job,
+          JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+          ...unwrapPointer(pointers),
+          info.length,
+        ],
+      }) !== 0
+    );
+  } finally {
+    freePointer({
+      paramsType: types,
+      paramsValue: pointers,
+      pointerType: PointerType.RsPointer,
+    });
+  }
+};
+
 /**
  * A launcher such as cmd.exe for a `.cmd` shim can start the real agent before it joins the job,
  * so its descendants that already run join too. Only processes created after the root count: a
@@ -141,16 +185,33 @@ const assignDescendants = (job: bigint, rootPid: number, rootCreated: bigint) =>
   }
 };
 
+export interface WindowsKillJobOptions {
+  /** Automatically terminate all processes in the job when the last job handle closes. Defaults to true. */
+  readonly killOnClose?: boolean | undefined;
+  /** Scan the system process table for pre-existing descendants (needed for shell/`.cmd` launchers). Defaults to true. */
+  readonly scanDescendants?: boolean | undefined;
+}
+
 /**
- * Puts a running process and what it has started so far in a new job object. What they start
- * later joins the job and stays in it after its launching shell exits, so ending the job also
- * ends background work no tree kill reaches. Returns that ending, or undefined when the process
- * could not be put in a job.
+ * Puts a running process and (when requested) what it has started so far in a new job object.
+ * What they start later joins the job and stays in it after its launching shell exits, so ending
+ * the job also ends background work no tree kill reaches. Returns that ending, or undefined when
+ * the process could not be put in a job.
  */
-export function windowsKillJob(pid: number): (() => void) | undefined {
+export function windowsKillJob(
+  pid: number,
+  options?: WindowsKillJobOptions,
+): (() => void) | undefined {
+  const killOnClose = options?.killOnClose ?? true;
+  const scanDescendants = options?.scanDescendants ?? true;
   try {
     const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
     if (job === 0n) return undefined;
+    if (killOnClose) {
+      try {
+        setKillOnJobClose(job);
+      } catch {}
+    }
     let assigned = false;
     let created: bigint | undefined;
     try {
@@ -158,7 +219,7 @@ export function windowsKillJob(pid: number): (() => void) | undefined {
       if (target !== 0n) {
         try {
           assigned = assign(job, target);
-          created = assigned ? creationTime(target) : undefined;
+          created = assigned && scanDescendants ? creationTime(target) : undefined;
         } finally {
           call("CloseHandle", [target], false);
         }
@@ -170,7 +231,7 @@ export function windowsKillJob(pid: number): (() => void) | undefined {
       call("CloseHandle", [job], false);
       return undefined;
     }
-    if (created !== undefined) {
+    if (scanDescendants && created !== undefined) {
       try {
         assignDescendants(job, pid, created);
       } catch {}
@@ -181,8 +242,12 @@ export function windowsKillJob(pid: number): (() => void) | undefined {
       ended = true;
       try {
         call("TerminateJobObject", [job, 1], false);
-        call("CloseHandle", [job], false);
-      } catch {}
+      } catch {
+      } finally {
+        try {
+          call("CloseHandle", [job], false);
+        } catch {}
+      }
     };
   } catch {
     return undefined;
