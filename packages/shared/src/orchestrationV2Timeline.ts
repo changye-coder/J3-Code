@@ -6,6 +6,15 @@ import type {
   OrchestrationV2UserMessageInputIntent,
 } from "@t3tools/contracts";
 
+export function isEndedProviderTurnStatus(status: OrchestrationV2ProviderTurn["status"]): boolean {
+  return (
+    status === "completed" ||
+    status === "interrupted" ||
+    status === "failed" ||
+    status === "cancelled"
+  );
+}
+
 function turnTokenUsageRank(usage: OrchestrationV2ProviderTurn["turnTokenUsage"]): number {
   switch (usage?.usageStatus) {
     case "complete":
@@ -19,12 +28,43 @@ function turnTokenUsageRank(usage: OrchestrationV2ProviderTurn["turnTokenUsage"]
   }
 }
 
+const TURN_TOKEN_USAGE_COUNTERS = [
+  "inputTokens",
+  "outputTokens",
+  "cachedInputTokens",
+  "cacheCreationTokens",
+  "reasoningTokens",
+] as const;
+
+function dominatesTurnTokenUsage(
+  candidate: NonNullable<OrchestrationV2ProviderTurn["turnTokenUsage"]>,
+  other: NonNullable<OrchestrationV2ProviderTurn["turnTokenUsage"]>,
+): boolean {
+  let strictlyGreater = false;
+  for (const field of TURN_TOKEN_USAGE_COUNTERS) {
+    const left = candidate[field];
+    const right = other[field];
+    if (right === undefined) {
+      if (left !== undefined) strictlyGreater = true;
+      continue;
+    }
+    if (left === undefined || left < right) return false;
+    if (left > right) strictlyGreater = true;
+  }
+  return strictlyGreater;
+}
+
 export function withPreviousProviderTurnUsage(
   turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
   next: OrchestrationV2ProviderTurn,
 ): OrchestrationV2ProviderTurn {
   const previous = turns.find((turn) => turn.id === next.id);
   if (previous === undefined) return next;
+
+  // A settled turn never reverts to pending/running from a late pre-settlement snapshot.
+  if (isEndedProviderTurnStatus(previous.status) && !isEndedProviderTurnStatus(next.status)) {
+    return previous;
+  }
 
   const preserveTokenUsage =
     next.tokenUsage === undefined &&
@@ -36,23 +76,54 @@ export function withPreviousProviderTurnUsage(
       next.turnTokenUsage !== undefined
     );
 
+  const previousRank = turnTokenUsageRank(previous.turnTokenUsage);
+  const nextRank = turnTokenUsageRank(next.turnTokenUsage);
   const preserveTurnTokenUsage =
     previous.turnTokenUsage !== undefined &&
-    turnTokenUsageRank(previous.turnTokenUsage) > turnTokenUsageRank(next.turnTokenUsage);
+    (previousRank > nextRank ||
+      (previousRank === nextRank &&
+        next.turnTokenUsage !== undefined &&
+        dominatesTurnTokenUsage(previous.turnTokenUsage, next.turnTokenUsage)));
 
-  if (!preserveTokenUsage && !preserveTurnTokenUsage) return next;
+  const preserveModelsOnNext =
+    !preserveTurnTokenUsage &&
+    next.turnTokenUsage !== undefined &&
+    next.turnTokenUsage.models === undefined &&
+    previous.turnTokenUsage?.models !== undefined;
+
+  const preserveBotId = next.botId === undefined && previous.botId !== undefined;
+  const preserveBotSnapshot = next.botSnapshot === undefined && previous.botSnapshot !== undefined;
+  const preservePromptDropped = next.promptDropped === undefined && previous.promptDropped === true;
+
+  if (
+    !preserveTokenUsage &&
+    !preserveTurnTokenUsage &&
+    !preserveModelsOnNext &&
+    !preserveBotId &&
+    !preserveBotSnapshot &&
+    !preservePromptDropped
+  ) {
+    return next;
+  }
 
   const mergedTurnTokenUsage =
     preserveTurnTokenUsage && previous.turnTokenUsage !== undefined
       ? previous.turnTokenUsage.models === undefined && next.turnTokenUsage?.models !== undefined
         ? { ...previous.turnTokenUsage, models: next.turnTokenUsage.models }
         : previous.turnTokenUsage
-      : next.turnTokenUsage;
+      : preserveModelsOnNext && next.turnTokenUsage !== undefined
+        ? { ...next.turnTokenUsage, models: previous.turnTokenUsage?.models }
+        : next.turnTokenUsage;
 
   return {
     ...next,
     ...(preserveTokenUsage ? { tokenUsage: previous.tokenUsage } : {}),
-    ...(preserveTurnTokenUsage ? { turnTokenUsage: mergedTurnTokenUsage } : {}),
+    ...(preserveTurnTokenUsage || preserveModelsOnNext
+      ? { turnTokenUsage: mergedTurnTokenUsage }
+      : {}),
+    ...(preserveBotId ? { botId: previous.botId } : {}),
+    ...(preserveBotSnapshot ? { botSnapshot: previous.botSnapshot } : {}),
+    ...(preservePromptDropped ? { promptDropped: true } : {}),
   };
 }
 

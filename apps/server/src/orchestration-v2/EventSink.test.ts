@@ -17,6 +17,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
@@ -486,4 +487,162 @@ it.effect("drops a turn-end cancellation of a question answered after the termin
     assert.equal(projection.nodes.find((entry) => entry.id === nodeId)?.status, "completed");
     assert.equal(projection.turnItems.find((entry) => entry.id === item.id)?.status, "completed");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "drops late running provider-turn snapshots and emits merged turnTokenUsage on lower-rank terminal updates",
+  () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("provider-turn-guard-thread");
+      const providerInstanceId = ProviderInstanceId.make("acp");
+      const driver = ProviderDriverKind.make("acp");
+      const providerThreadId = ProviderThreadId.make("provider-turn-guard-pt");
+      const providerTurnId = ProviderTurnId.make("provider-turn-guard-turn");
+      const nodeId = NodeId.make("provider-turn-guard-node");
+
+      const thread: OrchestrationV2AppThread = {
+        id: threadId,
+        projectId: ProjectId.make("project"),
+        title: "Provider turn guard",
+        createdBy: "user",
+        creationSource: "web",
+        providerInstanceId,
+        modelSelection: { instanceId: providerInstanceId, model: "gemini" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        deletedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        snoozedUntil: null,
+        snoozedAt: null,
+        lastVisitedAt: null,
+      };
+
+      const settledTurn: OrchestrationV2ProviderTurn = {
+        id: providerTurnId,
+        providerThreadId,
+        nodeId,
+        runAttemptId: null,
+        nativeTurnRef: { driver, nativeId: "native-guard-1", strength: "weak" },
+        ordinal: 1,
+        status: "completed",
+        startedAt: now,
+        completedAt: now,
+        tokenUsage: { usedTokens: 9_000, updatedAt: DateTime.formatIso(now) },
+        turnTokenUsage: {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: 1_500,
+          outputTokens: 300,
+          cachedInputTokens: 600,
+        },
+      };
+
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("pt-guard:thread"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: thread,
+          },
+          {
+            id: EventId.make("pt-guard:settled"),
+            type: "provider-turn.updated",
+            threadId,
+            nodeId,
+            occurredAt: now,
+            payload: settledTurn,
+          },
+        ],
+      });
+
+      // 1. Late running snapshot WITH tokenUsage (hits prepareProgress fast-path) must neither append nor publish.
+      const fastPathLate = yield* sink.write({
+        events: [
+          {
+            id: EventId.make("pt-guard:late-running-fast"),
+            type: "provider-turn.updated",
+            threadId,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              ...settledTurn,
+              status: "running",
+              completedAt: null,
+              turnTokenUsage: undefined,
+            },
+          },
+        ],
+      });
+      assert.deepEqual(fastPathLate, []);
+
+      // 2. Late running snapshot WITHOUT tokenUsage (normal path) must also neither append nor publish.
+      const normalPathLate = yield* sink.write({
+        events: [
+          {
+            id: EventId.make("pt-guard:late-running-normal"),
+            type: "provider-turn.updated",
+            threadId,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              ...settledTurn,
+              status: "running",
+              completedAt: null,
+              tokenUsage: undefined,
+              turnTokenUsage: undefined,
+            },
+          },
+        ],
+      });
+      assert.deepEqual(normalPathLate, []);
+
+      // 3. Lower-rank terminal update must carry the merged richer turnTokenUsage in the stored/published event itself.
+      const lowerRankStored = yield* sink.write({
+        events: [
+          {
+            id: EventId.make("pt-guard:lower-rank-terminal"),
+            type: "provider-turn.updated",
+            threadId,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              ...settledTurn,
+              tokenUsage: { usedTokens: 9_500, updatedAt: DateTime.formatIso(now) },
+              turnTokenUsage: {
+                usageScope: "main_agent",
+                usageStatus: "unavailable",
+                hasSubagents: false,
+              },
+            },
+          },
+        ],
+      });
+      assert.equal(lowerRankStored.length, 1);
+      const emitted = lowerRankStored[0]!.event;
+      assert.equal(emitted.type, "provider-turn.updated");
+      if (emitted.type === "provider-turn.updated") {
+        assert.equal(emitted.payload.status, "completed");
+        assert.deepEqual(emitted.payload.turnTokenUsage, settledTurn.turnTokenUsage);
+      }
+
+      const projection = yield* projections.getThreadProjection(threadId);
+      const storedTurn = projection.providerTurns.find((entry) => entry.id === providerTurnId);
+      assert.equal(storedTurn?.status, "completed");
+      assert.deepEqual(storedTurn?.turnTokenUsage, settledTurn.turnTokenUsage);
+    }).pipe(Effect.provide(layer)),
 );

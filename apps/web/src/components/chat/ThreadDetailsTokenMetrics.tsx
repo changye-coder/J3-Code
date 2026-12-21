@@ -16,6 +16,7 @@ import {
   createThreadTokenMetricsTracker,
   formatCachePercent,
   formatTokenRate,
+  isLiveUsageForActiveTurn,
   resolveCacheHitMetrics,
   type ThreadTokenMetricsSnapshot,
 } from "./threadTokenMetrics.logic";
@@ -83,6 +84,8 @@ function snapshotsEqual(
   return (
     left.phase === right.phase &&
     left.isStreaming === right.isStreaming &&
+    left.runningTurnHasTokenUsage === right.runningTurnHasTokenUsage &&
+    left.runningTurnStartedAtMs === right.runningTurnStartedAtMs &&
     left.currentTokPerSec === right.currentTokPerSec &&
     left.latestTurn?.tokPerSec === right.latestTurn?.tokPerSec &&
     left.latestTurn?.isExact === right.latestTurn?.isExact &&
@@ -102,6 +105,8 @@ function snapshotsEqual(
     left.sparkline.length === right.sparkline.length &&
     left.sparkline.every((value, index) => value === right.sparkline[index]) &&
     left.cache?.isExact === right.cache?.isExact &&
+    (left.cache && !left.cache.isExact ? left.cache.source : null) ===
+      (right.cache && !right.cache.isExact ? right.cache.source : null) &&
     left.cache?.latestHitRate === right.cache?.latestHitRate &&
     left.cache?.latestCachedTokens === right.cache?.latestCachedTokens &&
     left.cache?.latestInputTokens === right.cache?.latestInputTokens &&
@@ -374,7 +379,7 @@ export function ThreadDetailsTokenMetricsRows({
   const cache = resolveCacheHitMetrics(
     metrics?.cache ?? null,
     usage,
-    metrics !== null && metrics.phase !== "idle",
+    isLiveUsageForActiveTurn(metrics, usage),
   );
   const cacheFill = cache !== null ? Math.round(cache.latestHitRate * 100) : null;
   const cacheValue =
@@ -402,7 +407,9 @@ export function ThreadDetailsTokenMetricsRows({
               </span>
               {!cache.isExact ? (
                 <span className="text-muted-foreground">
-                  {gt`Estimated from the latest snapshot until complete turn cache counters are available.`}
+                  {cache.source === "partial"
+                    ? gt`Estimated from partial turn usage until complete turn cache counters are available.`
+                    : gt`Estimated from the latest snapshot until complete turn cache counters are available.`}
                 </span>
               ) : null}
               {cache.isExact && cache.turnCount > 1 ? (

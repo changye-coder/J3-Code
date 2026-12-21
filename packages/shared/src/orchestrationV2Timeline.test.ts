@@ -1,4 +1,13 @@
-import { NodeId, RunId } from "@t3tools/contracts";
+import {
+  BotId,
+  NodeId,
+  ProviderDriverKind,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
+  RunId,
+  type OrchestrationV2ProviderTurn,
+} from "@t3tools/contracts";
 import { DateTime } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,6 +15,7 @@ import {
   createOrchestrationV2TurnItemVisibility,
   isOrchestrationV2TurnItemVisible,
   looksLikeInterimNarration,
+  withPreviousProviderTurnUsage,
 } from "./orchestrationV2Timeline.ts";
 
 const runId = RunId.make("run:timeline-visibility");
@@ -195,5 +205,88 @@ describe("looksLikeInterimNarration", () => {
     ["No files were changed.", false],
   ])("%j is narration: %s", (text, expected) => {
     expect(looksLikeInterimNarration(text)).toBe(expected);
+  });
+});
+
+describe("withPreviousProviderTurnUsage", () => {
+  const startedAt = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
+  const completedAt = DateTime.makeUnsafe("2026-12-01T00:00:10.000Z");
+  const baseTurn: OrchestrationV2ProviderTurn = {
+    id: ProviderTurnId.make("turn-1"),
+    providerThreadId: ProviderThreadId.make("pt-1"),
+    nodeId,
+    runAttemptId: RunAttemptId.make("attempt-1"),
+    nativeTurnRef: {
+      driver: ProviderDriverKind.make("acp"),
+      nativeId: "native-1",
+      strength: "weak",
+    },
+    ordinal: 1,
+    status: "completed",
+    startedAt,
+    completedAt,
+    botId: BotId.make("bot-1"),
+    botSnapshot: { name: "Helper" },
+  };
+
+  it("keeps richer same-rank partial usage in both arrival orders", () => {
+    const initialPartial: OrchestrationV2ProviderTurn = {
+      ...baseTurn,
+      turnTokenUsage: {
+        usageScope: "main_agent",
+        usageStatus: "partial",
+        hasSubagents: false,
+        inputTokens: 1_000,
+        outputTokens: 200,
+        cachedInputTokens: 400,
+        models: ["gemini-test"],
+      },
+    };
+    const { botId: _omittedBotId, botSnapshot: _omittedBotSnapshot, ...baseWithoutBot } = baseTurn;
+    const backfilledPartial: OrchestrationV2ProviderTurn = {
+      ...baseWithoutBot,
+      turnTokenUsage: {
+        usageScope: "main_agent",
+        usageStatus: "partial",
+        hasSubagents: false,
+        inputTokens: 1_500,
+        outputTokens: 280,
+        cachedInputTokens: 700,
+        models: ["gemini-test"],
+      },
+    };
+
+    // Normal order: initial partial arrives first, then richer cancelled backfill arrives second.
+    const normalOrder = withPreviousProviderTurnUsage([initialPartial], backfilledPartial);
+    expect(normalOrder.turnTokenUsage).toEqual(backfilledPartial.turnTokenUsage);
+    expect(normalOrder.botId).toBe(baseTurn.botId);
+    expect(normalOrder.botSnapshot).toEqual(baseTurn.botSnapshot);
+
+    // Reversed order: richer cancelled backfill arrives first, then queued initial partial arrives second.
+    const reversedOrder = withPreviousProviderTurnUsage([backfilledPartial], initialPartial);
+    expect(reversedOrder.turnTokenUsage).toEqual(backfilledPartial.turnTokenUsage);
+    expect(reversedOrder.botId).toBe(baseTurn.botId);
+    expect(reversedOrder.botSnapshot).toEqual(baseTurn.botSnapshot);
+  });
+
+  it("does not revert a settled turn to running on a late pre-settlement snapshot", () => {
+    const settled: OrchestrationV2ProviderTurn = {
+      ...baseTurn,
+      turnTokenUsage: {
+        usageScope: "main_agent",
+        usageStatus: "complete",
+        hasSubagents: false,
+        inputTokens: 1_500,
+        outputTokens: 280,
+      },
+    };
+    const lateRunning: OrchestrationV2ProviderTurn = {
+      ...baseTurn,
+      status: "running",
+      completedAt: null,
+      tokenUsage: { usedTokens: 9_000, updatedAt: DateTime.formatIso(startedAt) },
+      turnTokenUsage: undefined,
+    };
+    expect(withPreviousProviderTurnUsage([settled], lateRunning)).toBe(settled);
   });
 });

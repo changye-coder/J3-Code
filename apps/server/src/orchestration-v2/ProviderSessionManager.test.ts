@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BotId,
   EnvironmentId,
   EventId,
   type ModelSelection,
@@ -17,6 +18,7 @@ import {
   type ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
+  RuntimeRequestId,
   ThreadId,
   ServerSettingsError,
   type ThreadToolOverrides,
@@ -35,6 +37,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
@@ -2927,6 +2930,214 @@ it.effect(
           cachedInputTokens: 30,
           models: ["gemini-test-model"],
         });
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);
+
+const decodeProviderAdapterEventExit = Schema.decodeUnknownExit(
+  ProviderAdapter.ProviderAdapterV2Event,
+);
+
+it.effect(
+  "ProviderSessionManagerV2 sessionScoped backfill preserves bot metadata, keeps pending requests open, and handles same-rank partial races",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-backfill-metadata",
+        });
+        const threadId = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-backfill-metadata",
+          projectId,
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const providerThreadId = idAllocator.derive.providerThread({
+          driver: CODEX_DRIVER,
+          nativeThreadId: "native-thread-backfill-metadata",
+        });
+        const nodeId = NodeId.make("node-backfill-metadata-1");
+        const runAttemptId = RunAttemptId.make("attempt-backfill-metadata-1");
+        const providerTurnId = ProviderTurnId.make("provider-turn-backfill-metadata-1");
+        const requestId = RuntimeRequestId.make("req-backfill-metadata-1");
+        const botId = BotId.make("bot-helper");
+        const botSnapshot = { name: "Helper Bot" };
+
+        // Schema check: sessionScoped: true requires threadId.
+        const invalidBackfill = decodeProviderAdapterEventExit({
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          sessionScoped: true,
+          providerTurn: {
+            id: providerTurnId,
+            providerThreadId,
+            nodeId,
+            runAttemptId,
+            nativeTurnRef: null,
+            ordinal: 1,
+            status: "completed",
+            startedAt: DateTime.formatIso(now),
+            completedAt: DateTime.formatIso(now),
+          },
+        });
+        assert.isTrue(Exit.isFailure(invalidBackfill));
+
+        const initialPartialTurn = {
+          id: providerTurnId,
+          providerThreadId,
+          nodeId,
+          runAttemptId,
+          nativeTurnRef: {
+            driver: CODEX_DRIVER,
+            nativeId: "native-turn-meta-1",
+            strength: "weak" as const,
+          },
+          ordinal: 1,
+          status: "completed" as const,
+          startedAt: now,
+          completedAt: now,
+          model: "gemini-test-model",
+          botId,
+          botSnapshot,
+          turnTokenUsage: {
+            usageScope: "main_agent" as const,
+            usageStatus: "partial" as const,
+            hasSubagents: false,
+            inputTokens: 1_000,
+            outputTokens: 200,
+            cachedInputTokens: 400,
+            models: ["gemini-test-model"],
+          },
+        };
+
+        const storedInitial = yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              threadId,
+              occurredAt: now,
+              type: "provider-turn.updated",
+              nodeId,
+              payload: initialPartialTurn,
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              threadId,
+              occurredAt: now,
+              type: "runtime-request.updated",
+              nodeId,
+              payload: {
+                id: requestId,
+                nodeId,
+                providerTurnId,
+                nativeRequestRef: {
+                  driver: CODEX_DRIVER,
+                  nativeId: "native-req-1",
+                  strength: "strong",
+                },
+                kind: "command",
+                status: "pending",
+                responseCapability: { type: "live", providerSessionId },
+                createdAt: now,
+                resolvedAt: null,
+              },
+            },
+          ],
+        });
+        const afterInitialSeq = storedInitial.at(-1)!.sequence;
+
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const events = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!;
+
+        const backfillPersisted = yield* eventSink
+          .stream({
+            threadId,
+            afterSequence: afterInitialSeq,
+            eventType: "provider-turn.updated",
+          })
+          .pipe(Stream.runHead, Effect.forkScoped);
+
+        // sessionScoped backfill omits botId/botSnapshot and has richer same-rank partial usage.
+        const {
+          botId: _omittedBotId,
+          botSnapshot: _omittedBotSnapshot,
+          ...turnWithoutBot
+        } = initialPartialTurn;
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: CODEX_DRIVER,
+          threadId,
+          sessionScoped: true,
+          providerTurn: {
+            ...turnWithoutBot,
+            completedAt: DateTime.add(now, { seconds: 5 }),
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "partial",
+              hasSubagents: false,
+              inputTokens: 1_500,
+              outputTokens: 280,
+              cachedInputTokens: 700,
+              models: ["gemini-test-model"],
+            },
+          },
+        });
+        assert.isTrue(Option.isSome(yield* Fiber.join(backfillPersisted)));
+
+        // Re-ingesting the queued earlier initial partial update must not overwrite the richer partial backfill.
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "provider_turn.updated",
+            driver: CODEX_DRIVER,
+            threadId,
+            providerTurn: initialPartialTurn,
+          },
+        });
+
+        const projection = yield* projectionStore.getThreadProjection(threadId);
+        const turn = projection.providerTurns.find((t) => t.id === providerTurnId);
+        assert.isDefined(turn);
+        assert.equal(turn!.botId, botId);
+        assert.deepEqual(turn!.botSnapshot, botSnapshot);
+        assert.deepEqual(turn!.completedAt, now);
+        assert.deepEqual(turn!.turnTokenUsage, {
+          usageScope: "main_agent",
+          usageStatus: "partial",
+          hasSubagents: false,
+          inputTokens: 1_500,
+          outputTokens: 280,
+          cachedInputTokens: 700,
+          models: ["gemini-test-model"],
+        });
+        // Pending request must NOT be dismissed by a usage-only sessionScoped backfill.
+        assert.equal(projection.runtimeRequests.find((r) => r.id === requestId)?.status, "pending");
       }).pipe(
         Effect.provide(
           layerTest({

@@ -11950,14 +11950,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             Effect.tap((result) =>
               Effect.suspend(() => {
                 if (flavor.reportsPerTurnPromptUsage === true && !context.finalized) {
-                  context.promptUsage = addAcpUsage(context.promptUsage, result.usage);
-                  if (
-                    result.stopReason === "cancelled" ||
-                    result.stopReason === "error" ||
-                    result.stopReason === "refusal"
-                  ) {
+                  if (result.usage == null || result.stopReason !== "end_turn") {
                     context.promptUsageIncomplete = true;
                   }
+                  context.promptUsage = addAcpUsage(context.promptUsage, result.usage);
                   usageCapturedBeforeFinalize = true;
                 }
                 return superseded()
@@ -12031,17 +12027,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     context.finalizedStatus !== null &&
                     context.finalizedCompletedAt !== null
                   ) {
-                    const isIncompleteOutcome =
-                      result.stopReason === "cancelled" ||
-                      result.stopReason === "error" ||
-                      result.stopReason === "refusal";
-                    if (isIncompleteOutcome) {
+                    if (result.usage == null || result.stopReason !== "end_turn") {
                       context.promptUsageIncomplete = true;
                     }
                     if (result.usage != null) {
                       context.promptUsage = addAcpUsage(context.promptUsage, result.usage);
-                    }
-                    if (result.usage != null || context.promptUsage !== undefined) {
                       yield* emitProviderEvent({
                         type: "provider_turn.updated",
                         driver,

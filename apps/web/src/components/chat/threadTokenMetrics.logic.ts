@@ -133,6 +133,7 @@ export interface CacheHitMetrics {
 
 interface EstimatedCacheHitMetrics {
   readonly isExact: false;
+  readonly source: "partial" | "snapshot";
   readonly latestHitRate: number;
   readonly latestCachedTokens: number;
   readonly latestInputTokens: number;
@@ -161,15 +162,38 @@ export function resolveCacheHitMetrics(
   const cachedTokens = Math.min(cachedInputTokens, inputTokens);
   return {
     isExact: false,
+    source: "snapshot",
     latestHitRate: cachedTokens / inputTokens,
     latestCachedTokens: cachedTokens,
     latestInputTokens: inputTokens,
   };
 }
 
+/**
+ * Returns true only when `usage` belongs to the currently active turn rather than a historical
+ * snapshot left over from a prior turn before the active turn has reported usage.
+ */
+export function isLiveUsageForActiveTurn(
+  metrics: Pick<
+    ThreadTokenMetricsSnapshot,
+    "phase" | "runningTurnHasTokenUsage" | "runningTurnStartedAtMs"
+  > | null,
+  usage: Pick<ContextWindowSnapshot, "updatedAt"> | null,
+): boolean {
+  if (metrics === null || metrics.phase === "idle" || usage === null) return false;
+  if (metrics.runningTurnHasTokenUsage) return true;
+  if (metrics.runningTurnStartedAtMs === null) return false;
+  const usageUpdatedAtMs = Date.parse(usage.updatedAt);
+  return Number.isFinite(usageUpdatedAtMs) && usageUpdatedAtMs >= metrics.runningTurnStartedAtMs;
+}
+
 export interface ThreadTokenMetricsSnapshot {
   readonly phase: ThreadTokenMetricsPhase;
   readonly isStreaming: boolean;
+  /** True when the active running turn has reported its own per-call tokenUsage snapshot. */
+  readonly runningTurnHasTokenUsage: boolean;
+  /** Epoch ms when the active running turn started, if known. */
+  readonly runningTurnStartedAtMs: number | null;
   /** EMA-smoothed live output tok/s while actively generating; null when idle or waiting on tools. */
   readonly currentTokPerSec: number | null;
   /** Metrics for the active or most recently measured turn (primary display). */
@@ -334,11 +358,26 @@ function computePartialTurnCacheMetrics(
     const turn = turns[index]!;
     const usage = turn.turnTokenUsage;
     if (turn.status === "running" || usage?.usageStatus !== "partial") continue;
-    const cache = resolveCacheHitMetrics(null, {
-      inputTokens: usage.inputTokens ?? null,
-      cachedInputTokens: usage.cachedInputTokens ?? null,
-    });
-    if (cache !== null && !cache.isExact) return cache;
+    const inputTokens = usage.inputTokens;
+    const cachedInputTokens = usage.cachedInputTokens;
+    if (
+      inputTokens == null ||
+      !Number.isFinite(inputTokens) ||
+      inputTokens <= 0 ||
+      cachedInputTokens == null ||
+      !Number.isFinite(cachedInputTokens) ||
+      cachedInputTokens < 0
+    ) {
+      continue;
+    }
+    const cachedTokens = Math.min(cachedInputTokens, inputTokens);
+    return {
+      isExact: false,
+      source: "partial",
+      latestHitRate: cachedTokens / inputTokens,
+      latestCachedTokens: cachedTokens,
+      latestInputTokens: inputTokens,
+    };
   }
   return null;
 }
@@ -1238,9 +1277,17 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
         return null;
       }
 
+      const runningTurnHasTokenUsage = runningTurn?.tokenUsage !== undefined;
+      const runningTurnStartedAtMs =
+        runningTurn !== null && runningTurn.startedAt !== null
+          ? DateTime.toEpochMillis(runningTurn.startedAt)
+          : null;
+
       return {
         phase,
         isStreaming,
+        runningTurnHasTokenUsage,
+        runningTurnStartedAtMs,
         currentTokPerSec,
         latestTurn: summary.latestTurn,
         averageTokPerSec,

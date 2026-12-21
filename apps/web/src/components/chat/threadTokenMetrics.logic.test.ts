@@ -24,6 +24,7 @@ import {
   estimateTextTokens,
   formatCachePercent,
   formatTokenRate,
+  isLiveUsageForActiveTurn,
   resolveCacheHitMetrics,
 } from "./threadTokenMetrics.logic";
 
@@ -389,6 +390,7 @@ describe("computeCacheHitMetrics", () => {
     }
     expect(resolveCacheHitMetrics(null, { inputTokens: 100, cachedInputTokens: 84 })).toEqual({
       isExact: false,
+      source: "snapshot",
       latestHitRate: 0.84,
       latestInputTokens: 100,
       latestCachedTokens: 84,
@@ -432,6 +434,7 @@ describe("computeCacheHitMetrics", () => {
     const cache = tracker.observe("partial-priority", projection, 0)?.cache ?? null;
     expect(cache).toEqual({
       isExact: false,
+      source: "partial",
       latestHitRate: 0.81,
       latestInputTokens: 100,
       latestCachedTokens: 81,
@@ -439,10 +442,85 @@ describe("computeCacheHitMetrics", () => {
     expect(cache).not.toHaveProperty("sessionHitRate");
     expect(resolveCacheHitMetrics(cache, null)).toBe(cache);
     expect(resolveCacheHitMetrics(cache, { inputTokens: 100, cachedInputTokens: 90 })).toBe(cache);
+    const liveEstimate = resolveCacheHitMetrics(
+      cache,
+      { inputTokens: 100, cachedInputTokens: 90 },
+      true,
+    );
+    expect(liveEstimate).toEqual({
+      isExact: false,
+      source: "snapshot",
+      latestHitRate: 0.9,
+      latestInputTokens: 100,
+      latestCachedTokens: 90,
+    });
+
+    // When a new turn has just started without reporting its own usage yet, a historical snapshot
+    // from an earlier turn must NOT override the settled partial cache rate.
+    const nextTurnStartMs = Date.parse("2026-12-01T00:05:00.000Z");
+    const prefillWithOldSnapshot = tracker.observe(
+      "partial-fresh-run",
+      makeProjection({
+        providerTurns: [
+          makeProviderTurn("partial-1", {
+            status: "interrupted",
+            startedAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+            completedAt: DateTime.makeUnsafe("2026-12-01T00:00:10.000Z"),
+            turnTokenUsage: makePartialUsage("partial", {
+              inputTokens: 100,
+              cachedInputTokens: 81,
+            }),
+          }),
+          makeProviderTurn("running-2", {
+            status: "running",
+            startedAt: DateTime.makeUnsafe(nextTurnStartMs),
+            completedAt: null,
+          }),
+        ],
+      }),
+      nextTurnStartMs + 500,
+    );
+    const staleSnapshot = {
+      inputTokens: 100,
+      cachedInputTokens: 25,
+      updatedAt: "2026-12-01T00:00:09.000Z",
+    };
+    expect(isLiveUsageForActiveTurn(prefillWithOldSnapshot, staleSnapshot)).toBe(false);
     expect(
-      resolveCacheHitMetrics(cache, { inputTokens: 100, cachedInputTokens: 90 }, true)
-        ?.latestHitRate,
-    ).toBe(0.9);
+      resolveCacheHitMetrics(
+        prefillWithOldSnapshot?.cache ?? null,
+        staleSnapshot,
+        isLiveUsageForActiveTurn(prefillWithOldSnapshot, staleSnapshot),
+      ),
+    ).toEqual({
+      isExact: false,
+      source: "partial",
+      latestHitRate: 0.81,
+      latestInputTokens: 100,
+      latestCachedTokens: 81,
+    });
+
+    // Once the active turn reports its own snapshot (timestamp >= startedAt or runningTurn.tokenUsage),
+    // live usage takes precedence over the prior turn's partial counters.
+    const freshSnapshot = {
+      inputTokens: 100,
+      cachedInputTokens: 60,
+      updatedAt: "2026-12-01T00:05:02.000Z",
+    };
+    expect(isLiveUsageForActiveTurn(prefillWithOldSnapshot, freshSnapshot)).toBe(true);
+    expect(
+      resolveCacheHitMetrics(
+        prefillWithOldSnapshot?.cache ?? null,
+        freshSnapshot,
+        isLiveUsageForActiveTurn(prefillWithOldSnapshot, freshSnapshot),
+      ),
+    ).toEqual({
+      isExact: false,
+      source: "snapshot",
+      latestHitRate: 0.6,
+      latestInputTokens: 100,
+      latestCachedTokens: 60,
+    });
     const complete = makeProviderTurn("complete-cache", {
       turnTokenUsage: makeCompleteUsage({ inputTokens: 100, cachedInputTokens: 50 }),
     });

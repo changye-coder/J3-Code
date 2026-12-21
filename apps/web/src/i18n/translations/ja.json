@@ -11347,6 +11347,7 @@
   "d6f8018558b0b236": ["Latest turn cache hit: ", ["percent"]],
   "50d09d0f5a3d190b": ["推定キャッシュヒット率：", ["percent"]],
   "5fb50441d89cd110": [["cached"], " cached of ", ["input"], " input tokens"],
+  "b77e03f6ed07824f": "ターン全体のキャッシュ使用量が確定するまで、部分的なターン使用量から推定します。",
   "299434ee17d2c61d": "ターン全体のキャッシュ使用量が確定するまで、最新のスナップショットから推定します。",
   "2d724e2c5ab52f81": [
     "Session total: ",

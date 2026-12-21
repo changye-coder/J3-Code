@@ -132,6 +132,14 @@ export const ProviderAdapterV2Event = Schema.Union([
       Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String }),
     ),
   }),
+  /** Persist late settled-turn usage updates independently of a run subscription. */
+  Schema.Struct({
+    type: Schema.Literal("provider_turn.updated"),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    providerTurn: OrchestrationV2ProviderTurn,
+    sessionScoped: Schema.Literal(true),
+  }),
   Schema.Struct({
     type: Schema.Literal("provider_turn.updated"),
     driver: ProviderDriverKind,
@@ -139,8 +147,7 @@ export const ProviderAdapterV2Event = Schema.Union([
     providerTurn: OrchestrationV2ProviderTurn,
     /** Questions and approvals the adapter keeps open after this turn ends. */
     retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
-    /** Persist late settled-turn updates (such as post-detach usage) independently of a run subscription. */
-    sessionScoped: Schema.optional(Schema.Literal(true)),
+    sessionScoped: Schema.optional(Schema.Undefined),
   }),
   Schema.Struct({
     type: Schema.Literal("node.updated"),

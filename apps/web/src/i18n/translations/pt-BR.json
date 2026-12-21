@@ -11918,6 +11918,7 @@
   "d6f8018558b0b236": ["Latest turn cache hit: ", ["percent"]],
   "50d09d0f5a3d190b": ["Taxa estimada de acertos do cache: ", ["percent"]],
   "5fb50441d89cd110": [["cached"], " cached of ", ["input"], " input tokens"],
+  "b77e03f6ed07824f": "Estimativa com base no uso parcial de um turno até que os contadores completos de cache de um turno estejam disponíveis.",
   "299434ee17d2c61d": "Estimativa com base no snapshot mais recente até que os contadores completos de cache de um turno estejam disponíveis.",
   "2d724e2c5ab52f81": [
     "Session total: ",

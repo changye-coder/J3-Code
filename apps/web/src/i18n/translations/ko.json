@@ -11208,6 +11208,7 @@
   "d6f8018558b0b236": ["Latest turn cache hit: ", ["percent"]],
   "50d09d0f5a3d190b": ["예상 캐시 적중률: ", ["percent"]],
   "5fb50441d89cd110": [["cached"], " cached of ", ["input"], " input tokens"],
+  "b77e03f6ed07824f": "턴 전체의 캐시 사용량이 확인될 때까지 부분 턴 사용량을 기준으로 추정합니다.",
   "299434ee17d2c61d": "턴 전체의 캐시 사용량이 확인될 때까지 최신 스냅샷을 기준으로 추정합니다.",
   "2d724e2c5ab52f81": [
     "Session total: ",

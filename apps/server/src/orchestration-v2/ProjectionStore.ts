@@ -1771,7 +1771,7 @@ const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
 const decodeProviderThreadPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderThreadJsonSchema),
 );
-const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
+export const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
 );
 const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
@@ -3549,9 +3549,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "provider-turn.updated": {
               const isNonTerminal =
                 event.payload.status === "running" || event.payload.status === "pending";
-              const needsExisting =
-                event.payload.tokenUsage === undefined ||
-                (!isNonTerminal && event.payload.turnTokenUsage?.usageStatus !== "complete");
+              const needsExisting = !isNonTerminal || event.payload.tokenUsage === undefined;
               const existingRows = needsExisting
                 ? yield* readProjectionRow(
                     writes,

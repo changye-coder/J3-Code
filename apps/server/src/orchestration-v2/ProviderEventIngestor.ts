@@ -680,7 +680,52 @@ export const layer: Layer.Layer<
                     })),
                   ];
             }
-            case "provider_turn.updated":
+            case "provider_turn.updated": {
+              if (input.event.sessionScoped === true) {
+                const threadId = input.event.threadId;
+                const incoming = input.event.providerTurn;
+                const stored = yield* storedProviderTurn(threadId, incoming.id);
+                if (stored === undefined) {
+                  return [
+                    yield* makeDomainEvent(input, {
+                      type: "provider-turn.updated",
+                      threadId,
+                      payload: incoming,
+                      nodeId: incoming.nodeId,
+                    }),
+                  ];
+                }
+                // Backfill supplements usage only; keep server-maintained metadata (bot attribution,
+                // status, timestamps, promptDropped) and never re-trigger terminal request dismissal.
+                const candidate: OrchestrationV2ProviderTurn = isEndedProviderTurn(stored.status)
+                  ? {
+                      ...stored,
+                      ...(incoming.turnTokenUsage === undefined
+                        ? {}
+                        : { turnTokenUsage: incoming.turnTokenUsage }),
+                    }
+                  : {
+                      ...incoming,
+                      ...(stored.botId === undefined ? {} : { botId: stored.botId }),
+                      ...(stored.botSnapshot === undefined
+                        ? {}
+                        : { botSnapshot: stored.botSnapshot }),
+                      ...(stored.promptDropped === true ? { promptDropped: true } : {}),
+                      ...(incoming.tokenUsage === undefined && stored.tokenUsage !== undefined
+                        ? { tokenUsage: stored.tokenUsage }
+                        : {}),
+                    };
+                const merged = withPreviousProviderTurnUsage([stored], candidate);
+                if (sameProviderTurn(stored, merged)) return [];
+                return [
+                  yield* makeDomainEvent(input, {
+                    type: "provider-turn.updated",
+                    threadId,
+                    payload: merged,
+                    nodeId: merged.nodeId,
+                  }),
+                ];
+              }
               if (yield* repeatsEndedRootTurn(input, input.event)) return [];
               return [
                 ...(isEndedProviderTurn(input.event.providerTurn.status)
@@ -698,6 +743,7 @@ export const layer: Layer.Layer<
                   nodeId: input.event.providerTurn.nodeId,
                 }),
               ];
+            }
             case "node.updated":
               // Adapters send an unchanged node again with each text delta. Compare with the
               // stored node, not the last one sent, because the server also writes nodes.
@@ -925,7 +971,8 @@ export const layer: Layer.Layer<
             }
             const guardPendingRequestCancellations =
               input.event.type === "turn.terminal" ||
-              input.event.type === "provider_turn.updated" ||
+              (input.event.type === "provider_turn.updated" &&
+                input.event.sessionScoped !== true) ||
               (input.event.type === "runtime_request.updated" &&
                 input.event.runtimeRequest.kind === "user_input");
             const mapWriteError = (cause: unknown) =>
@@ -1051,8 +1098,10 @@ export const layer: Layer.Layer<
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
                   if (
-                    input.event.type !== "provider_turn.updated" &&
-                    input.event.type !== "turn.terminal"
+                    (input.event.type !== "provider_turn.updated" &&
+                      input.event.type !== "turn.terminal") ||
+                    (input.event.type === "provider_turn.updated" &&
+                      input.event.sessionScoped === true)
                   )
                     return;
                   let providerTurn: OrchestrationV2ProviderTurn | undefined;
