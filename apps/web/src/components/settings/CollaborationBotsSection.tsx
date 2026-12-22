@@ -311,7 +311,7 @@ function draftFromTemplate(
   const name = template ? (localized?.name ?? template.defaultName) : "";
   return {
     name,
-    id: template ? uniqueBotId(template.id, bots) : "bot",
+    id: uniqueBotId(template ? template.id : "bot", bots),
     idTouched: false,
     role: template ? (localized?.role ?? template.role) : "",
     roleKind: template?.roleKind ?? "both",
@@ -836,8 +836,8 @@ function BotEditorDialog(props: {
   const atBotLimit = !editing && Object.keys(props.bots).length >= MAX_COLLABORATION_BOTS;
   const formProblem =
     idProblem ?? nameProblem ?? roleProblem ?? modelProblem ?? badgeProblem ?? accentProblem;
-  const showAdvanced =
-    advancedOpen || idProblem !== null || badgeProblem !== null || accentProblem !== null;
+  const hasAdvancedProblem = idProblem !== null || badgeProblem !== null || accentProblem !== null;
+  const showAdvanced = advancedOpen || hasAdvancedProblem;
   const personalMemoryMode = draft.memoryMode === "persistent";
   const memoryLoading =
     soulLoadState === "loading" ||
@@ -1462,7 +1462,13 @@ function BotEditorDialog(props: {
           <div className="grid gap-3">
             <CollapsibleSectionHeader
               expanded={showAdvanced}
-              onClick={() => setAdvancedOpen((open) => !open)}
+              onClick={() => {
+                if (hasAdvancedProblem) {
+                  setAdvancedOpen(true);
+                  return;
+                }
+                setAdvancedOpen((open) => !open);
+              }}
             >
               <T>Advanced</T>
             </CollapsibleSectionHeader>

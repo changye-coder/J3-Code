@@ -1379,9 +1379,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null;
 
   function applyCollaborationPlanner() {
-    if (!availablePlanner || isHomeChat) return;
+    if (!availablePlanner || isHomeChat || activeBot !== null || multipleModelSelections !== null) {
+      return;
+    }
     useComposerDraftStore.getState().setModelSelection(composerDraftTarget, availablePlanner, {
       explicit: true,
+      replaceOptions: true,
     });
     void applyThreadModelPick(composerDraftTarget);
   }
@@ -3438,6 +3441,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         defaultWorker={settings.collaboration.defaultWorker?.modelSelection ?? null}
         plannerSwitch={
           !isHomeChat &&
+          activeBot === null &&
+          multipleModelSelections === null &&
           availablePlanner &&
           !modelSelectionsEqual(availablePlanner, selectedModelSelection) &&
           plannerOption

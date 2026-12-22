@@ -439,7 +439,7 @@ export const make = Effect.gen(function* () {
       yield* pendingReveal;
       return;
     }
-    const wasHidden = !window.isDestroyed() && !window.isVisible();
+    const wasMinimized = !window.isDestroyed() && window.isMinimized();
     const gpuResetWhileHidden = gpuResetWindows.delete(window);
     yield* electronWindow.reveal(window);
     if (window.isDestroyed() || window.webContents.isDestroyed()) return;
@@ -452,7 +452,7 @@ export const make = Effect.gen(function* () {
       mainWindowRecoveries.get(window)?.();
       return;
     }
-    if (wasHidden && environment.platform === "win32") {
+    if (wasMinimized && environment.platform === "win32") {
       window.webContents.invalidate();
     }
   });
@@ -499,7 +499,7 @@ export const make = Effect.gen(function* () {
           if (Option.isNone(main)) return;
           const target = main.value;
           if (target.isDestroyed() || target.webContents.isDestroyed()) return;
-          if (!target.isVisible()) {
+          if (!target.isVisible() || target.isMinimized()) {
             gpuResetWindows.add(target);
             return;
           }
@@ -1183,6 +1183,9 @@ export const make = Effect.gen(function* () {
           })
             ? scheduleDevelopmentLoadRetry()
             : undefined;
+        if (retryInMs === undefined && !window.webContents.isDestroyed()) {
+          holdBackgroundThrottlingOff(window.webContents, "recovery-reload", false);
+        }
         void runPromise(
           logWindowWarning("main window failed to load", {
             errorCode,

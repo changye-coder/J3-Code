@@ -252,6 +252,23 @@ function activeProviderThreadIdOf(
   return latest?.id ?? null;
 }
 
+export function latestRelevantProviderTurn(
+  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "providerThreads"> & {
+    readonly thread?: Pick<OrchestrationV2ThreadProjection["thread"], "activeProviderThreadId">;
+  },
+): OrchestrationV2ProviderTurn | undefined {
+  const activeThreadId = activeProviderThreadIdOf(projection);
+  for (let index = projection.providerTurns.length - 1; index >= 0; index -= 1) {
+    const turn = projection.providerTurns[index];
+    if (turn === undefined) continue;
+    if (!isDeliveredProviderTurn(turn)) continue;
+    if (turn.turnTokenUsage?.localCommand === true) continue;
+    if (activeThreadId !== null && turn.providerThreadId !== activeThreadId) continue;
+    return turn;
+  }
+  return undefined;
+}
+
 function relevantProviderTurns(
   projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "providerThreads"> & {
     readonly thread?: Pick<OrchestrationV2ThreadProjection["thread"], "activeProviderThreadId">;

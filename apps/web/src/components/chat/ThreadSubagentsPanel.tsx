@@ -29,7 +29,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArchiveIcon, BotIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useArchivedSubagents, useArchivedSubagentsStore } from "~/archivedSubagentsStore";
 import { useNowAfter } from "~/hooks/useDeadline";
@@ -91,46 +91,35 @@ interface RemoteTitleBatch {
   readonly threadIds: ReadonlyArray<ThreadId>;
 }
 
-function useRemoteEnvironmentTitleBatch(
-  batch: RemoteTitleBatch | undefined,
-): Readonly<Record<string, string>> | null {
-  const environment = useEnvironment(batch?.environmentId ?? null);
+function RemoteEnvironmentTitleBatchLoader({
+  environmentId,
+  threadIds,
+  onTitlesChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadIds: ReadonlyArray<ThreadId>;
+  readonly onTitlesChange: (
+    environmentId: EnvironmentId,
+    titles: Readonly<Record<string, string>>,
+  ) => void;
+}) {
+  const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
   const query = useEnvironmentQuery(
-    batch !== undefined && connected && batch.threadIds.length > 0
+    connected && threadIds.length > 0
       ? orchestrationEnvironment.threadTitles({
-          environmentId: batch.environmentId,
-          input: { threadIds: batch.threadIds },
+          environmentId,
+          input: { threadIds },
         })
       : null,
   );
-  return query.data;
-}
-
-function useBatchedRemoteSubagentTitles(
-  batches: ReadonlyArray<RemoteTitleBatch>,
-): ReadonlyMap<string, string> {
-  const data0 = useRemoteEnvironmentTitleBatch(batches[0]);
-  const data1 = useRemoteEnvironmentTitleBatch(batches[1]);
-  const data2 = useRemoteEnvironmentTitleBatch(batches[2]);
-  const data3 = useRemoteEnvironmentTitleBatch(batches[3]);
-  const entries = [
-    [batches[0], data0],
-    [batches[1], data1],
-    [batches[2], data2],
-    [batches[3], data3],
-  ] as const;
-  const titlesByKey = new Map<string, string>();
-  for (const [batch, data] of entries) {
-    if (!batch || !data) continue;
-    for (const threadId of batch.threadIds) {
-      const title = data[threadId]?.trim();
-      if (title) {
-        titlesByKey.set(scopedThreadKey(scopeThreadRef(batch.environmentId, threadId)), title);
-      }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains resolved remote titles across batch key resizes and environment count changes
+  useEffect(() => {
+    if (query.data !== null) {
+      onTitlesChange(environmentId, query.data);
     }
-  }
-  return titlesByKey;
+  }, [environmentId, onTitlesChange, query.data]);
+  return null;
 }
 
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -198,6 +187,27 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     remoteShellsByKey: remoteSubagentShells,
   });
 
+  const [remoteTitlesByKey, setRemoteTitlesByKey] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const handleRemoteTitlesChange = (
+    targetEnvId: EnvironmentId,
+    titles: Readonly<Record<string, string>>,
+  ) => {
+    setRemoteTitlesByKey((current) => {
+      let next: Map<string, string> | null = null;
+      for (const [remoteThreadId, rawTitle] of Object.entries(titles)) {
+        const title = rawTitle.trim();
+        if (!title) continue;
+        const key = scopedThreadKey(scopeThreadRef(targetEnvId, remoteThreadId as ThreadId));
+        if (current.get(key) === title) continue;
+        next ??= new Map(current);
+        next.set(key, title);
+      }
+      return next ?? current;
+    });
+  };
+
   // Batch remote thread title lookups per connected remote environment instead of firing one RPC per card/item.
   const remoteThreadIdsByEnv = new Map<EnvironmentId, Set<ThreadId>>();
   for (const row of overview.rows) {
@@ -223,7 +233,6 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       environmentId: envId,
       threadIds: [...ids].toSorted(),
     }));
-  const remoteTitlesByKey = useBatchedRemoteSubagentTitles(remoteTitleBatches);
 
   const projects = allProjects.filter((project) => project.environmentId === environmentId);
   const openInMain = (targetThreadId: ThreadId) => {
@@ -443,6 +452,14 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         </div>
 
         <ScrollArea scrollFade className="min-h-0 flex-1">
+          {remoteTitleBatches.map((batch) => (
+            <RemoteEnvironmentTitleBatchLoader
+              key={batch.environmentId}
+              environmentId={batch.environmentId}
+              threadIds={batch.threadIds}
+              onTitlesChange={handleRemoteTitlesChange}
+            />
+          ))}
           {activeTab === "overview" &&
           collabOverview !== null &&
           rowByKey !== null &&

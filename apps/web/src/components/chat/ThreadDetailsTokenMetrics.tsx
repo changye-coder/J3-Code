@@ -17,6 +17,7 @@ import {
   formatCachePercent,
   formatTokenRate,
   isLiveUsageForActiveTurn,
+  latestRelevantProviderTurn,
   resolveCacheHitMetrics,
   type ThreadTokenMetricsSnapshot,
 } from "./threadTokenMetrics.logic";
@@ -168,12 +169,13 @@ function isImportantProjectionChange(
   if (prev === null || next === null) return true;
   if (prev.thread.activeProviderThreadId !== next.thread.activeProviderThreadId) return true;
   if (prev.providerTurns.length !== next.providerTurns.length) return true;
-  const prevLastTurn = prev.providerTurns.at(-1);
-  const nextLastTurn = next.providerTurns.at(-1);
+  const prevLastTurn = latestRelevantProviderTurn(prev);
+  const nextLastTurn = latestRelevantProviderTurn(next);
   return (
     prevLastTurn?.id !== nextLastTurn?.id ||
     prevLastTurn?.status !== nextLastTurn?.status ||
-    prevLastTurn?.turnTokenUsage !== nextLastTurn?.turnTokenUsage
+    prevLastTurn?.turnTokenUsage !== nextLastTurn?.turnTokenUsage ||
+    prevLastTurn?.tokenUsage !== nextLastTurn?.tokenUsage
   );
 }
 

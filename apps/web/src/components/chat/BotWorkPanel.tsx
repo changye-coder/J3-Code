@@ -214,10 +214,10 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
   const [settledExpanded, setSettledExpanded] = useState(false);
   const currentShell = useQuietThreadShell(threadRef);
   const serverConfig = useServerConfigs().get(threadRef.environmentId);
-  const projects = useProjects();
+  const botId = currentShell?.botId ?? null;
+  const projects = useProjects(settledExpanded && botId !== null);
   const providers = useEnvironmentProviders().get(threadRef.environmentId);
   const settings = serverConfig?.settings;
-  const botId = currentShell?.botId ?? null;
   const botsRecord = settings?.collaboration?.bots ?? {};
   const bot: CollaborationBotProfile | null = botId === null ? null : (botsRecord[botId] ?? null);
   const entries = settings

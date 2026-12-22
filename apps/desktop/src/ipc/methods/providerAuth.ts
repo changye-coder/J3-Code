@@ -8,6 +8,7 @@ import {
 } from "../../app/CodexAuthCallback.ts";
 import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as IpcChannels from "../channels.ts";
 
@@ -37,7 +38,9 @@ export const receiveProviderAuthCallback = DesktopIpc.makeIpcMethod({
         }),
     });
     const window = yield* windows.currentMainOrFirst;
-    if (Option.isSome(window)) yield* windows.reveal(window.value);
+    if (Option.isSome(window)) {
+      yield* (yield* DesktopWindow.DesktopWindow).revealMain(window.value);
+    }
     return callbackUrl;
   }),
 });

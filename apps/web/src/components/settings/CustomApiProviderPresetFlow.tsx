@@ -332,6 +332,9 @@ export function CustomApiProviderPresetWizard({
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope) || isProbing) return;
     if (baseUrlError !== null || apiKeyError !== null) {
       setHasAttemptedSubmit(true);
+      if (baseUrlError !== null && hasPresetBaseUrl) {
+        setAdvancedOpen(true);
+      }
       return;
     }
     const requestId = probeRequestIdRef.current + 1;
@@ -375,6 +378,9 @@ export function CustomApiProviderPresetWizard({
       apiKeyError !== null ||
       modelsError !== null
     ) {
+      if (instanceIdError !== null || (baseUrlError !== null && hasPresetBaseUrl)) {
+        setAdvancedOpen(true);
+      }
       return;
     }
 
@@ -420,11 +426,7 @@ export function CustomApiProviderPresetWizard({
   };
 
   const hasPresetBaseUrl = activeEndpoint.baseUrl.trim().length > 0;
-  const showAdvanced =
-    advancedOpen ||
-    !hasPresetBaseUrl ||
-    showClaudeV1Warning ||
-    (hasAttemptedSubmit && (instanceIdError !== null || baseUrlError !== null));
+  const showAdvanced = advancedOpen;
 
   return (
     <>

@@ -217,6 +217,7 @@ type Rows = {
     readonly sidebarPane: boolean;
   };
   botRow: {
+    readonly homeThreadId: NitroHomeBotEntry["item"]["homeThreadId"];
     readonly name: string;
     readonly role: string;
     readonly badgeText: string | null;
@@ -396,6 +397,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.activeWorkCount === right.data.activeWorkCount &&
     left.data.sidebarPane === right.data.sidebarPane,
   botRow: (left, right) =>
+    left.data.homeThreadId === right.data.homeThreadId &&
     left.data.name === right.data.name &&
     left.data.role === right.data.role &&
     left.data.badgeText === right.data.badgeText &&
@@ -1280,8 +1282,8 @@ function ChatsContent() {
   const showBotEnvironmentLabels = homeBotEntriesSpanMultipleEnvironments(botEntries);
   const openBotEntry = useCallback(
     (entry: NitroHomeBotEntry) => {
-      const requestId = ++latestBotOpenRequestRef.current;
       if (entry.item.homeThreadId !== null) {
+        latestBotOpenRequestRef.current += 1;
         openAppLink({
           kind: "thread",
           environmentId: entry.environmentId,
@@ -1292,20 +1294,25 @@ function ChatsContent() {
       if (!readEnvironmentScope(entry.environmentId, AuthOrchestrationOperateScope)) return;
       const key = `${entry.environmentId}:${entry.item.botId}`;
       if (botOpenInFlightRef.current.has(key)) return;
+      const requestId = ++latestBotOpenRequestRef.current;
       botOpenInFlightRef.current.add(key);
       setPendingBotKeys((current) => new Set(current).add(key));
       void (async () => {
-        const result = await runAtomCommand(appAtomRegistry, botHomeEnvironment.openHomeThread, {
-          environmentId: entry.environmentId,
-          input: { botId: entry.item.botId },
-        });
-        botOpenInFlightRef.current.delete(key);
-        setPendingBotKeys((current) => {
-          if (!current.has(key)) return current;
-          const next = new Set(current);
-          next.delete(key);
-          return next;
-        });
+        let result;
+        try {
+          result = await runAtomCommand(appAtomRegistry, botHomeEnvironment.openHomeThread, {
+            environmentId: entry.environmentId,
+            input: { botId: entry.item.botId },
+          });
+        } finally {
+          botOpenInFlightRef.current.delete(key);
+          setPendingBotKeys((current) => {
+            if (!current.has(key)) return current;
+            const next = new Set(current);
+            next.delete(key);
+            return next;
+          });
+        }
         if (result._tag === "Success") {
           if (latestBotOpenRequestRef.current === requestId) {
             openAppLink({
@@ -1571,6 +1578,7 @@ function ChatsContent() {
             type: "botRow",
             key: `bot:${key}`,
             data: {
+              homeThreadId: entry.item.homeThreadId,
               name: entry.item.bot.name,
               role: entry.item.bot.role,
               badgeText: entry.badgeText ?? entry.item.bot.avatar.badgeText ?? null,

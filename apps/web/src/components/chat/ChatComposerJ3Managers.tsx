@@ -61,27 +61,30 @@ export function useChatComposerJ3Managers(input: {
       mode: "list",
     });
   const customCommandsState = useComposerCustomCommandsStore();
-  const reservedSlashCommandNames = collectReservedSlashCommandNames(
-    input.selectedProviderSlashCommands,
-  );
-  const effectiveCustomCommands = selectEffectiveCustomCommands(
-    customCommandsState,
-    input.gitCwd !== null ? { environmentId: input.environmentId, cwd: input.gitCwd } : null,
-    reservedSlashCommandNames,
-  );
-  const activeCustomCommandCall =
+  const canHaveActiveCall =
     !input.isLiteralPendingAnswer &&
     !input.hasActivePendingProgress &&
     input.prompt.includes("/") &&
-    (input.prompt.includes("(") || input.prompt.includes("\uff08"))
-      ? detectActiveCustomCommandCall({
+    (input.prompt.includes("(") || input.prompt.includes("\uff08"));
+  const activeCustomCommandCall = canHaveActiveCall
+    ? (() => {
+        const reservedSlashCommandNames = collectReservedSlashCommandNames(
+          input.selectedProviderSlashCommands,
+        );
+        const effectiveCustomCommands = selectEffectiveCustomCommands(
+          customCommandsState,
+          input.gitCwd !== null ? { environmentId: input.environmentId, cwd: input.gitCwd } : null,
+          reservedSlashCommandNames,
+        );
+        return detectActiveCustomCommandCall({
           text: input.prompt,
           cursor: expandCollapsedComposerCursor(input.prompt, input.composerCursor),
           commands: effectiveCustomCommands,
           reservedNames: reservedSlashCommandNames,
           resolve: input.resolve,
-        })
-      : null;
+        });
+      })()
+    : null;
 
   const onOpenSkillManager = useStableCallback((initialTab: SkillManagerTab = "list") => {
     setSkillManagerState({ open: true, tab: initialTab });
@@ -103,7 +106,6 @@ export function useChatComposerJ3Managers(input: {
   return {
     skillManagerState,
     customCommandManagerState,
-    effectiveCustomCommands,
     activeCustomCommandCall,
     onOpenSkillManager,
     onOpenCustomCommandManager,

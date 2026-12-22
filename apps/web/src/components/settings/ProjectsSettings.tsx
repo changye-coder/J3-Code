@@ -9,12 +9,6 @@ import { openCommandPalette } from "../../commandPaletteBus";
 import { useProjects } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { PageEmptyState } from "../PageEmptyState";
-
-const LazyAntigravityImportDialog = lazy(() =>
-  import("../antigravity/AntigravityImportDialog").then((module) => ({
-    default: module.AntigravityImportDialog,
-  })),
-);
 import { Button } from "../ui/button";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
@@ -27,6 +21,12 @@ import {
   selectEnvironmentAxis,
 } from "./settingsScopeAxis";
 import { textDirection } from "~/textDirection";
+
+const LazyAntigravityImportDialog = lazy(() =>
+  import("../antigravity/AntigravityImportDialog").then((module) => ({
+    default: module.AntigravityImportDialog,
+  })),
+);
 
 export function ProjectsSettings() {
   const gt = useGT();

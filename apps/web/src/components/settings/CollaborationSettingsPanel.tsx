@@ -34,14 +34,15 @@ import {
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
+  useSettingsSearchTargetId,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 const WORKER_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
-const ADVANCED_COLLABORATION_SETTING_HASHES = new Set([
-  "#collaboration-dispatch-strategy",
-  "#collaboration-quota-routing",
-  "#collaboration-max-concurrent-workers",
+const ADVANCED_COLLABORATION_SETTING_IDS = new Set([
+  "collaboration-dispatch-strategy",
+  "collaboration-quota-routing",
+  "collaboration-max-concurrent-workers",
 ]);
 
 export function CollaborationSettingsPanel() {
@@ -52,6 +53,7 @@ export function CollaborationSettingsPanel() {
         <CollaborationSettings
           environmentId={environment.environmentId}
           managedPolicy={environment.serverConfig.managedPolicy}
+          supportsBotMode={environment.serverConfig.environment?.capabilities?.botMode === true}
         />
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -65,22 +67,34 @@ export function CollaborationSettingsPanel() {
 function CollaborationSettings({
   environmentId,
   managedPolicy,
+  supportsBotMode,
 }: {
   readonly environmentId: EnvironmentId;
   readonly managedPolicy?: ManagedPolicySummary | undefined;
+  readonly supportsBotMode: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
+  const searchTargetId = useSettingsSearchTargetId();
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const providers = useEnvironmentProviders().get(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [advancedOpen, setAdvancedOpen] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      ADVANCED_COLLABORATION_SETTING_HASHES.has(window.location.hash),
+    () => searchTargetId !== null && ADVANCED_COLLABORATION_SETTING_IDS.has(searchTargetId),
   );
+  const [seenSearchTargetId, setSeenSearchTargetId] = useState<string | null>(searchTargetId);
+  if (seenSearchTargetId !== searchTargetId) {
+    setSeenSearchTargetId(searchTargetId);
+    if (
+      searchTargetId !== null &&
+      ADVANCED_COLLABORATION_SETTING_IDS.has(searchTargetId) &&
+      !advancedOpen
+    ) {
+      setAdvancedOpen(true);
+    }
+  }
   const entries = applyProviderInstanceSettings(
     deriveProviderInstanceEntries(providers ?? []),
     settings,
@@ -163,21 +177,23 @@ function CollaborationSettings({
   return (
     <>
       <SettingsSection title={gt`Collaboration`}>
-        <SettingsRow
-          id="collaboration-bot-mode"
-          title={gt`Bot mode`}
-          serverScoped
-          managedPaths={["botModeEnabled"]}
-          description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
-          control={
-            <Switch
-              checked={settings.botModeEnabled === true}
-              disabled={!canWrite}
-              aria-label={gt`Bot mode`}
-              onCheckedChange={(checked) => updateSettings({ botModeEnabled: Boolean(checked) })}
-            />
-          }
-        />
+        {supportsBotMode ? (
+          <SettingsRow
+            id="collaboration-bot-mode"
+            title={gt`Bot mode`}
+            serverScoped
+            managedPaths={["botModeEnabled"]}
+            description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
+            control={
+              <Switch
+                checked={settings.botModeEnabled === true}
+                disabled={!canWrite}
+                aria-label={gt`Bot mode`}
+                onCheckedChange={(checked) => updateSettings({ botModeEnabled: Boolean(checked) })}
+              />
+            }
+          />
+        ) : null}
         <SettingsRow
           {...setting("collaboration-default-planner")}
           serverScoped
@@ -411,7 +427,7 @@ function CollaborationSettings({
         canWrite={canWrite}
         managedPolicy={managedPolicy}
       />
-      {settings.botModeEnabled === true ? (
+      {supportsBotMode && settings.botModeEnabled === true ? (
         <CollaborationBotsSection
           environmentId={environmentId}
           bots={bots}

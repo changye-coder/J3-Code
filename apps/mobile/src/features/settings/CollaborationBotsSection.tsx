@@ -788,7 +788,10 @@ function BotEditor(props: {
                 size="small"
                 selected={modelBinding === "auto"}
                 disabled={!props.canWrite}
-                onPress={() => setModelBinding("auto")}
+                onPress={() => {
+                  setModelPickerOpen(false);
+                  setModelBinding("auto");
+                }}
               />
               <Chip
                 label={gt`Fixed model`}
@@ -1074,7 +1077,11 @@ export function EnvironmentCollaborationBots(props: {
           id: bot.id,
           avatar: bot.avatar,
           model: bot.modelSelection?.model ?? null,
-          driver: provider?.driver ?? null,
+          driver:
+            provider?.driver ??
+            (bot.modelSelection
+              ? (config?.settings.providerInstances[bot.modelSelection.instanceId]?.driver ?? null)
+              : null),
         };
       }),
     ).map((entry) => [entry.id, entry.badgeText] as const),

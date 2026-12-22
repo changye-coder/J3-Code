@@ -80,7 +80,10 @@ vi.mock("./SettingsScopeContext", async (importOriginal) => ({
   useSettingsScope: () => ({
     environment: {
       environmentId: EnvironmentId.make("test-host"),
-      serverConfig: state.managedPolicy === undefined ? {} : { managedPolicy: state.managedPolicy },
+      serverConfig: {
+        environment: { capabilities: { botMode: true } },
+        ...(state.managedPolicy === undefined ? {} : { managedPolicy: state.managedPolicy }),
+      },
     },
   }),
 }));

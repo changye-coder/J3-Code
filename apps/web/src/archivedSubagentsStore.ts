@@ -22,16 +22,8 @@ function pruneArchivedThreadItems(
   if (entries.length <= MAX_ARCHIVED_SUBAGENTS_PER_THREAD) {
     return { ...items };
   }
-  const kept = entries
-    .map(([key, entry], index) => ({ key, entry, index }))
-    .toSorted(
-      (left, right) =>
-        right.entry.activityAtMs - left.entry.activityAtMs || right.index - left.index,
-    )
-    .slice(0, MAX_ARCHIVED_SUBAGENTS_PER_THREAD)
-    .toSorted((left, right) => left.index - right.index);
   const pruned: Record<string, ArchivedSubagentEntry> = {};
-  for (const { key, entry } of kept) {
+  for (const [key, entry] of entries.slice(-MAX_ARCHIVED_SUBAGENTS_PER_THREAD)) {
     pruned[key] = entry;
   }
   return pruned;
@@ -44,21 +36,7 @@ function pruneArchivedSubagentsByThreadKey(
   const keptThreads =
     threadEntries.length <= MAX_ARCHIVED_SUBAGENT_THREADS
       ? threadEntries
-      : threadEntries
-          .map(([key, items], index) => {
-            let maxActivityAtMs = 0;
-            for (const item of Object.values(items)) {
-              if (item.activityAtMs > maxActivityAtMs) maxActivityAtMs = item.activityAtMs;
-            }
-            return { key, items, index, maxActivityAtMs };
-          })
-          .toSorted(
-            (left, right) =>
-              right.maxActivityAtMs - left.maxActivityAtMs || right.index - left.index,
-          )
-          .slice(0, MAX_ARCHIVED_SUBAGENT_THREADS)
-          .toSorted((left, right) => left.index - right.index)
-          .map(({ key, items }) => [key, items] as const);
+      : threadEntries.slice(-MAX_ARCHIVED_SUBAGENT_THREADS);
 
   const pruned: Record<string, Record<string, ArchivedSubagentEntry>> = {};
   for (const [threadKey, items] of keptThreads) {
