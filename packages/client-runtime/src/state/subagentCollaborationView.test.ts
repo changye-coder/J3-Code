@@ -7,6 +7,7 @@ import {
   ThreadId,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentDispatchSummary,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +20,7 @@ import {
   deriveCollaborationFlow,
   deriveCollaborationOverview,
   filterCollaborationFeed,
+  mergeCollaborationDispatches,
   type CollaborationMessageInput,
   type CollaborationProjectionInput,
 } from "./subagentCollaborationView.ts";
@@ -150,6 +152,104 @@ function makeProjection(input: {
 }
 
 describe("deriveCollaborationOverview", () => {
+  it("restores dispatches and idle provenance outside the recent window without duplicating live tasks", () => {
+    const childThreadId = ThreadId.make("thread-z-worker");
+    const earlierTime = at("2026-06-20T00:03:00.000Z");
+    const laterTime = at("2026-06-20T00:06:00.000Z");
+    const first = makeSubagent({
+      id: "z-original",
+      childThreadId,
+      startedAt: null,
+      updatedAt: laterTime,
+    });
+    const second = makeSubagent({
+      id: "b-resume",
+      childThreadId,
+      runId: RunId.make("run-2"),
+      startedAt: earlierTime,
+      updatedAt: earlierTime,
+      status: "running",
+    });
+    const historicalWorker = makeSubagent({
+      id: "a-history-only",
+      childThreadId: ThreadId.make("thread-a-worker"),
+      startedAt: at("2026-06-20T00:02:00.000Z"),
+    });
+    const summarize = (
+      record: OrchestrationV2Subagent,
+      createdAt: DateTime.Utc,
+    ): OrchestrationV2SubagentDispatchSummary => ({
+      ...record,
+      createdAt,
+      summary: "Historical dispatch",
+      summaryKind: "prompt",
+      effort: "high",
+    });
+    const subagents = mergeCollaborationDispatches(
+      parentThreadId,
+      [
+        {
+          ...second,
+          status: "completed",
+          completedAt: laterTime,
+          updatedAt: laterTime,
+          result: "Live result",
+        },
+      ],
+      [
+        summarize(historicalWorker, historicalWorker.startedAt!),
+        summarize(second, earlierTime),
+        summarize(first, at("2026-06-20T00:00:00.000Z")),
+        { ...summarize(first, earlierTime), id: NodeId.make("rolled-back"), rolledBack: true },
+      ],
+    );
+    const input = {
+      projection: makeProjection({ subagents }),
+      shells: [makeShell(childThreadId, { forkedFrom: { type: "node", nodeId: first.id } })],
+      coordinatorDriverKind: ProviderDriverKind.make("codex"),
+      nowMs,
+    };
+    const overview = deriveCollaborationOverview(input);
+    expect(
+      overview.buckets.idle.find((member) => member.childThreadId === childThreadId),
+    ).toMatchObject({
+      turnCount: 2,
+      isResumableIdle: true,
+      latest: { subagentId: second.id, result: "Live result" },
+    });
+    expect(
+      deriveCollaborationFeed(input).flatMap((turn) =>
+        turn.items
+          .filter((item) => item.kind === "directive")
+          .map((item) => [item.subagentId, item.memberTurnIndex]),
+      ),
+    ).toEqual([
+      [first.id, 1],
+      [historicalWorker.id, 1],
+      [second.id, 2],
+    ]);
+    const flow = deriveCollaborationFlow(input);
+    expect(flow.nodes.map(({ id, turnCount }) => [id, turnCount])).toEqual([
+      ["coordinator", 0],
+      [`thread:${childThreadId}`, 2],
+      [`thread:${historicalWorker.childThreadId}`, 1],
+    ]);
+    expect(flow.timeline.coordinator.identity).toMatchObject({ driverKind: "codex", isBot: false });
+    expect(flow.timeline.dispatches.map(({ id }) => id)).toEqual([
+      first.id,
+      historicalWorker.id,
+      second.id,
+    ]);
+    expect(flow.timeline.dispatches.at(-1)).toMatchObject({
+      workerKey: `thread:${childThreadId}`,
+      parentWorkerKey: "coordinator",
+      turnIndex: 2,
+      totalWorkerTurns: 2,
+      summary: "Live result",
+      status: "completed",
+    });
+  });
+
   it("aggregates resumed turns by childThreadId and exposes turn records", () => {
     const childThreadId = ThreadId.make("thread-worker-a");
     const overview = deriveCollaborationOverview({
@@ -1069,6 +1169,22 @@ describe("deriveCollaborationFlow", () => {
       fromId: "subagent:workflow-coordinator",
       status: "running",
       isActive: true,
+    });
+    expect(flow.timeline.dispatches).toHaveLength(4);
+    expect(flow.timeline.dispatches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "workflow-coordinator", parentWorkerKey: "coordinator" }),
+        expect.objectContaining({
+          workerKey: `thread:${alphaId}`,
+          parentWorkerKey: "subagent:workflow-coordinator",
+          status: "running",
+        }),
+      ]),
+    );
+    expect(flow.timeline.dispatches.at(-1)).toMatchObject({
+      workerKey: `thread:${grandchildId}`,
+      parentWorkerKey: `thread:${alphaId}`,
+      startedAt: "2026-06-20T00:01:00.000Z",
     });
 
     // Overview must not duplicate workflow members or workflow-member descendants into top-level buckets.

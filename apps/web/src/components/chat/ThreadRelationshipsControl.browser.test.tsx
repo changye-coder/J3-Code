@@ -33,6 +33,9 @@ const state = vi.hoisted(() => ({
   connectedEnvironment: null as EnvironmentId | null,
   family: null as OrchestrationV2ThreadFamily | null,
   familyQuery: {},
+  dispatchHistoryQuery: {},
+  dispatchHistoryError: null as string | null,
+  dispatchHistoryRetries: 0,
   familyRequests: 0,
   familyAtom: {},
   descendantShells: [] as unknown[],
@@ -50,6 +53,17 @@ const state = vi.hoisted(() => ({
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: ((atom: unknown) => {
+    if (atom === state.dispatchHistoryQuery) {
+      return {
+        data: null,
+        isSuccess: state.dispatchHistoryError === null,
+        isPending: false,
+        error: state.dispatchHistoryError,
+        refresh: () => {
+          state.dispatchHistoryRetries += 1;
+        },
+      };
+    }
     if (atom === state.familyQuery) {
       state.familyRequests += 1;
     }
@@ -78,6 +92,7 @@ vi.mock(import("../../state/orchestration"), async (original) => {
     orchestrationEnvironment: {
       ...actual.orchestrationEnvironment,
       threadFamily: () => state.familyQuery as never,
+      subagentDispatchSummaries: () => state.dispatchHistoryQuery as never,
     },
   };
 });
@@ -199,6 +214,8 @@ function setup() {
   state.connectedEnvironment = null;
   state.family = null;
   state.familyRequests = 0;
+  state.dispatchHistoryError = null;
+  state.dispatchHistoryRetries = 0;
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
@@ -1104,27 +1121,27 @@ it("renders Overview, Feed, and Flow tabs in ThreadSubagentsPanel with filtering
   await expect.element(screen.getByText("Docs check")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Researcher").first()).toBeVisible();
 
-  // Switch to Flow tab: accessible group role, active vs static edges, turn badge, click node to open side chat.
+  // Switch to Flow tab: braided timeline renders chronologically, shows turn tags, and opens side chat on click.
   await screen.getByRole("button", { name: "Flow" }).click();
   const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]');
   expect(svg).not.toBeNull();
   expect(svg!.getAttribute("role")).toBe("group");
+  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  expect(flowRoot.querySelector('[data-flow-coordinator="true"]')?.textContent).toContain(
+    "Coordinator",
+  );
+  expect(flowRoot.textContent).toContain("#2/2");
+  const flowItems = [...flowRoot.querySelectorAll("[data-flow-dispatch]")];
+  expect(flowItems.map((el) => el.getAttribute("data-flow-dispatch"))).toContain("a-turn-2");
+  expect(flowItems.map((el) => el.getAttribute("data-flow-dispatch"))).toContain("b-turn-1");
   expect(
-    svg!.querySelector('[data-flow-edge-active="true"] .subagents-flow-edge-active'),
-  ).not.toBeNull();
+    flowRoot.querySelector('[data-flow-dispatch="a-turn-2"]')?.getAttribute("data-flow-status"),
+  ).toBe("working");
   expect(
-    svg!.querySelector('[data-flow-edge-active="false"] .subagents-flow-edge-active'),
-  ).toBeNull();
-  expect(svg!.textContent).toContain("×2");
-  // Every Flow node now shows a real provider icon instead of CX/AG/★ letter placeholders.
-  expect(svg!.textContent).not.toContain("CX");
-  expect(svg!.textContent).not.toContain("AG");
-  expect(svg!.textContent).not.toContain("★");
-  for (const node of svg!.querySelectorAll("[data-flow-node]")) {
-    expect(node.querySelector("svg")).not.toBeNull();
-  }
+    flowRoot.querySelector('[data-flow-dispatch="b-turn-1"]')?.getAttribute("data-flow-status"),
+  ).toBe("done");
 
-  await screen.getByRole("button", { name: "Open Researcher" }).click();
+  await screen.getByRole("button", { name: "Open Researcher" }).last().click();
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
   ).toMatchObject({
@@ -1342,14 +1359,17 @@ it("supports workflow descendant controls/archive restore, remote Feed/Flow navi
     ]),
   });
 
-  // Switch to Flow: attention edge uses amber warning stroke over blue active stroke, remote node is clickable.
+  // Switch to Flow: attention strand uses warning amber stroke, remote dispatch is dashed and clickable.
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
   await screen.getByRole("button", { name: "Flow" }).click();
   const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
-  const attentionPath = svg.querySelector(
-    `[data-flow-edge="edge:coordinator->thread:${attentionThreadId}"] path`,
+  const attentionStrand = svg.querySelector(`[data-flow-strand="thread:${attentionThreadId}"]`);
+  const strokes = [...(attentionStrand?.querySelectorAll("path") ?? [])].map((path) =>
+    path.getAttribute("stroke"),
   );
-  expect(attentionPath?.getAttribute("stroke")).toBe("var(--warning)");
+  expect(strokes).toContain("var(--warning)");
+  const remoteItem = screen.container.querySelector('[data-flow-dispatch="remote-compacted"]');
+  expect(remoteItem?.getAttribute("data-flow-remote")).toBe("true");
 
   await screen.getByRole("button", { name: "Open Remote runner" }).click();
   expect(
@@ -1460,19 +1480,57 @@ it("shows Bot avatars and auto-numbered badges from snapshots while Labs is OFF"
   expect(coordinatorCard?.textContent).toContain("Lead");
   expect(coordinatorCard?.querySelector('[data-bot-avatar="true"]')).not.toBeNull();
 
+  const rafSpy = vi.spyOn(window, "requestAnimationFrame");
   await screen.getByRole("button", { name: "Flow" }).click();
-  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
-  const coordinatorNode = svg.querySelector('[data-flow-node="coordinator"]')!;
-  expect(coordinatorNode.textContent).toContain("Lead");
-  expect(coordinatorNode.querySelector("image")?.getAttribute("href")).toContain("claude");
-  expect([...coordinatorNode.querySelectorAll("text")].map((node) => node.textContent)).toContain(
-    "1",
-  );
+  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const coordinatorStrip = flowRoot.querySelector('[data-flow-coordinator="true"]')!;
+  expect(coordinatorStrip.textContent).toContain("Lead");
+  expect(
+    coordinatorStrip.querySelector('[data-flow-bot-avatar="true"] img')?.getAttribute("src"),
+  ).toContain("claude");
 
-  const reviewerNode = svg.querySelector(`[data-flow-node="thread:${workerThreadId}"]`)!;
-  expect(reviewerNode.textContent).toContain("Reviewer");
-  expect(reviewerNode.querySelector("image")?.getAttribute("href")).toContain("claude");
-  expect([...reviewerNode.querySelectorAll("text")].map((node) => node.textContent)).toContain("2");
+  const reviewerItem = flowRoot.querySelector('[data-flow-dispatch="agent-reviewer"]')!;
+  expect(reviewerItem.getAttribute("data-flow-bot")).toBe("true");
+  expect(reviewerItem.textContent).toContain("Reviewer");
+  expect(reviewerItem.textContent).toContain("Open thread ↗");
+  expect(
+    reviewerItem.querySelector('[data-flow-bot-avatar="true"] img')?.getAttribute("src"),
+  ).toContain("claude");
+
+  // All-completed idle flow renders a static frame with shimmers off and no idle rAF loop.
+  const shimmers = [
+    ...flowRoot.querySelectorAll<SVGPathElement>("path.strand-flow-core, path.strand-flow-halo"),
+  ];
+  for (const shimmer of shimmers) {
+    expect(shimmer.getAttribute("stroke-opacity")).toBe("0");
+  }
+  expect(rafSpy).not.toHaveBeenCalled();
+  rafSpy.mockRestore();
+});
+
+it("offers a history retry while live subagents remain visible", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const startedAt = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  state.projection = {
+    ...projection,
+    subagents: [
+      botSubagent({
+        id: "visible-agent",
+        childThreadId: ThreadId.make("visible-worker"),
+        providerInstanceId: projection.thread.providerInstanceId,
+        startedAt,
+        completedAt: startedAt,
+      }),
+    ],
+  };
+  state.dispatchHistoryError = "Disconnected";
+  const panelRef = scopeThreadRef(EnvironmentId.make("local"), projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+  await expect.element(screen.getByRole("button", { name: "Overview" })).toBeVisible();
+  await expect.element(screen.getByText("Could not load subagents")).toBeVisible();
+  await screen.getByRole("button", { name: "Retry" }).click();
+  expect(state.dispatchHistoryRetries).toBe(1);
 });
 
 it("renders historical Bot coordinator labels in Feed without attributing plain turns to the current Bot", async () => {
@@ -1587,11 +1645,129 @@ it("uses live Bot profiles when Labs is ON and a thread has no snapshot", async 
   const panelRef = scopeThreadRef(envId, projection.thread.id);
   await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
   await screen.getByRole("button", { name: "Flow" }).click();
-  const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
-  const coordinatorNode = svg.querySelector('[data-flow-node="coordinator"]')!;
-  expect(coordinatorNode.textContent).toContain("Live Lead");
-  expect(coordinatorNode.querySelector("image")?.getAttribute("href")).toContain("gemini");
-  expect([...coordinatorNode.querySelectorAll("text")].map((node) => node.textContent)).toContain(
-    "L",
+  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const coordinatorStrip = flowRoot.querySelector('[data-flow-coordinator="true"]')!;
+  expect(coordinatorStrip.textContent).toContain("Live Lead");
+  expect(
+    coordinatorStrip.querySelector('[data-flow-bot-avatar="true"] img')?.getAttribute("src"),
+  ).toContain("gemini");
+});
+
+it("renders chronological Bot and non-Bot braided flow items cleanly under reduced motion", async () => {
+  setup();
+  const envId = EnvironmentId.make("local");
+  const projection = makeThreadProjectionFixture();
+  const nonBotThreadId = ThreadId.make("worker-non-bot");
+  const botThreadId = ThreadId.make("worker-bot-gemini");
+  const t0 = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+  const t1 = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const t2 = DateTime.makeUnsafe("2026-06-20T00:02:00.000Z");
+
+  const originalMatchMedia = window.matchMedia.bind(window);
+  using _matchMedia = vi.spyOn(window, "matchMedia").mockImplementation((query: string) => {
+    if (query === "(prefers-reduced-motion: reduce)") {
+      return {
+        matches: true,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      } as MediaQueryList;
+    }
+    return originalMatchMedia(query);
+  });
+
+  state.projection = {
+    ...projection,
+    thread: { ...projection.thread, title: "Braided timeline" },
+    runs: [
+      {
+        id: RunId.make("run-1"),
+        ordinal: 1,
+        status: "running",
+        requestedAt: t0,
+        startedAt: t0,
+        completedAt: null,
+      },
+    ],
+    subagents: [
+      {
+        ...botSubagent({
+          id: "dispatch-non-bot",
+          childThreadId: nonBotThreadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          startedAt: t0,
+          completedAt: t1,
+        }),
+        title: "Locate pagination bug",
+        driver: "grok",
+        model: "grok-4.2",
+        status: "completed",
+      },
+      {
+        ...botSubagent({
+          id: "dispatch-bot-active",
+          childThreadId: botThreadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          botId: "gemini-bot",
+          botSnapshot: {
+            name: "Astra",
+            role: "Frontend engineer",
+            avatarPresetId: "gemini",
+          },
+          startedAt: t1,
+          completedAt: t2,
+        }),
+        title: "Polish braided flow",
+        driver: "antigravity",
+        model: "gemini-2.5-pro",
+        status: "running",
+        completedAt: null,
+        updatedAt: t2,
+      },
+    ],
+  };
+
+  const panelRef = scopeThreadRef(envId, projection.thread.id);
+  await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
+  await screen.getByRole("button", { name: "Flow" }).click();
+
+  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const items = [...flowRoot.querySelectorAll("[data-flow-dispatch]")];
+  expect(items.map((el) => el.getAttribute("data-flow-dispatch"))).toEqual([
+    "dispatch-non-bot",
+    "dispatch-bot-active",
+  ]);
+
+  const nonBotEl = items[0]!;
+  expect(nonBotEl.getAttribute("data-flow-bot")).toBe("false");
+  expect(nonBotEl.querySelector('[data-flow-bot-avatar="true"]')).toBeNull();
+
+  const botEl = items[1]!;
+  expect(botEl.getAttribute("data-flow-bot")).toBe("true");
+  expect(botEl.querySelector('[data-flow-bot-avatar="true"] img')?.getAttribute("src")).toContain(
+    "gemini",
   );
+  expect(botEl.textContent).toContain("Astra");
+  expect(botEl.textContent).toContain("Polish braided flow");
+
+  // Reduced motion renders static strands with shimmer paths hidden (stroke-opacity 0).
+  const shimmers = [
+    ...flowRoot.querySelectorAll<SVGPathElement>("path.strand-flow-core, path.strand-flow-halo"),
+  ];
+  expect(shimmers.length).toBeGreaterThan(0);
+  for (const shimmer of shimmers) {
+    expect(shimmer.getAttribute("stroke-opacity")).toBe("0");
+  }
+
+  await screen.getByRole("button", { name: "Open Polish braided flow" }).click();
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+  ).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: `thread:${botThreadId}`,
+  });
 });

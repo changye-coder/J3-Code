@@ -49,6 +49,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       { readonly ignoreWhitespace?: boolean },
       OrchestrationGetTurnDiffResult
     >;
+    readonly subagentDispatchRefresh?: (
+      environmentId: EnvironmentId,
+      threadId: ThreadId,
+    ) => Atom.Atom<number>;
   } = {},
 ) {
   const onCheckpointDiffAnswer =
@@ -84,6 +88,14 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     });
   };
   return {
+    subagentDispatchSummaries: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:subagent-dispatch-summaries",
+      tag: ORCHESTRATION_V2_WS_METHODS.getSubagentDispatchSummaries,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+      refreshTrigger: ({ environmentId, input }) =>
+        options.subagentDispatchRefresh?.(environmentId, input.threadId),
+    }),
     threadTitles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-titles",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,

@@ -11580,7 +11580,6 @@
   "92f7f859b85dc7cd": "Afficher toute l’activité",
   "f164c9289b344ca4": ["sur ", ["label"]],
   "7a1900b7ac10f58e": ["Ouvrir ", ["label"]],
-  "46a0e2e08852f892": "Hiérarchie de collaboration des agents",
   "417e78da36007977": [["name"], " : Paiement à l’usage"],
   "aaf46f6c914bfdd1": [
     ["name"],
@@ -24791,5 +24790,9 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "04bd35398a30d8b4": "Ouvrir la discussion ↗",
+  "cbafed86665d10a9": "Chronologie de collaboration des agents",
+  "1168d0b54232a485": "Échec",
+  "abd44864a8ec0080": "Intégré"
 }

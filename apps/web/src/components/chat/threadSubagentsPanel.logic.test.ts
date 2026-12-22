@@ -1,14 +1,9 @@
-import {
-  deriveCollaborationFlow,
-  deriveCollaborationOverview,
-} from "@t3tools/client-runtime/state/subagent-collaboration-view";
+import { deriveCollaborationOverview } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import {
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
-  RunId,
   ThreadId,
-  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -16,7 +11,6 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  deriveFlowGraphLayout,
   deriveParticipatingQuotaInputs,
   nextCompactQuotaRefreshMs,
   resolveCollaboratorModelDisplay,
@@ -306,123 +300,7 @@ describe("threadSubagentsPanel.logic (collaboration view helpers)", () => {
     ).toEqual({ modelLabel: "Claude Sonnet 4.5", effort: null });
   });
 
-  it("computes depth-indented SVG layout for nested collaboration flow nodes and edges", () => {
-    const parentThreadId = ThreadId.make("parent");
-    const workerThreadId = ThreadId.make("worker-1");
-    const grandchildThreadId = ThreadId.make("grandchild-1");
-    const codexId = ProviderInstanceId.make("codex");
-
-    const flow = deriveCollaborationFlow({
-      projection: {
-        thread: {
-          id: parentThreadId,
-          title: "Coordinate refactor",
-          providerInstanceId: codexId,
-          modelSelection: { instanceId: codexId, model: "gpt-5.4" },
-        },
-        runs: [
-          {
-            id: RunId.make("run-1"),
-            ordinal: 1,
-            status: "running",
-            requestedAt: at("2026-06-20T00:00:00.000Z"),
-            startedAt: at("2026-06-20T00:00:00.000Z"),
-            completedAt: null,
-          } as unknown as OrchestrationV2Run,
-        ],
-        subagents: [
-          {
-            id: NodeId.make("w1-t1"),
-            threadId: parentThreadId,
-            runId: RunId.make("run-1"),
-            parentNodeId: NodeId.make("root"),
-            origin: "app_owned",
-            createdBy: "agent",
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: codexId,
-            providerThreadId: null,
-            childThreadId: workerThreadId,
-            nativeTaskRef: null,
-            prompt: "Pass 1",
-            title: "Worker 1",
-            model: "gpt-5.4",
-            status: "completed",
-            result: "Done 1",
-            startedAt: at("2026-06-20T00:00:01.000Z"),
-            completedAt: at("2026-06-20T00:00:10.000Z"),
-            updatedAt: at("2026-06-20T00:00:10.000Z"),
-          } as unknown as OrchestrationV2Subagent,
-          {
-            id: NodeId.make("w1-t2"),
-            threadId: parentThreadId,
-            runId: RunId.make("run-1"),
-            parentNodeId: NodeId.make("root"),
-            origin: "app_owned",
-            createdBy: "agent",
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: codexId,
-            providerThreadId: null,
-            childThreadId: workerThreadId,
-            nativeTaskRef: null,
-            prompt: "Pass 2",
-            title: "Worker 1",
-            model: "gpt-5.4",
-            status: "running",
-            result: null,
-            startedAt: at("2026-06-20T00:00:11.000Z"),
-            completedAt: null,
-            updatedAt: at("2026-06-20T00:00:12.000Z"),
-          } as unknown as OrchestrationV2Subagent,
-          {
-            id: NodeId.make("gc-1"),
-            threadId: parentThreadId,
-            runId: RunId.make("run-1"),
-            parentNodeId: NodeId.make("w1-t2"),
-            origin: "app_owned",
-            createdBy: "agent",
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: codexId,
-            providerThreadId: null,
-            childThreadId: grandchildThreadId,
-            nativeTaskRef: null,
-            prompt: "Inspect tests",
-            title: "Grandchild",
-            model: "gpt-5.4-mini",
-            status: "completed",
-            result: "Green",
-            startedAt: at("2026-06-20T00:00:12.000Z"),
-            completedAt: at("2026-06-20T00:00:20.000Z"),
-            updatedAt: at("2026-06-20T00:00:20.000Z"),
-          } as unknown as OrchestrationV2Subagent,
-        ],
-        messages: [],
-      },
-      nowMs: Date.parse("2026-06-20T00:00:30.000Z"),
-    });
-
-    const layout = deriveFlowGraphLayout(flow);
-    expect(layout.nodes.map((entry) => entry.node.id)).toEqual([
-      "coordinator",
-      `thread:${workerThreadId}`,
-      `thread:${grandchildThreadId}`,
-    ]);
-    expect(layout.nodes[0]!.x).toBeLessThan(layout.nodes[1]!.x);
-    expect(layout.nodes[1]!.x).toBeLessThan(layout.nodes[2]!.x);
-    expect(layout.nodes[0]!.y).toBeLessThan(layout.nodes[1]!.y);
-    expect(layout.nodes[1]!.y).toBeLessThan(layout.nodes[2]!.y);
-
-    const workerEdge = layout.edges.find((entry) => entry.edge.toId === `thread:${workerThreadId}`);
-    const grandchildEdge = layout.edges.find(
-      (entry) => entry.edge.toId === `thread:${grandchildThreadId}`,
-    );
-    expect(workerEdge?.edge.turnCount).toBe(2);
-    expect(workerEdge?.edge.isActive).toBe(true);
-    expect(grandchildEdge?.edge.turnCount).toBe(1);
-    expect(grandchildEdge?.edge.isActive).toBe(false);
-    expect(layout.height).toBeGreaterThan(0);
-  });
-
-  it("ignores remote members when collecting local participating quota inputs and keeps deep flow edges attached", () => {
+  it("ignores remote members when collecting local participating quota inputs", () => {
     const parentThreadId = ThreadId.make("thread-parent-deep");
     const codexId = ProviderInstanceId.make("codex");
     const remoteInstanceId = ProviderInstanceId.make("claudeAgent");
@@ -470,51 +348,5 @@ describe("threadSubagentsPanel.logic (collaboration view helpers)", () => {
     const quotaInputs = deriveParticipatingQuotaInputs(overview);
     expect(quotaInputs.participatingInstanceIds.has(codexId)).toBe(true);
     expect(quotaInputs.participatingInstanceIds.has(remoteInstanceId)).toBe(false);
-
-    const deepFlow = deriveCollaborationFlow({
-      projection: {
-        thread: {
-          id: parentThreadId,
-          title: "Deep task",
-          providerInstanceId: codexId,
-          modelSelection: { instanceId: codexId, model: "gpt-5.4" },
-        },
-        runs: [],
-        subagents: [1, 2, 3, 4, 5].map(
-          (level) =>
-            ({
-              id: NodeId.make(`n-${level}`),
-              threadId: parentThreadId,
-              runId: null,
-              parentNodeId: level === 1 ? null : NodeId.make(`n-${level - 1}`),
-              origin: "app_owned",
-              createdBy: "agent",
-              driver: ProviderDriverKind.make("codex"),
-              providerInstanceId: codexId,
-              providerThreadId: null,
-              childThreadId: ThreadId.make(`t-${level}`),
-              nativeTaskRef: null,
-              prompt: `Level ${level}`,
-              title: `Level ${level}`,
-              model: "gpt-5.4",
-              status: "completed",
-              result: "ok",
-              startedAt: at("2026-06-20T00:00:00.000Z"),
-              completedAt: at("2026-06-20T00:00:05.000Z"),
-              updatedAt: at("2026-06-20T00:00:05.000Z"),
-            }) as unknown as OrchestrationV2Subagent,
-        ),
-        messages: [],
-      },
-      nowMs: Date.parse("2026-06-20T00:00:10.000Z"),
-    });
-    const deepLayout = deriveFlowGraphLayout(deepFlow);
-    const level4 = deepLayout.nodes.find((entry) => entry.node.id === "thread:t-4")!;
-    const level5 = deepLayout.nodes.find((entry) => entry.node.id === "thread:t-5")!;
-    const deepEdge = deepLayout.edges.find((entry) => entry.edge.toId === "thread:t-5")!;
-    expect(level4.x).toBe(level5.x);
-    expect(deepEdge.path).toContain(`M ${level4.x + 12} ${level4.y + level4.height}`);
-    expect(deepEdge.endX).toBe(level5.x + 12);
-    expect(deepEdge.endY).toBe(level5.y);
   });
 });

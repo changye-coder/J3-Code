@@ -11506,7 +11506,6 @@
   "92f7f859b85dc7cd": "Mostrar toda la actividad",
   "f164c9289b344ca4": ["en ", ["label"]],
   "7a1900b7ac10f58e": ["Abrir ", ["label"]],
-  "46a0e2e08852f892": "Jerarquía de colaboración entre agentes",
   "417e78da36007977": [["name"], ": Pago por uso"],
   "aaf46f6c914bfdd1": [
     ["name"],
@@ -24682,5 +24681,9 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "04bd35398a30d8b4": "Abrir hilo ↗",
+  "cbafed86665d10a9": "Línea de tiempo de colaboración de agentes",
+  "1168d0b54232a485": "Fallido",
+  "abd44864a8ec0080": "Integrado"
 }

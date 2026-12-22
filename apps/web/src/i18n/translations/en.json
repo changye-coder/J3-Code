@@ -11334,7 +11334,6 @@
   "92f7f859b85dc7cd": "Show all activity",
   "f164c9289b344ca4": ["on ", ["label"]],
   "7a1900b7ac10f58e": ["Open ", ["label"]],
-  "46a0e2e08852f892": "Agent collaboration hierarchy",
   "417e78da36007977": [["name"], ": Pay-as-you-go"],
   "aaf46f6c914bfdd1": [["name"], ": ", ["remaining"], "% remaining, resets in ", ["resetsIn"]],
   "d8f59adac8ee065a": [["name"], ": ", ["remaining"], "% remaining"],
@@ -24352,5 +24351,9 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "04bd35398a30d8b4": "Open thread ↗",
+  "cbafed86665d10a9": "Agent collaboration timeline",
+  "1168d0b54232a485": "Failed",
+  "abd44864a8ec0080": "Merged"
 }

@@ -11600,7 +11600,6 @@
   "92f7f859b85dc7cd": "Alle Aktivitäten anzeigen",
   "f164c9289b344ca4": ["auf ", ["label"]],
   "7a1900b7ac10f58e": [["label"], " öffnen"],
-  "46a0e2e08852f892": "Hierarchie der Agentenzusammenarbeit",
   "417e78da36007977": [["name"], ": Pay-as-you-go"],
   "aaf46f6c914bfdd1": [
     ["name"],
@@ -24742,5 +24741,9 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "04bd35398a30d8b4": "Thread öffnen ↗",
+  "cbafed86665d10a9": "Agenten-Zusammenarbeitszeitachse",
+  "1168d0b54232a485": "Fehlgeschlagen",
+  "abd44864a8ec0080": "Eingefügt"
 }

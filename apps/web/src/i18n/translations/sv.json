@@ -11459,7 +11459,6 @@
   "92f7f859b85dc7cd": "Visa all aktivitet",
   "f164c9289b344ca4": ["på ", ["label"]],
   "7a1900b7ac10f58e": ["Öppna ", ["label"]],
-  "46a0e2e08852f892": "Hierarki för agenters samarbete",
   "417e78da36007977": [["name"], ": Betala per användning"],
   "aaf46f6c914bfdd1": [["name"], ": ", ["remaining"], " % kvar, återställs om ", ["resetsIn"]],
   "d8f59adac8ee065a": [["name"], ": ", ["remaining"], " % kvar"],
@@ -24503,5 +24502,9 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "04bd35398a30d8b4": "Öppna tråd ↗",
+  "cbafed86665d10a9": "Tidslinje för agentsamarbete",
+  "1168d0b54232a485": "Misslyckades",
+  "abd44864a8ec0080": "Sammanfogad"
 }
