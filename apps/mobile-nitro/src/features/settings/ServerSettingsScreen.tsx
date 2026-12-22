@@ -741,7 +741,7 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {autoSettleRef !== null ? (
-              <GroupedSection title={m(msg("Auto-settle"))}>
+              <GroupedSection title={m(msg("Auto-settle & archive"))}>
                 <ToggleRow
                   title={m(msg("Auto-settle merged threads"))}
                   value={autoSettleRef.settings.sidebarAutoSettleOnMerge}

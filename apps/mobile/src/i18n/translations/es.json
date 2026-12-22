@@ -3211,7 +3211,7 @@
   "537b13fd9a0e132a": "Reanuda automáticamente los hilos cuando se restablecen sus límites de uso. Puedes cancelar la reanudación automática en cada hilo.",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
   "a2311e0445c5d648": "Pospone los hilos hasta que se restablezcan sus límites de uso. Activa la reanudación automática para que el agente continúe tras el restablecimiento.",
-  "c3f360650bc87130": "Resolver automáticamente",
+  "e483e26657b7181e": "Cierre y archivo automáticos",
   "b30df6c651944a20": "Resolver automáticamente los hilos fusionados",
   "2cbe9321e5d8acd4": "Resolver automáticamente los hilos inactivos",
   "0aa9a814847ee5cd": "Inactive days",

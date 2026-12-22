@@ -2346,7 +2346,7 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       {hasServerTargets ? (
-        <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
+        <SettingsSection id="auto-settle" title={gt`Auto-settle & archive`}>
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}

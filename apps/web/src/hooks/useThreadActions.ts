@@ -365,7 +365,9 @@ export function useThreadActions() {
   const stopThreadSession = useOrchestrationCommand(threadEnvironment.stopSession);
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, { reportFailure: false });
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, { reportFailure: false });
-  const loadVcsStatus = useAtomQueryRunner(vcsEnvironment.status, { reportFailure: false });
+  const readLocalVcsStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
+    reportFailure: false,
+  });
   const loadSessionState = useAtomQueryRunner(environmentSession.sessionStateAtom, {
     reportFailure: false,
   });
@@ -524,12 +526,14 @@ export function useThreadActions() {
       const statusCwd = thread.worktreePath ?? project?.workspaceRoot ?? null;
       let hasUncommittedChanges = false;
       if (statusCwd !== null) {
-        const statusResult = await loadVcsStatus({
+        const statusResult = await readLocalVcsStatus({
           environmentId: threadRef.environmentId,
-          input: { cwd: statusCwd },
+          input: { cwd: statusCwd, omitResult: false },
         });
         hasUncommittedChanges =
-          statusResult._tag === "Success" && statusResult.value.hasWorkingTreeChanges;
+          statusResult._tag === "Success" &&
+          !("omitted" in statusResult.value) &&
+          statusResult.value.hasWorkingTreeChanges;
       }
       if (hasActiveWorktree || hasUncommittedChanges) {
         const warning =

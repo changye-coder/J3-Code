@@ -21148,7 +21148,7 @@
   "487cb8e319034ca3": "Zurückstellen",
   "537b13fd9a0e132a": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
   "a2311e0445c5d648": "Threads zurückstellen, bis ihre Nutzungslimits zurückgesetzt werden. Aktiviere automatisches Fortsetzen, damit der Agent nach dem Zurücksetzen weiterarbeitet.",
-  "c3f360650bc87130": "Automatisch erledigen",
+  "e483e26657b7181e": "Automatisch abschließen & archivieren",
   "228fbe1ed8abbc08": "Einen Thread erledigen, wenn sein Pull Request gemergt wird. Geschlossene Pull Requests werden weiterhin automatisch erledigt.",
   "044afcb0ca6a65e0": "Automatisch erledigen beim Mergen auf Standard zurücksetzen",
   "b15891e39aabdcdc": "Threads in der Seitenleiste ohne Aktivität für diese Dauer werden automatisch erledigt.",

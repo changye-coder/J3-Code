@@ -257,7 +257,7 @@ export function AutoSettleSettingsRows(props: {
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt`Auto-settle`}>
+      <SettingsSection title={gt`Auto-settle & archive`}>
         <SettingsSwitchRow
           icon="arrow.triangle.branch"
           label={gt`Auto-settle merged threads`}

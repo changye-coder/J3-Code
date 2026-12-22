@@ -1963,7 +1963,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   >
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
-                        side="right"
+                        side="top"
                         render={
                           <button
                             type="button"
@@ -1984,12 +1984,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                     {showSettledArchiveButton ? (
                       <SharedTooltipTrigger
-                        side="right"
+                        side="top"
                         render={
                           <button
                             type="button"
                             aria-label={gt`Archive thread`}
                             onClick={handleArchiveClick}
+                            onPointerDown={(event) => event.stopPropagation()}
                             className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
                           />
                         }
