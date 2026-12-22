@@ -101,7 +101,8 @@ export type BotChatAvatarSize = typeof BotChatAvatarSize.Type;
 export const BotAvatarConfig = Schema.Struct({
   mode: BotAvatarMode.pipe(Schema.withDecodingDefault(Effect.succeed("model" as const))),
   presetId: Schema.optionalKey(BotAvatarPresetId),
-  customDataUrl: Schema.optionalKey(BotAvatarCustomSource),
+  customDataUrl: Schema.optionalKey(BotAvatarCustomDataUrl),
+  customAvatarPath: Schema.optionalKey(BotAvatarServerPath),
   badgeText: Schema.optionalKey(BotBadgeText),
   accentColor: Schema.optionalKey(BotAccentColor),
   /** Reserved slot for Phase 4 role accessory overlays. */

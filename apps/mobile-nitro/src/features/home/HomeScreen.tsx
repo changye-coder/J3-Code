@@ -1257,7 +1257,20 @@ function ChatsContent() {
   const toggleBotsExpanded = useCallback(() => setBotsExpanded((value) => !value), []);
   const botOpenInFlightRef = useRef<Set<string>>(new Set());
   const latestBotOpenRequestRef = useRef(0);
+  const botOpenFilterRef = useRef(environmentFilter);
   const [pendingBotKeys, setPendingBotKeys] = useState<ReadonlySet<string>>(() => new Set());
+  useLayoutEffect(() => {
+    if (botOpenFilterRef.current !== environmentFilter) {
+      botOpenFilterRef.current = environmentFilter;
+      latestBotOpenRequestRef.current += 1;
+    }
+  }, [environmentFilter]);
+  useLayoutEffect(
+    () => () => {
+      latestBotOpenRequestRef.current += 1;
+    },
+    [],
+  );
   const botEnvironmentIds = useMemo(
     () =>
       homeBotEnvironmentIds(

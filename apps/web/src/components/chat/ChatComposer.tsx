@@ -1379,7 +1379,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null;
 
   function applyCollaborationPlanner() {
-    if (!availablePlanner || isHomeChat || activeBot !== null || multipleModelSelections !== null) {
+    if (
+      !availablePlanner ||
+      isHomeChat ||
+      activeBot !== null ||
+      multipleModelSelections !== null ||
+      providerCatalogPending ||
+      isSendBusy
+    ) {
       return;
     }
     useComposerDraftStore.getState().setModelSelection(composerDraftTarget, availablePlanner, {
@@ -3448,6 +3455,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           plannerOption
             ? {
                 name: plannerOption.shortName ?? plannerOption.name,
+                disabled: providerCatalogPending || isSendBusy,
                 onSelect: applyCollaborationPlannerStable,
               }
             : null

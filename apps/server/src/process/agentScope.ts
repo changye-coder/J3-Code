@@ -104,38 +104,6 @@ const CLEAR_FAILED_ATTEMPTS = 120;
 const MAX_TRACKED_THREADS = 500;
 const MAX_WINDOWS_TRACKED_UNITS = 512;
 
-const WINDOWS_SHELL_LAUNCHERS = new Set([
-  "cmd.exe",
-  "powershell.exe",
-  "pwsh.exe",
-  "bash.exe",
-  "sh.exe",
-  "wsl.exe",
-  "env.exe",
-  "winpty.exe",
-  "conhost.exe",
-  "npx.exe",
-  "corepack.exe",
-]);
-
-const WINDOWS_SHIM_DIR_FRAGMENTS = [
-  "/shims/",
-  "/chocolatey/bin/",
-  "/.volta/bin/",
-  "/mise/shims/",
-  "/proto/shims/",
-] as const;
-
-export function needsWindowsDescendantScan(command: string): boolean {
-  const normalized = command.trim().replace(/^["']|["']$/g, "");
-  const normalizedSlash = normalized.replaceAll("\\", "/").toLowerCase();
-  const slashIndex = normalizedSlash.lastIndexOf("/");
-  const base = normalizedSlash.slice(slashIndex + 1);
-  if (!base.endsWith(".exe")) return true;
-  if (WINDOWS_SHELL_LAUNCHERS.has(base)) return true;
-  return WINDOWS_SHIM_DIR_FRAGMENTS.some((fragment) => normalizedSlash.includes(fragment));
-}
-
 const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
 
@@ -162,9 +130,10 @@ export function makeWindows(
     wrap: ({ command, args, name, survivesRestart }) =>
       Effect.sync(() => {
         const unit = unitName(name, "job");
+        // hold() attaches after spawn(), so always scan descendants to capture early-spawned children.
         optionsByUnit.set(unit, {
           killOnClose: survivesRestart !== true,
-          scanDescendants: needsWindowsDescendantScan(command),
+          scanDescendants: true,
         });
         trimOldest(optionsByUnit, MAX_WINDOWS_TRACKED_UNITS);
         return { command, args, unit };

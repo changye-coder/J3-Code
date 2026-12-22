@@ -574,21 +574,26 @@ async function readSingleSummaryEntry(
       // Older or custom DBs may not contain conversation_parents.
     }
 
-    const rawRow = database
-      .prepare(
-        `SELECT conversation_id, title, preview, step_count, last_modified_time,
-                workspace_uris, parent_conversation_id, nesting_depth
-         FROM conversation_summaries
-         WHERE conversation_id = ?
-         LIMIT 1`,
-      )
-      .get(conversationId) as Record<string, unknown> | undefined;
-    const summary = rawRow !== undefined ? (parseSummaryDbRow(rawRow) ?? undefined) : undefined;
-    if (
-      summary !== undefined &&
-      (summary.parentConversationId.length > 0 || summary.nestingDepth > 0)
-    ) {
-      isChild = true;
+    let summary: SummaryDbRow | undefined;
+    try {
+      const rawRow = database
+        .prepare(
+          `SELECT conversation_id, title, preview, step_count, last_modified_time,
+                  workspace_uris, parent_conversation_id, nesting_depth
+           FROM conversation_summaries
+           WHERE conversation_id = ?
+           LIMIT 1`,
+        )
+        .get(conversationId) as Record<string, unknown> | undefined;
+      summary = rawRow !== undefined ? (parseSummaryDbRow(rawRow) ?? undefined) : undefined;
+      if (
+        summary !== undefined &&
+        (summary.parentConversationId.length > 0 || summary.nestingDepth > 0)
+      ) {
+        isChild = true;
+      }
+    } catch {
+      // Preserve isChild from conversation_parents if summary schema is older or unreadable.
     }
     return { summary, isChild };
   } catch {

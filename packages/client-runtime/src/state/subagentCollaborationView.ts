@@ -20,7 +20,11 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveBotAutoBadges, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
+import {
+  isBotAvatarServerPath,
+  resolveBotAutoBadges,
+  resolveBotAvatarPreset,
+} from "@t3tools/shared/botAvatars";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
@@ -305,7 +309,11 @@ function botAvatarConfigFromSnapshot(snapshot: BotDisplaySnapshot): BotAvatarCon
           ? "custom"
           : "model",
     ...(snapshot.avatarPresetId === undefined ? {} : { presetId: snapshot.avatarPresetId }),
-    ...(snapshot.customAvatarUrl === undefined ? {} : { customDataUrl: snapshot.customAvatarUrl }),
+    ...(snapshot.customAvatarUrl === undefined
+      ? {}
+      : isBotAvatarServerPath(snapshot.customAvatarUrl)
+        ? { customAvatarPath: snapshot.customAvatarUrl }
+        : { customDataUrl: snapshot.customAvatarUrl }),
     ...(snapshot.badgeText === undefined ? {} : { badgeText: snapshot.badgeText }),
     ...(snapshot.accentColor === undefined ? {} : { accentColor: snapshot.accentColor }),
   };
@@ -379,7 +387,9 @@ function identityAvatarConfig(identity: CollaboratorIdentity): BotAvatarConfig {
   if (identity.avatarUrl !== null && identity.avatarUrl !== undefined) {
     return {
       mode: "custom",
-      customDataUrl: identity.avatarUrl,
+      ...(isBotAvatarServerPath(identity.avatarUrl)
+        ? { customAvatarPath: identity.avatarUrl }
+        : { customDataUrl: identity.avatarUrl }),
       ...(badgeText === undefined ? {} : { badgeText }),
     };
   }

@@ -751,7 +751,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
               lintThreads !== null
                 ? {
                     GOMAXPROCS: String(lintThreads),
-                    GOMEMLIMIT: `${Math.max(2048, Math.floor((availableBytes / (1024 * 1024)) * 0.45))}MiB`,
+                    GOMEMLIMIT: `${Math.max(512, Math.floor((availableBytes / (1024 * 1024)) * 0.45))}MiB`,
                   }
                 : undefined,
             ),

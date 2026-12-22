@@ -15,7 +15,7 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
+import { extractJsonObjectCandidates, fromLenientJson } from "@t3tools/shared/schemaJson";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -466,18 +466,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               }),
             );
           }
-          return decodeOutput(extractJsonObject(trimmed)).pipe(
-            Effect.catchTags({
-              SchemaError: (cause) =>
-                Effect.fail(
-                  new TextGenerationError({
-                    operation,
-                    detail: "Codex returned invalid structured output.",
-                    cause,
-                  }),
-                ),
-            }),
-          );
+          const candidates = extractJsonObjectCandidates(trimmed);
+          return Effect.gen(function* () {
+            let lastCause: unknown;
+            for (const candidate of candidates) {
+              const decoded = yield* decodeOutput(candidate).pipe(Effect.result);
+              if (decoded._tag === "Success") {
+                return decoded.success;
+              }
+              lastCause = decoded.failure;
+            }
+            return yield* new TextGenerationError({
+              operation,
+              detail: "Codex returned invalid structured output.",
+              cause: lastCause,
+            });
+          });
         }),
       );
 

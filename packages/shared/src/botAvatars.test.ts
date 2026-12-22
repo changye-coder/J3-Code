@@ -90,14 +90,14 @@ describe("botAvatars", () => {
       }),
     ).toEqual({ source: "custom", dataUrl: "data:image/webp;base64,aGVsbG8=" });
     const serverPath = `/api/bot-avatars/${"a".repeat(64)}.webp`;
-    expect(resolveBotAvatarPreset({ mode: "custom", customDataUrl: serverPath })).toEqual({
+    expect(resolveBotAvatarPreset({ mode: "custom", customAvatarPath: serverPath })).toEqual({
       source: "custom",
       dataUrl: serverPath,
     });
     expect(
       resolveBotAvatarPreset({
         mode: "custom",
-        customDataUrl: `/api/bot-avatars/${"a".repeat(63)}.png`,
+        customAvatarPath: `/api/bot-avatars/${"a".repeat(63)}.png`,
       }),
     ).toEqual({ source: "fallback", presetId: null });
     expect(resolveBotAvatarPreset({ mode: "custom", customDataUrl: "not-an-image" })).toEqual({

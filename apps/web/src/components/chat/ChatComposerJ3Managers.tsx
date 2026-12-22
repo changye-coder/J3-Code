@@ -33,11 +33,13 @@ const LazyCustomCommandManagerDialog = lazy(() =>
 
 export interface SkillManagerDialogState {
   readonly open: boolean;
+  readonly hasOpened: boolean;
   readonly tab: SkillManagerTab;
 }
 
 export interface CustomCommandManagerDialogState {
   readonly open: boolean;
+  readonly hasOpened: boolean;
   readonly mode: CustomCommandManagerMode;
 }
 
@@ -53,11 +55,13 @@ export function useChatComposerJ3Managers(input: {
 }) {
   const [skillManagerState, setSkillManagerState] = useState<SkillManagerDialogState>({
     open: false,
+    hasOpened: false,
     tab: "list",
   });
   const [customCommandManagerState, setCustomCommandManagerState] =
     useState<CustomCommandManagerDialogState>({
       open: false,
+      hasOpened: false,
       mode: "list",
     });
   const customCommandsState = useComposerCustomCommandsStore();
@@ -87,19 +91,21 @@ export function useChatComposerJ3Managers(input: {
     : null;
 
   const onOpenSkillManager = useStableCallback((initialTab: SkillManagerTab = "list") => {
-    setSkillManagerState({ open: true, tab: initialTab });
+    setSkillManagerState({ open: true, hasOpened: true, tab: initialTab });
   });
   const onOpenCustomCommandManager = useStableCallback(
     (initialMode: CustomCommandManagerMode = "list") => {
-      setCustomCommandManagerState({ open: true, mode: initialMode });
+      setCustomCommandManagerState({ open: true, hasOpened: true, mode: initialMode });
     },
   );
   const onSkillManagerOpenChange = useStableCallback((open: boolean) => {
-    setSkillManagerState((current) => (current.open === open ? current : { ...current, open }));
+    setSkillManagerState((current) =>
+      current.open === open ? current : { ...current, open, hasOpened: current.hasOpened || open },
+    );
   });
   const onCustomCommandManagerOpenChange = useStableCallback((open: boolean) => {
     setCustomCommandManagerState((current) =>
-      current.open === open ? current : { ...current, open },
+      current.open === open ? current : { ...current, open, hasOpened: current.hasOpened || open },
     );
   });
 
@@ -133,7 +139,7 @@ export function ChatComposerJ3Dialogs(props: {
 }) {
   return (
     <>
-      {props.skillManagerState.open ? (
+      {props.skillManagerState.hasOpened ? (
         <Suspense fallback={null}>
           <LazySkillManagerDialog
             open={props.skillManagerState.open}
@@ -150,7 +156,7 @@ export function ChatComposerJ3Dialogs(props: {
           />
         </Suspense>
       ) : null}
-      {props.customCommandManagerState.open ? (
+      {props.customCommandManagerState.hasOpened ? (
         <Suspense fallback={null}>
           <LazyCustomCommandManagerDialog
             open={props.customCommandManagerState.open}

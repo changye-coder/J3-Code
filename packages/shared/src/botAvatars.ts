@@ -89,7 +89,11 @@ export function resolveBotAvatarPreset(
 ): BotAvatarResolution {
   const mode = avatar?.mode ?? "model";
   if (mode === "custom") {
-    const dataUrl = validCustomAvatarSource(avatar?.customDataUrl);
+    const serverPath =
+      avatar?.customAvatarPath !== undefined && isBotAvatarServerPath(avatar.customAvatarPath)
+        ? avatar.customAvatarPath.trim()
+        : null;
+    const dataUrl = serverPath ?? validCustomAvatarSource(avatar?.customDataUrl);
     return dataUrl === null
       ? { source: "fallback", presetId: null }
       : { source: "custom", dataUrl };

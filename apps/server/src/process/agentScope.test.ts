@@ -18,7 +18,7 @@ import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { make, makeWindows, needsWindowsDescendantScan, ownedAgentSlice } from "./agentScope.ts";
+import { make, makeWindows, ownedAgentSlice } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 const memory = vi.hoisted(() => ({ total: 16 * 1024 ** 3, swapKb: 2 * 1024 ** 2 }));
@@ -399,7 +399,7 @@ describe("AgentScope service", () => {
   );
 
   it.effect(
-    "Windows scope skips descendant scan for native .exe and handles stop-before-hold",
+    "Windows scope enables kill-on-close, keeps descendant scanning, and handles stop-before-hold",
     () =>
       Effect.gen(function* () {
         const calls: Array<{
@@ -427,7 +427,7 @@ describe("AgentScope service", () => {
         yield* scope.hold(native.unit!, 101);
         expect(calls[0]).toEqual({
           pid: 101,
-          options: { killOnClose: true, scanDescendants: false },
+          options: { killOnClose: true, scanDescendants: true },
         });
         yield* scope.stop(native.unit!);
         expect(endedCount).toBe(1);
@@ -455,11 +455,6 @@ describe("AgentScope service", () => {
         yield* scope.stop(raced.unit!);
         yield* scope.hold(raced.unit!, 303);
         expect(calls).toHaveLength(2);
-
-        expect(needsWindowsDescendantScan("C:\\Windows\\System32\\cmd.exe")).toBe(true);
-        expect(needsWindowsDescendantScan("pwsh.exe")).toBe(true);
-        expect(needsWindowsDescendantScan("codex")).toBe(true);
-        expect(needsWindowsDescendantScan("C:\\bin\\codex.exe")).toBe(false);
       }),
   );
 });

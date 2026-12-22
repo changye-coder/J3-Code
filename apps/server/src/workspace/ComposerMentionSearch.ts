@@ -853,11 +853,15 @@ export function makeComposerMentionSearcher(deps: {
       },
     );
 
-    // Lazily validate top unverified candidates in batches, stopping once we fill `request.limit`.
+    // Lazily validate enough top unverified candidates so freshly edited files behind stale cached mtimes still enter re-ranking.
+    const validationTarget = Math.min(
+      preRanked.length,
+      Math.max(request.limit * 4, request.limit + QUERY_VALIDATE_BUFFER),
+    );
     const validatedEntries: ProjectEntry[] = [];
     let validatedOffset = 0;
-    while (validatedEntries.length < request.limit && validatedOffset < preRanked.length) {
-      const remainingNeeded = request.limit - validatedEntries.length;
+    while (validatedEntries.length < validationTarget && validatedOffset < preRanked.length) {
+      const remainingNeeded = validationTarget - validatedEntries.length;
       const batchSize = Math.min(STAT_BATCH_CONCURRENCY, remainingNeeded);
       const batch = preRanked.slice(validatedOffset, validatedOffset + batchSize);
       validatedOffset += batch.length;

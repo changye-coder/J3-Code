@@ -58,6 +58,7 @@ interface SubscriptionEntry {
   snapshot: ThreadTokenMetricsSnapshot | null;
   lastProjection: OrchestrationV2ThreadProjection | null;
   pendingProjection: OrchestrationV2ThreadProjection | null;
+  pendingObservedAtMs: number;
   hasPendingProjection: boolean;
   unsubscribeAtom: (() => void) | null;
   throttleTimer: ReturnType<typeof setTimeout> | null;
@@ -188,10 +189,16 @@ function observeAndNotify(
     clearTimeout(entry.throttleTimer);
     entry.throttleTimer = null;
   }
+  const bufferedProjection = entry.hasPendingProjection ? entry.pendingProjection : null;
+  const bufferedAtMs = entry.pendingObservedAtMs;
   entry.hasPendingProjection = false;
   entry.pendingProjection = null;
+  entry.pendingObservedAtMs = 0;
   entry.lastProjection = projection;
   entry.lastObserveAtMs = nowMs;
+  if (bufferedProjection !== null && bufferedProjection !== projection) {
+    sharedTracker.observe(entry.key, bufferedProjection, bufferedAtMs);
+  }
   const prev = entry.snapshot;
   const next = sharedTracker.observe(entry.key, projection, nowMs);
   if (!snapshotsEqual(prev, next)) {
@@ -235,6 +242,7 @@ function acquireSubscription(ref: ScopedThreadRef): SubscriptionEntry {
     snapshot: initialSnapshot,
     lastProjection: initialProjection,
     pendingProjection: null,
+    pendingObservedAtMs: 0,
     hasPendingProjection: false,
     unsubscribeAtom: null,
     throttleTimer: null,
@@ -260,12 +268,13 @@ function startSubscription(entry: SubscriptionEntry): void {
       observeAndNotify(entry, projection, nowMs);
     } else {
       entry.pendingProjection = projection;
+      entry.pendingObservedAtMs = nowMs;
       entry.hasPendingProjection = true;
       if (entry.throttleTimer === null) {
         entry.throttleTimer = setTimeout(() => {
           entry.throttleTimer = null;
           if (!entry.hasPendingProjection) return;
-          observeAndNotify(entry, entry.pendingProjection, Date.now());
+          observeAndNotify(entry, entry.pendingProjection, entry.pendingObservedAtMs || Date.now());
         }, NOTIFY_THROTTLE_MS - elapsed);
       }
     }

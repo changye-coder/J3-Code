@@ -92,7 +92,6 @@ jobs:
         with:
           path: ~/.cache/electron
           key: linux-electron-cache-${{ inputs.arch }}-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
-          restore-keys: linux-electron-cache-${{ inputs.arch }}-
 
       - name: Ensure Electron runtime is installed
         shell: bash

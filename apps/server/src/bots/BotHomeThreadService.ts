@@ -342,13 +342,29 @@ const make = Effect.gen(function* () {
     return { threadId: prepared.threadId };
   });
 
+  const threadAlreadyCommitted = Effect.fn("BotHomeThreadService.threadAlreadyCommitted")(
+    function* (threadId: ThreadId) {
+      return yield* threads.getShellSnapshot({ location: "active", threadIds: [threadId] }).pipe(
+        Effect.map((snapshot) => snapshot.threads.some((thread) => thread.id === threadId)),
+        // Conservative on lookup failure: assume committed so we never delete a live thread's folder.
+        Effect.orElseSucceed(() => true),
+      );
+    },
+  );
+
   const createHomeThread = Effect.fn("BotHomeThreadService.createHomeThread")(function* (
     bot: CollaborationBotProfile,
     config: ServerSettingsValue,
   ) {
     const prepared = yield* prepareHomeThread(bot, config);
     return yield* commitHomeThread(bot, prepared).pipe(
-      Effect.onError(() => cleanupPreparedFolder(prepared.worktreePath)),
+      Effect.onError(() =>
+        threadAlreadyCommitted(prepared.threadId).pipe(
+          Effect.flatMap((committed) =>
+            committed ? Effect.void : cleanupPreparedFolder(prepared.worktreePath),
+          ),
+        ),
+      ),
     );
   });
 
@@ -416,28 +432,42 @@ const make = Effect.gen(function* () {
           const previousThreadId = currentActive?.id ?? null;
           const created = yield* commitHomeThread(bot, prepared).pipe(
             Effect.onError(() =>
-              Effect.forEach(
-                existing,
-                (thread) =>
-                  allocateCommand("reset-restore").pipe(
-                    Effect.flatMap((commandId) =>
-                      dispatch(
-                        {
-                          type: "thread.unarchive",
-                          commandId,
-                          threadId: thread.id,
-                        },
-                        "Could not restore the previous Bot Home Chat.",
+              threadAlreadyCommitted(prepared.threadId).pipe(
+                Effect.flatMap((committed) =>
+                  committed
+                    ? Effect.void
+                    : Effect.forEach(
+                        existing,
+                        (thread) =>
+                          allocateCommand("reset-restore").pipe(
+                            Effect.flatMap((commandId) =>
+                              dispatch(
+                                {
+                                  type: "thread.unarchive",
+                                  commandId,
+                                  threadId: thread.id,
+                                },
+                                "Could not restore the previous Bot Home Chat.",
+                              ),
+                            ),
+                            Effect.ignore,
+                          ),
+                        { discard: true },
                       ),
-                    ),
-                    Effect.ignore,
-                  ),
-                { discard: true },
+                ),
               ),
             ),
           );
           return { threadId: created.threadId, previousThreadId };
-        }).pipe(Effect.onError(() => cleanupPreparedFolder(prepared.worktreePath)));
+        }).pipe(
+          Effect.onError(() =>
+            threadAlreadyCommitted(prepared.threadId).pipe(
+              Effect.flatMap((committed) =>
+                committed ? Effect.void : cleanupPreparedFolder(prepared.worktreePath),
+              ),
+            ),
+          ),
+        );
       }),
     );
   });

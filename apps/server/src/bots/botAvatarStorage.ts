@@ -119,7 +119,8 @@ export const persistBotAvatarSource = Effect.fn("BotAvatarStorage.persistBotAvat
     if ("error" in decoded) {
       return yield* new BotAvatarStorageError({ message: decoded.error });
     }
-    const name = `${sha256Hex(decoded.bytes)}.${decoded.ext}`;
+    const digestHex = sha256Hex(decoded.bytes);
+    const name = `${digestHex}.${decoded.ext}`;
     const canonicalState = yield* input.fs
       .realPath(input.stateDir)
       .pipe(Effect.orElseSucceed(() => input.path.resolve(input.stateDir)));
@@ -134,7 +135,18 @@ export const persistBotAvatarSource = Effect.fn("BotAvatarStorage.persistBotAvat
         const alreadyExists = yield* input.fs
           .exists(target)
           .pipe(Effect.mapError(storageUnavailable));
-        if (alreadyExists) return;
+        if (alreadyExists) {
+          const existingValid = yield* input.fs.readFile(target).pipe(
+            Effect.map(
+              (existingBytes) =>
+                existingBytes.length <= BOT_AVATAR_MAX_BYTES &&
+                detectBotAvatarImageExt(existingBytes) === decoded.ext &&
+                sha256Hex(existingBytes) === digestHex,
+            ),
+            Effect.orElseSucceed(() => false),
+          );
+          if (existingValid) return;
+        }
         const directory = input.path.dirname(target);
         yield* input.fs
           .makeDirectory(directory, { recursive: true })

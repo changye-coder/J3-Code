@@ -9,7 +9,7 @@ import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
 } from "@t3tools/client-runtime/state/provider-instance-display";
-import { resolveBotAutoBadges } from "@t3tools/shared/botAvatars";
+import { isBotAvatarServerPath, resolveBotAutoBadges } from "@t3tools/shared/botAvatars";
 
 import type { ProviderInstanceEntry } from "../providerInstances";
 
@@ -63,7 +63,11 @@ export function botAvatarConfigFromSnapshot(snapshot: BotDisplaySnapshot): BotAv
           ? "custom"
           : "model",
     ...(snapshot.avatarPresetId === undefined ? {} : { presetId: snapshot.avatarPresetId }),
-    ...(snapshot.customAvatarUrl === undefined ? {} : { customDataUrl: snapshot.customAvatarUrl }),
+    ...(snapshot.customAvatarUrl === undefined
+      ? {}
+      : isBotAvatarServerPath(snapshot.customAvatarUrl)
+        ? { customAvatarPath: snapshot.customAvatarUrl }
+        : { customDataUrl: snapshot.customAvatarUrl }),
     ...(snapshot.badgeText === undefined ? {} : { badgeText: snapshot.badgeText }),
     ...(snapshot.accentColor === undefined ? {} : { accentColor: snapshot.accentColor }),
   };

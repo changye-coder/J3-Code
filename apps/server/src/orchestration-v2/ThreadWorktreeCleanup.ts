@@ -249,10 +249,11 @@ const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
         ? []
         : yield* Effect.forEach(deleted, (thread) =>
             reclamation.binding(thread, bindingCache).pipe(
-              Effect.orElseSucceed(() => null),
-              Effect.map((binding) => ({ thread, binding })),
+              Effect.map((binding) => ({ thread, binding, failed: false as const })),
+              Effect.orElseSucceed(() => ({ thread, binding: null, failed: true as const })),
             ),
           );
+    const hasBindingLookupFailure = deletedBindings.some((entry) => entry.failed);
     const ownerCommandId = (threadId: ThreadId) =>
       threadId === input.threadId
         ? input.commandId
@@ -262,6 +263,14 @@ const makeWithOptions = Effect.fn("ThreadWorktreeCleanup.make")(function* (
       if (visited.has(visitKey)) continue;
       visited.add(visitKey);
       const outcome = yield* Effect.gen(function* () {
+        if (hasBindingLookupFailure) {
+          return {
+            path: expected.path,
+            status: "retained",
+            reason: "teardown_failed",
+            branches: [],
+          } as const;
+        }
         const owners: OrchestrationV2AppThread[] = [];
         for (const { thread, binding } of deletedBindings) {
           if (binding !== null && path.relative(binding.target, expected.path) === "")

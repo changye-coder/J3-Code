@@ -100,6 +100,7 @@ function RemoteEnvironmentTitleBatchLoader({
   readonly threadIds: ReadonlyArray<ThreadId>;
   readonly onTitlesChange: (
     environmentId: EnvironmentId,
+    requestedThreadIds: ReadonlyArray<ThreadId>,
     titles: Readonly<Record<string, string>>,
   ) => void;
 }) {
@@ -116,9 +117,9 @@ function RemoteEnvironmentTitleBatchLoader({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains resolved remote titles across batch key resizes and environment count changes
   useEffect(() => {
     if (query.data !== null) {
-      onTitlesChange(environmentId, query.data);
+      onTitlesChange(environmentId, threadIds, query.data);
     }
-  }, [environmentId, onTitlesChange, query.data]);
+  }, [environmentId, onTitlesChange, query.data, threadIds]);
   return null;
 }
 
@@ -192,17 +193,22 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   );
   const handleRemoteTitlesChange = (
     targetEnvId: EnvironmentId,
+    requestedThreadIds: ReadonlyArray<ThreadId>,
     titles: Readonly<Record<string, string>>,
   ) => {
     setRemoteTitlesByKey((current) => {
       let next: Map<string, string> | null = null;
-      for (const [remoteThreadId, rawTitle] of Object.entries(titles)) {
-        const title = rawTitle.trim();
-        if (!title) continue;
-        const key = scopedThreadKey(scopeThreadRef(targetEnvId, remoteThreadId as ThreadId));
-        if (current.get(key) === title) continue;
-        next ??= new Map(current);
-        next.set(key, title);
+      for (const remoteThreadId of requestedThreadIds) {
+        const key = scopedThreadKey(scopeThreadRef(targetEnvId, remoteThreadId));
+        const title = titles[remoteThreadId]?.trim() ?? "";
+        if (title) {
+          if (current.get(key) === title) continue;
+          next ??= new Map(current);
+          next.set(key, title);
+        } else if (current.has(key)) {
+          next ??= new Map(current);
+          next.delete(key);
+        }
       }
       return next ?? current;
     });

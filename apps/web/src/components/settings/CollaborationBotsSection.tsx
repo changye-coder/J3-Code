@@ -26,6 +26,7 @@ import {
 import {
   BOT_MODEL_TEMPERAMENT_HINTS,
   BOT_ROLE_TEMPLATES,
+  isBotAvatarServerPath,
   resolveBotAvatarPreset,
   type BotRoleTemplate,
 } from "@t3tools/shared/botAvatars";
@@ -252,7 +253,9 @@ function avatarConfigFromDraft(draft: BotDraft): BotAvatarConfig {
       ? { presetId: draft.avatarPresetId }
       : {}),
     ...(draft.avatarMode === "custom" && draft.customAvatarDataUrl !== undefined
-      ? { customDataUrl: draft.customAvatarDataUrl }
+      ? isBotAvatarServerPath(draft.customAvatarDataUrl)
+        ? { customAvatarPath: draft.customAvatarDataUrl }
+        : { customDataUrl: draft.customAvatarDataUrl }
       : {}),
     ...(badgeText.length > 0 && !badgeTextInvalid(badgeText) ? { badgeText } : {}),
     ...(accentColor !== null ? { accentColor } : {}),
@@ -273,7 +276,7 @@ function draftFromProfile(bot: CollaborationBotProfile): BotDraft {
     memoryMode: bot.memoryMode,
     avatarMode: bot.avatar.mode,
     avatarPresetId: bot.avatar.presetId,
-    customAvatarDataUrl: bot.avatar.customDataUrl,
+    customAvatarDataUrl: bot.avatar.customAvatarPath ?? bot.avatar.customDataUrl,
     badgeText: bot.avatar.badgeText ?? "",
     accentColor: bot.avatar.accentColor ?? "",
     specialties: bot.specialties,

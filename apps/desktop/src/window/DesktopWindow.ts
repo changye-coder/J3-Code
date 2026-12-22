@@ -439,7 +439,8 @@ export const make = Effect.gen(function* () {
       yield* pendingReveal;
       return;
     }
-    const wasMinimized = !window.isDestroyed() && window.isMinimized();
+    const wasHiddenOrMinimized =
+      !window.isDestroyed() && (!window.isVisible() || window.isMinimized());
     const gpuResetWhileHidden = gpuResetWindows.delete(window);
     yield* electronWindow.reveal(window);
     if (window.isDestroyed() || window.webContents.isDestroyed()) return;
@@ -452,7 +453,7 @@ export const make = Effect.gen(function* () {
       mainWindowRecoveries.get(window)?.();
       return;
     }
-    if (wasMinimized && environment.platform === "win32") {
+    if (wasHiddenOrMinimized && environment.platform === "win32") {
       window.webContents.invalidate();
     }
   });
@@ -1183,7 +1184,7 @@ export const make = Effect.gen(function* () {
           })
             ? scheduleDevelopmentLoadRetry()
             : undefined;
-        if (retryInMs === undefined && !window.webContents.isDestroyed()) {
+        if (errorCode !== -3 && retryInMs === undefined && !window.webContents.isDestroyed()) {
           holdBackgroundThrottlingOff(window.webContents, "recovery-reload", false);
         }
         void runPromise(

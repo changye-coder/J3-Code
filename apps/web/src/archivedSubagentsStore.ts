@@ -62,7 +62,9 @@ function readPersistedByThreadKey(): Record<string, Record<string, ArchivedSubag
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const state = (parsed as { state?: unknown }).state;
     if (!state || typeof state !== "object" || Array.isArray(state)) return null;
-    return sanitizeArchivedSubagentsByThreadKey((state as { byThreadKey?: unknown }).byThreadKey);
+    return pruneArchivedSubagentsByThreadKey(
+      sanitizeArchivedSubagentsByThreadKey((state as { byThreadKey?: unknown }).byThreadKey),
+    );
   } catch {
     return null;
   }

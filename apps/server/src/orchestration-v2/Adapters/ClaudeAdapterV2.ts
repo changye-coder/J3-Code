@@ -2012,9 +2012,19 @@ export const layerQueryRunner: Layer.Layer<
           ? Effect.void
           : Effect.suspend(() => {
               if (tempSettingsCleaned) return Effect.void;
-              tempSettingsCleaned = true;
-              pendingTempSettingsCleanups.delete(cleanupTempSettings);
-              return tempSettings.cleanup;
+              return fileSystem.remove(tempSettings.filePath).pipe(
+                Effect.catchIf(
+                  (error) => error.reason._tag === "NotFound",
+                  () => Effect.void,
+                ),
+                Effect.andThen(
+                  Effect.sync(() => {
+                    tempSettingsCleaned = true;
+                    pendingTempSettingsCleanups.delete(cleanupTempSettings);
+                  }),
+                ),
+                Effect.ignore,
+              );
             });
       if (tempSettings !== undefined) {
         pendingTempSettingsCleanups.add(cleanupTempSettings);

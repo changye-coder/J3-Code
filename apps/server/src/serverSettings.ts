@@ -1103,7 +1103,10 @@ const make = Effect.gen(function* () {
 
   const persistBotCustomAvatars = Effect.fn("serverSettings.persistBotCustomAvatars")(function* (
     settings: ServerSettings,
-    options: { readonly strict: boolean },
+    options: {
+      readonly strict: boolean;
+      readonly previousBots?: ServerSettings["collaboration"]["bots"] | undefined;
+    },
   ): Effect.fn.Return<ServerSettings, ServerSettingsError> {
     let changed = false;
     const nextBots: Record<string, ServerSettings["collaboration"]["bots"][string]> = {
@@ -1111,10 +1114,18 @@ const make = Effect.gen(function* () {
     };
     for (const [botId, bot] of Object.entries(settings.collaboration.bots)) {
       const source = bot.avatar.customDataUrl;
-      if (source === undefined || isBotAvatarServerPath(source)) {
+      if (source === undefined) {
         continue;
       }
-      const strictForBot = options.strict && bot.avatar.mode === "custom";
+      const previousBot =
+        options.previousBots !== undefined && Object.hasOwn(options.previousBots, botId)
+          ? options.previousBots[botId]
+          : undefined;
+      const avatarChangedOrEnabled =
+        previousBot === undefined ||
+        previousBot.avatar.mode !== "custom" ||
+        previousBot.avatar.customDataUrl !== source;
+      const strictForBot = options.strict && bot.avatar.mode === "custom" && avatarChangedOrEnabled;
       const persistedPath = yield* persistBotAvatarSource({
         stateDir,
         source,
@@ -1134,16 +1145,17 @@ const make = Effect.gen(function* () {
             : Effect.logWarning("failed to migrate inline Bot custom avatar to static file", {
                 botId,
                 cause,
-              }).pipe(Effect.as(source)),
+              }).pipe(Effect.as(null)),
         ),
       );
-      if (persistedPath !== source) {
+      if (persistedPath !== null && isBotAvatarServerPath(persistedPath)) {
         changed = true;
+        const { customDataUrl: _inline, ...avatarRest } = bot.avatar;
         nextBots[botId] = {
           ...bot,
           avatar: {
-            ...bot.avatar,
-            customDataUrl: persistedPath,
+            ...avatarRest,
+            customAvatarPath: persistedPath,
           },
         };
       }
@@ -1650,6 +1662,7 @@ const make = Effect.gen(function* () {
         );
         const withStaticAvatars = yield* persistBotCustomAvatars(persisted.settings, {
           strict: true,
+          previousBots: current.collaboration.bots,
         });
         const next = yield* normalizeServerSettings(withStaticAvatars);
         const resolved = yield* Effect.uninterruptibleMask(() =>

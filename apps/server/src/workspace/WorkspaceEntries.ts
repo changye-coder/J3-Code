@@ -445,11 +445,34 @@ export const make = Effect.gen(function* () {
       return [];
     }
     const now = yield* Clock.currentTimeMillis;
-    const readWorktreesDirMtimeMs = (rootDir: string) =>
-      NodeFSP.stat(path.join(rootDir, ".git", "worktrees")).then(
-        (stat) => stat.mtimeMs,
-        () => null,
-      );
+    const readWorktreesDirMtimeMs = async (rootDir: string): Promise<number | null | undefined> => {
+      const dotGitPath = path.join(rootDir, ".git");
+      const dotGitStat = await NodeFSP.stat(dotGitPath).catch(() => null);
+      if (dotGitStat === null) return null;
+      if (dotGitStat.isDirectory()) {
+        return NodeFSP.stat(path.join(dotGitPath, "worktrees")).then(
+          (stat) => stat.mtimeMs,
+          () => null,
+        );
+      }
+      if (dotGitStat.isFile()) {
+        const pointer = await NodeFSP.readFile(dotGitPath, "utf8").catch(() => null);
+        const match = pointer?.match(/^gitdir:\s*(.+)$/m);
+        if (!match?.[1]) return undefined;
+        const gitDir = path.resolve(rootDir, match[1].trim());
+        const commonDirRaw = await NodeFSP.readFile(path.join(gitDir, "commondir"), "utf8").catch(
+          () => null,
+        );
+        const commonGitDir = commonDirRaw
+          ? path.resolve(gitDir, commonDirRaw.trim())
+          : path.dirname(gitDir);
+        return NodeFSP.stat(path.join(commonGitDir, "worktrees")).then(
+          (stat) => stat.mtimeMs,
+          () => undefined,
+        );
+      }
+      return undefined;
+    };
     const cachedWorktrees = worktreeRootsCache.get(cwd);
     let realCwd: string;
     let worktreeRoots: ReadonlyArray<string>;
@@ -504,7 +527,7 @@ export const make = Effect.gen(function* () {
                 ? []
                 : [relativeRoot.split(path.sep).join("/")];
             });
-      if (listed !== undefined) {
+      if (listed !== undefined && worktreesDirMtimeMs !== undefined) {
         if (
           worktreeRootsCache.size >= WORKTREE_ROOTS_CACHE_MAX_WORKSPACES &&
           !worktreeRootsCache.has(cwd)

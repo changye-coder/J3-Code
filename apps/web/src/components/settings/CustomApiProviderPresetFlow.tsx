@@ -357,6 +357,26 @@ export function CustomApiProviderPresetWizard({
       setProbedModels(result.value.models);
       setProbedUrl(result.value.probedUrl);
       setModelSearch("");
+      if (
+        baseUrl.trim() !== activeEndpoint.baseUrl.trim() &&
+        result.value.models.length > 0 &&
+        activeEndpoint.models.length > 0
+      ) {
+        const probedIds = new Set(result.value.models.map((model) => model.id));
+        const presetSlugs = new Set(activeEndpoint.models.map((model) => model.slug));
+        const pruned = selectedModels.filter(
+          (model) => !presetSlugs.has(model.slug) || probedIds.has(model.slug),
+        );
+        if (pruned.length !== selectedModels.length) {
+          setSelectedModels(pruned);
+          if (
+            defaultModelSlug !== null &&
+            !pruned.some((model) => model.slug === defaultModelSlug)
+          ) {
+            setDefaultModelSlug(pruned[0]?.slug ?? null);
+          }
+        }
+      }
       return;
     }
     if (!isAtomCommandInterrupted(result)) {

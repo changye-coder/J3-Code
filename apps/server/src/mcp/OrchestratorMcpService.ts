@@ -3695,12 +3695,16 @@ const make = Effect.gen(function* () {
                 probeNowMs - lastProbe >= UNHEALTHY_CAPABILITY_PROBE_COOLDOWN_MS
               );
             });
-      for (const provider of unhealthy) {
-        lastUnhealthyProbeAt.set(provider.instanceId, probeNowMs);
-      }
       yield* Effect.forEach(
         unhealthy,
-        (provider) => providerRegistry.refreshInstance(provider.instanceId),
+        (provider) =>
+          providerRegistry.refreshInstance(provider.instanceId).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                lastUnhealthyProbeAt.set(provider.instanceId, probeNowMs);
+              }),
+            ),
+          ),
         { concurrency: "unbounded", discard: true },
       );
       const machineProviders = unhealthy.length > 0 ? yield* loadProviders : cachedProviders;
