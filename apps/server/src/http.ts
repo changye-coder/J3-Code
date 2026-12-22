@@ -15,6 +15,7 @@ import {
 } from "@t3tools/shared/mcpApp";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_RENDER_ADD_TO_CHAT_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
@@ -347,7 +348,15 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     return HttpServerResponse.stream(
       fs
         .stream(asset.path)
-        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(HTML_RENDER_ESCAPE_SCRIPT)))),
+        .pipe(
+          Stream.concat(
+            Stream.make(
+              new TextEncoder().encode(
+                `${HTML_RENDER_ESCAPE_SCRIPT}${HTML_RENDER_ADD_TO_CHAT_SCRIPT}`,
+              ),
+            ),
+          ),
+        ),
       { headers },
     );
   }

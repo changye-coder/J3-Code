@@ -43,6 +43,7 @@ import {
 import { type ComposerImageAttachment, useComposerDraftStore } from "~/composerDraftStore";
 import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
+import { requestFloatingComposerReveal } from "../chat/floatingComposerStore";
 import { ensureLocalApi } from "~/localApi";
 import { getClientSettings } from "~/hooks/useSettings";
 import {
@@ -853,6 +854,9 @@ export function PreviewView({
       const annotation = capture.status === "failed" ? { ...picked, screenshot: null } : picked;
       if (capture.status === "captured") await readComposerImageBytes(capture.file);
       addPreviewAnnotation(threadRef, annotation);
+      if (submission !== "send") {
+        requestFloatingComposerReveal(threadRef);
+      }
       if (cropDropped) {
         toastManager.add(
           stackedThreadToast({

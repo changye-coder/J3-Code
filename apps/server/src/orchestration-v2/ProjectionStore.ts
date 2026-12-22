@@ -265,6 +265,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "updatedAt"
   | "archivedAt"
   | "settledOverride"
+  | "settledAt"
   | "pinnedAt"
   | "autoSettleDisabledAt"
   | "snoozedUntil"
@@ -884,6 +885,9 @@ export interface ProjectionStoreV2Shape {
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
   readonly getSettlementCandidates: (
+    threadId?: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
+  readonly getAutoArchiveCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
   readonly getThreadsWithPullRequests: (
@@ -11651,6 +11655,71 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { providerThreadsByThreadId, pendingTurnItemsByThreadId };
     });
 
+    const decodeSettlementCandidateRows = Effect.fnUntraced(function* (
+      rows: ReadonlyArray<SettlementThreadRow>,
+    ) {
+      if (rows.length === 0) return [];
+      const threadIds = rows.map((row) => ThreadId.make(row.thread_id));
+      const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+        yield* pendingBackgroundDataByThreadId({
+          providerThreadRows: yield* selectShellProviderThreadRows(threadIds),
+          pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds),
+        });
+      return yield* Effect.forEach(rows, (row) =>
+        Effect.gen(function* () {
+          const thread = yield* decodeThreadPayload(row.payload_json);
+          const status = shellStatusFromStoredRunStatus(row.latest_run_status);
+          const latestRunId = row.latest_run_id === null ? null : RunId.make(row.latest_run_id);
+          return {
+            ...thread,
+            pinnedAt: thread.pinnedAt ?? null,
+
+            autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
+            snoozedUntil: thread.snoozedUntil ?? null,
+            snoozedAt: thread.snoozedAt ?? null,
+            status,
+            latestRunId,
+            latestRunRequestedAt:
+              row.latest_run_requested_at === null
+                ? null
+                : DateTime.makeUnsafe(row.latest_run_requested_at),
+            latestRunStartedAt:
+              row.latest_run_started_at === null
+                ? null
+                : DateTime.makeUnsafe(row.latest_run_started_at),
+            latestRunCompletedAt:
+              row.latest_run_completed_at === null
+                ? null
+                : DateTime.makeUnsafe(row.latest_run_completed_at),
+            latestRunQuiet: yield* quietRunFromToolsJson(row.latest_run_quiet_tools_json),
+            latestUserMessageAt:
+              row.latest_user_message_at === null
+                ? null
+                : DateTime.makeUnsafe(row.latest_user_message_at),
+            latestResumingMessageAt:
+              row.latest_resuming_message_at === null
+                ? null
+                : DateTime.makeUnsafe(row.latest_resuming_message_at),
+            activityRunStatus: null,
+            activityRunStartedAt: null,
+            pendingRuntimeRequest: null,
+            pendingGuestMessageCount: pendingGuestMessageCount(thread.guestShare),
+            pendingBackgroundTasks: derivePendingBackgroundWork({
+              latestRun:
+                latestRunId === null || status === "idle"
+                  ? null
+                  : { id: latestRunId, ordinal: 0, status },
+              providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
+              turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
+              activeProviderThreadId: thread.activeProviderThreadId,
+              hasActiveRun: false,
+              pullRequests: thread.pullRequests,
+            }),
+          } satisfies ProjectionSettlementCandidate;
+        }),
+      );
+    });
+
     const getSettlementCandidates: ProjectionStoreV2Shape["getSettlementCandidates"] = (threadId) =>
       sql
         .withTransaction(
@@ -11769,67 +11838,64 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
-            if (rows.length === 0) return [];
-            const threadIds = rows.map((row) => ThreadId.make(row.thread_id));
-            const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-              yield* pendingBackgroundDataByThreadId({
-                providerThreadRows: yield* selectShellProviderThreadRows(threadIds),
-                pendingTurnItemRows: yield* selectShellPendingTurnItemRows(threadIds),
-              });
-            return yield* Effect.forEach(rows, (row) =>
-              Effect.gen(function* () {
-                const thread = yield* decodeThreadPayload(row.payload_json);
-                const status = shellStatusFromStoredRunStatus(row.latest_run_status);
-                const latestRunId =
-                  row.latest_run_id === null ? null : RunId.make(row.latest_run_id);
-                return {
-                  ...thread,
-                  pinnedAt: thread.pinnedAt ?? null,
+            return yield* decodeSettlementCandidateRows(rows);
+          }),
+        )
+        .pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
 
-                  autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
-                  snoozedUntil: thread.snoozedUntil ?? null,
-                  snoozedAt: thread.snoozedAt ?? null,
-                  status,
-                  latestRunId,
-                  latestRunRequestedAt:
-                    row.latest_run_requested_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_run_requested_at),
-                  latestRunStartedAt:
-                    row.latest_run_started_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_run_started_at),
-                  latestRunCompletedAt:
-                    row.latest_run_completed_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_run_completed_at),
-                  latestRunQuiet: yield* quietRunFromToolsJson(row.latest_run_quiet_tools_json),
-                  latestUserMessageAt:
-                    row.latest_user_message_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_user_message_at),
-                  latestResumingMessageAt:
-                    row.latest_resuming_message_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_resuming_message_at),
-                  activityRunStatus: null,
-                  activityRunStartedAt: null,
-                  pendingRuntimeRequest: null,
-                  pendingGuestMessageCount: pendingGuestMessageCount(thread.guestShare),
-                  pendingBackgroundTasks: derivePendingBackgroundWork({
-                    latestRun:
-                      latestRunId === null || status === "idle"
-                        ? null
-                        : { id: latestRunId, ordinal: 0, status },
-                    providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
-                    turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
-                    activeProviderThreadId: thread.activeProviderThreadId,
-                    hasActiveRun: false,
-                    pullRequests: thread.pullRequests,
-                  }),
-                } satisfies ProjectionSettlementCandidate;
-              }),
-            );
+    const getAutoArchiveCandidates: ProjectionStoreV2Shape["getAutoArchiveCandidates"] = (
+      threadId,
+    ) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const rows = yield* sql<SettlementThreadRow>`
+            SELECT t.thread_id, t.payload_json,
+              r.run_id AS latest_run_id,
+              r.status AS latest_run_status,
+              r.requested_at AS latest_run_requested_at,
+              json_extract(r.payload_json, '$.startedAt') AS latest_run_started_at,
+              r.completed_at AS latest_run_completed_at,
+              ${quietShellRunTools("r")} AS latest_run_quiet_tools_json,
+              (
+                SELECT message.updated_at
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id AND message.role = 'user'
+                  AND NOT ${isIdleCompactionMessage("message")}
+                ORDER BY message.updated_at DESC, message.message_id DESC
+                LIMIT 1
+              ) AS latest_user_message_at,
+              NULL AS latest_resuming_message_at
+            FROM orchestration_v2_projection_threads t
+            LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
+              SELECT latest.run_id FROM orchestration_v2_projection_runs latest
+              WHERE latest.thread_id = t.thread_id
+                AND NOT ${isSilentShellRun("latest")}
+              ORDER BY latest.ordinal DESC, latest.run_id DESC
+              LIMIT 1
+            )
+            WHERE t.deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}
+              AND json_extract(t.payload_json, '$.archivedAt') IS NULL
+              AND json_extract(t.payload_json, '$.settledOverride') = 'settled'
+              AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+              AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs active
+                WHERE active.thread_id = t.thread_id
+                  AND active.status IN ('preparing', 'starting', 'running', 'waiting')
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+                WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_subagents task
+                WHERE task.thread_id = t.thread_id
+                  AND task.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted')
+              )
+            ORDER BY t.updated_at ASC, t.thread_id ASC
+          `;
+            return yield* decodeSettlementCandidateRows(rows);
           }),
         )
         .pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
@@ -12860,6 +12926,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
+      getAutoArchiveCandidates: readOnReader(getAutoArchiveCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),

@@ -116,7 +116,11 @@ describe("scopedServerSettings", () => {
         settings: t.settings,
       })),
     );
-    expect(sync.patch).toEqual({ sidebarAutoSettleAfterDays: 7, sidebarAutoSettleOnMerge: true });
+    expect(sync.patch).toEqual({
+      sidebarAutoSettleAfterDays: 7,
+      sidebarAutoArchiveSettledAfterDays: null,
+      sidebarAutoSettleOnMerge: true,
+    });
     expect(sync.mismatches.map((m) => m.label)).toEqual(["Linux"]);
   });
 

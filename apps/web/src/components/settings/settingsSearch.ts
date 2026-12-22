@@ -863,6 +863,23 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "auto-archive-settled-threads",
+    title: msg("Auto-archive settled threads"),
+    to: "/settings/threads",
+    searchTerms: [msg("sidebar settled inactivity days archive automatically")],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
+    id: "days-before-auto-archive",
+    title: msg("Days settled before auto-archive"),
+    to: "/settings/threads",
+    targetId: "auto-archive-settled-threads",
+    searchTerms: [msg("thread settled timeout archive sidebar")],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
     id: "thread-notifications",
     title: msg("Thread notifications"),
     to: "/settings/general",

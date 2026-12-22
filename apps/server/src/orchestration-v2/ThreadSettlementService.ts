@@ -257,6 +257,36 @@ export function resolveAutoSettlementAt(input: {
     : null;
 }
 
+export function isAutoArchiveCandidate(
+  thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
+  nowMs: number,
+): boolean {
+  if (thread.archivedAt !== null || thread.settledOverride !== "settled") return false;
+  if (thread.settledAt === null || thread.pinnedAt != null) return false;
+  if (thread.pendingRuntimeRequest !== null) return false;
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
+  if (thread.activityRunStatus != null) return false;
+  const pendingTasks = thread.pendingBackgroundTasks ?? [];
+  if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
+  if (pendingTasks.some(isPullRequestWatchTask)) return false;
+  return !threadHasQueuedTurnStart(thread, nowMs);
+}
+
+export function resolveAutoArchiveEligible(input: {
+  readonly thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">;
+  readonly nowMs: number;
+  readonly autoArchiveSettledAfterDays: number | null;
+}): boolean {
+  if (input.autoArchiveSettledAfterDays === null) return false;
+  if (!isAutoArchiveCandidate(input.thread, input.nowMs)) return false;
+  const anchorMs = latestMillis([
+    toMillis(input.thread.settledAt),
+    threadActivityAtMs(input.thread as ProjectionStore.ProjectionSettlementCandidate),
+  ]);
+  if (anchorMs === null) return false;
+  return anchorMs < input.nowMs - input.autoArchiveSettledAfterDays * DAY_MS;
+}
+
 class ThreadSettlementServiceV2 extends Context.Service<
   ThreadSettlementServiceV2,
   {
@@ -276,17 +306,30 @@ function autoSettlementConfigured(settings: import("@t3tools/contracts").ServerS
   );
 }
 
+function autoArchiveConfigured(settings: import("@t3tools/contracts").ServerSettings): boolean {
+  if (settings.sidebarAutoArchiveSettledAfterDays !== null) {
+    return true;
+  }
+  return Object.values(settings.projectSettingsOverrides).some(
+    (entry) =>
+      entry.sidebarAutoArchiveSettledAfterDays !== undefined &&
+      entry.sidebarAutoArchiveSettledAfterDays !== null,
+  );
+}
+
 function autoSettlementSettingsKey(settings: import("@t3tools/contracts").ServerSettings): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,
     settings.sidebarAutoSettleAfterDays,
     settings.sidebarAutoSettleKeepPullRequests,
+    settings.sidebarAutoArchiveSettledAfterDays,
     Object.entries(settings.projectSettingsOverrides)
       .filter(
         ([, entry]) =>
           entry.sidebarAutoSettleOnMerge !== undefined ||
           entry.sidebarAutoSettleAfterDays !== undefined ||
-          entry.sidebarAutoSettleKeepPullRequests !== undefined,
+          entry.sidebarAutoSettleKeepPullRequests !== undefined ||
+          entry.sidebarAutoArchiveSettledAfterDays !== undefined,
       )
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([projectId, entry]) => [
@@ -296,6 +339,9 @@ function autoSettlementSettingsKey(settings: import("@t3tools/contracts").Server
           ? "inherit"
           : entry.sidebarAutoSettleAfterDays,
         entry.sidebarAutoSettleKeepPullRequests ?? "inherit",
+        entry.sidebarAutoArchiveSettledAfterDays === undefined
+          ? "inherit"
+          : entry.sidebarAutoArchiveSettledAfterDays,
       ]),
   ]);
 }
@@ -353,8 +399,58 @@ export const make = Effect.gen(function* () {
     if (mergedPullRequest !== null) yield* pauseQuietReads();
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
+    const automaticArchiveEnabled = autoArchiveConfigured(settings);
+    const sweepAutoArchive = Effect.fn("ThreadSettlementServiceV2.sweepAutoArchive")(function* () {
+      if (!automaticArchiveEnabled) return;
+      const settledThreads = yield* projections.getAutoArchiveCandidates(threadId);
+      if (settledThreads.length === 0) return;
+      const archiveNowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const archiveCandidates = settledThreads.filter((thread) =>
+        isAutoArchiveCandidate(thread, archiveNowMs),
+      );
+      yield* Effect.forEach(
+        archiveCandidates,
+        (thread) =>
+          Effect.gen(function* () {
+            const currentSettings = resolveProjectSettings(
+              yield* settingsService.getSettings,
+              thread.projectId,
+            ).settings;
+            const decisionNowMs = DateTime.toEpochMillis(yield* DateTime.now);
+            if (
+              !resolveAutoArchiveEligible({
+                thread,
+                nowMs: decisionNowMs,
+                autoArchiveSettledAfterDays: currentSettings.sidebarAutoArchiveSettledAfterDays,
+              })
+            ) {
+              return;
+            }
+            if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return;
+            const uuid = yield* random.uuidV4();
+            yield* orchestrator.dispatch({
+              type: "thread.archive",
+              commandId: CommandId.make(`server:auto-archive:${thread.id}:${uuid}`),
+              threadId: thread.id,
+            });
+          }).pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("automatic thread archive skipped", {
+                  threadId: thread.id,
+                  cause: Cause.pretty(cause),
+                }),
+            ),
+          ),
+        { concurrency: 8, discard: true },
+      );
+    });
     const threads = yield* projections.getSettlementCandidates(threadId);
-    if (threads.length === 0) return;
+    if (threads.length === 0) {
+      yield* sweepAutoArchive();
+      return;
+    }
     let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     for (const [key, readAtMs] of quietOpenReadAt) {
@@ -729,6 +825,7 @@ export const make = Effect.gen(function* () {
       { concurrency: 8, discard: true },
     );
     if (threadId === undefined) noPullRequestRechecks.retain(groups);
+    yield* sweepAutoArchive();
   });
 
   const runSweep = (

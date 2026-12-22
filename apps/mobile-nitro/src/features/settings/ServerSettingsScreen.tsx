@@ -66,6 +66,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
+    "sidebarAutoArchiveSettledAfterDays",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
   worktrees: [
@@ -179,6 +180,7 @@ const BRANCH_NAMING_MODES: Readonly<
 };
 
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
+const AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS = 14;
 
 type BooleanSettingKey = {
   [K in keyof ServerSettings]-?: ServerSettings[K] extends boolean ? K : never;
@@ -655,6 +657,7 @@ export function ServerSettingsScreen() {
 
   const firstTarget = selectedTargets[0] ?? null;
   const afterDays = autoSettleRef?.settings.sidebarAutoSettleAfterDays ?? null;
+  const archiveAfterDays = autoSettleRef?.settings.sidebarAutoArchiveSettledAfterDays ?? null;
 
   return (
     <View layout={{ flex: 1 }}>
@@ -776,6 +779,43 @@ export function ServerSettingsScreen() {
                     />
                   </View>
                 ) : null}
+                <ToggleRow
+                  title={m(msg("Auto-archive settled threads"))}
+                  value={archiveAfterDays !== null}
+                  disabled={disabledFor("sidebarAutoArchiveSettledAfterDays")}
+                  onChange={(value) =>
+                    write({
+                      sidebarAutoArchiveSettledAfterDays: value
+                        ? AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS
+                        : null,
+                    })
+                  }
+                />
+                {archiveAfterDays !== null ? (
+                  <View
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                      minHeight: 52,
+                      paddingLeft: 18,
+                      paddingRight: 18,
+                      paddingTop: 8,
+                      paddingBottom: 8,
+                    }}
+                  >
+                    <Text fontSize={17} color={theme.foreground} layout={{ flex: 1 }}>
+                      {m(msg("Days settled"))}
+                    </Text>
+                    <AutoSettleDaysField
+                      value={archiveAfterDays}
+                      disabled={disabledFor("sidebarAutoArchiveSettledAfterDays")}
+                      onValueChange={(value) =>
+                        write({ sidebarAutoArchiveSettledAfterDays: value })
+                      }
+                    />
+                  </View>
+                ) : null}
               </GroupedSection>
             ) : null}
             {!pending && autoSettleSync !== null && autoSettleSync.mismatches.length > 0 ? (
@@ -792,7 +832,8 @@ export function ServerSettingsScreen() {
                     tone="secondary"
                     disabled={
                       disabledFor("sidebarAutoSettleOnMerge") ||
-                      disabledFor("sidebarAutoSettleAfterDays")
+                      disabledFor("sidebarAutoSettleAfterDays") ||
+                      disabledFor("sidebarAutoArchiveSettledAfterDays")
                     }
                     onPress={() => write(autoSettleSync.patch)}
                   />

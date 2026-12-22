@@ -40,6 +40,7 @@ export interface ThreadContextDragGhost {
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  readonly overTarget: boolean;
 }
 
 let ghost: ThreadContextDragGhost | null = null;
@@ -82,7 +83,7 @@ export function moveThreadContextDrag(
     target?.setAttribute(DROP_OVER_ATTRIBUTE, "true");
     overTarget = target;
   }
-  setGhost({ x: point.x, y: point.y, ...label });
+  setGhost({ x: point.x, y: point.y, ...label, overTarget: target !== null });
 }
 
 export function endThreadContextDrag() {

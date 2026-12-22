@@ -967,11 +967,11 @@ function startAnnotation(
     "hidden h-8 w-6 shrink-0 cursor-grab select-none border-0 bg-transparent p-0 font-sans text-lg font-bold leading-5 text-muted-foreground";
   composerRow.appendChild(dragHandle);
 
-  const submit = createButton("Attach", "Attach annotation and screenshot (Enter)");
+  const submit = createButton("Add to Chat", "Add to chat with annotation and screenshot (Enter)");
   const updateSendHint = () => {
     submit.title = sendEnabled
-      ? "Attach annotation and screenshot (Enter). Send with Cmd/Ctrl+Enter."
-      : "Attach annotation and screenshot (Enter)";
+      ? "Add to chat with annotation and screenshot (Enter). Send with Cmd/Ctrl+Enter."
+      : "Add to chat with annotation and screenshot (Enter)";
   };
   updateSendHint();
   submit.className +=

@@ -2,9 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   htmlRenderFrameHeight,
+  htmlRenderPickModeMessage,
   injectHtmlRenderBootstrap,
+  readHtmlRenderAddToChat,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
+  readHtmlRenderPickModeChanged,
 } from "./htmlRender.ts";
 import { htmlRenderFromToolItem } from "./toolOutput.ts";
 
@@ -167,5 +170,54 @@ describe("htmlRenderFromToolItem", () => {
     ] as const) {
       expect(htmlRenderFromToolItem({ toolName, output })).toEqual(reference);
     }
+  });
+});
+
+describe("htmlRender Add to Chat protocol", () => {
+  it("encodes pick mode messages and decodes pick-mode-changed notifications", () => {
+    expect(htmlRenderPickModeMessage(true)).toEqual({
+      jsonrpc: "2.0",
+      method: "t3/notifications/pick-mode",
+      params: { enabled: true },
+    });
+    expect(
+      readHtmlRenderPickModeChanged({
+        jsonrpc: "2.0",
+        method: "t3/notifications/pick-mode-changed",
+        params: { enabled: false },
+      }),
+    ).toBe(false);
+    expect(readHtmlRenderPickModeChanged({ jsonrpc: "2.0", method: "other" })).toBeUndefined();
+  });
+
+  it("decodes element and selection Add to Chat notifications", () => {
+    expect(
+      readHtmlRenderAddToChat({
+        jsonrpc: "2.0",
+        method: "t3/notifications/add-to-chat",
+        params: {
+          kind: "element",
+          tagName: "BUTTON",
+          selector: "main > button.primary",
+          text: "Promote canary",
+          htmlPreview: "<button class='primary'>Promote canary</button>",
+          styles: "color: rgb(255, 255, 255);",
+        },
+      }),
+    ).toEqual({
+      kind: "element",
+      tagName: "button",
+      selector: "main > button.primary",
+      text: "Promote canary",
+      htmlPreview: "<button class='primary'>Promote canary</button>",
+      styles: "color: rgb(255, 255, 255);",
+    });
+    expect(
+      readHtmlRenderAddToChat({
+        jsonrpc: "2.0",
+        method: "t3/notifications/add-to-chat",
+        params: { kind: "invalid", tagName: "div" },
+      }),
+    ).toBeUndefined();
   });
 });

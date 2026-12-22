@@ -365,6 +365,7 @@ export function useThreadActions() {
   const stopThreadSession = useOrchestrationCommand(threadEnvironment.stopSession);
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, { reportFailure: false });
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, { reportFailure: false });
+  const loadVcsStatus = useAtomQueryRunner(vcsEnvironment.status, { reportFailure: false });
   const loadSessionState = useAtomQueryRunner(environmentSession.sessionStateAtom, {
     reportFailure: false,
   });
@@ -501,6 +502,53 @@ export function useThreadActions() {
     }
 
     return archiveResult;
+  };
+
+  const quickArchiveThread = async (
+    target: ScopedThreadRef,
+    opts: { onArchived?: () => void } = {},
+  ) => {
+    const resolved = resolveThreadTarget(target);
+    if (!resolved) return AsyncResult.success(undefined);
+    const { thread, threadRef } = resolved;
+    if (!threadRuntimeCanArchive(thread.runtime)) {
+      return archiveThread(threadRef, opts);
+    }
+    const localApi = readLocalApi();
+    if (localApi) {
+      const hasActiveWorktree = thread.worktreePath !== null;
+      const project = readProjects().find(
+        (candidate) =>
+          candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
+      );
+      const statusCwd = thread.worktreePath ?? project?.workspaceRoot ?? null;
+      let hasUncommittedChanges = false;
+      if (statusCwd !== null) {
+        const statusResult = await loadVcsStatus({
+          environmentId: threadRef.environmentId,
+          input: { cwd: statusCwd },
+        });
+        hasUncommittedChanges =
+          statusResult._tag === "Success" && statusResult.value.hasWorkingTreeChanges;
+      }
+      if (hasActiveWorktree || hasUncommittedChanges) {
+        const warning =
+          hasActiveWorktree && hasUncommittedChanges
+            ? m(msg("This thread has an active worktree and uncommitted changes."))
+            : hasUncommittedChanges
+              ? m(msg("This thread has uncommitted changes."))
+              : m(msg("This thread has an active worktree."));
+        const confirmed = await settlePromise(() =>
+          localApi.dialogs.confirm(
+            [m(msg`Archive thread "${{ title: thread.title }}"?`), warning].join("\n"),
+          ),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) {
+          return AsyncResult.success(undefined);
+        }
+      }
+    }
+    return archiveThread(threadRef, opts);
   };
 
   const previewThreadDeletion = async (target: ScopedThreadRef) => {
@@ -1190,6 +1238,7 @@ export function useThreadActions() {
 
   return {
     archiveThread,
+    quickArchiveThread,
     unarchiveThread,
     deleteThread,
     confirmAndDeleteThread,

@@ -9,6 +9,8 @@ import {
 import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
+  type HtmlRenderAddToChatPayload,
+  htmlRenderPickModeMessage,
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
@@ -17,10 +19,12 @@ import {
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderResult,
+  readHtmlRenderAddToChat,
   readHtmlRenderContentHeight,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
+  readHtmlRenderPickModeChanged,
 } from "@t3tools/shared/htmlRender";
 import {
   isMacPlatform,
@@ -41,14 +45,26 @@ import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import type { PdfViewState } from "./PdfViewer";
 
+import { useGT } from "gt-react";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
+import { requestFloatingComposerReveal } from "~/components/chat/floatingComposerStore";
+import { toastManager } from "~/components/ui/toast";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { shortcutConflictKey } from "~/keybindings";
+import {
+  clampOptionalShortString,
+  clampPageTitle,
+  clampPageUrl,
+  elementContextToPreviewAnnotation,
+  truncateString,
+} from "~/lib/elementContext";
 import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { readLocalApi } from "~/localApi";
+import { randomUUID } from "~/lib/utils";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 
@@ -309,9 +325,13 @@ function FileDocument(props: {
 export function HtmlRenderDocument(props: {
   readonly src: string;
   readonly title: string;
+  readonly artifactId?: string | undefined;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
   readonly className?: string;
   readonly threadRef?: ScopedThreadRef | undefined;
+  readonly pickMode?: boolean | undefined;
+  readonly onPickModeChange?: ((enabled: boolean) => void) | undefined;
+  readonly onAddToChat?: ((payload: HtmlRenderAddToChatPayload) => void) | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
@@ -319,6 +339,7 @@ export function HtmlRenderDocument(props: {
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
+  const gt = useGT();
   const theme = useHtmlRenderTheme();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
@@ -333,6 +354,12 @@ export function HtmlRenderDocument(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
+  const pickMode = props.pickMode === true;
+  const postPickMode = () => {
+    frameRef.current?.contentWindow?.postMessage(htmlRenderPickModeMessage(pickMode), "*");
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts element-picker mode toggle to the sandboxed iframe's window
+  useEffect(postPickMode, [pickMode]);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentKeybindings = useAtomValue(
     serverEnvironment.configValueAtom(props.threadRef?.environmentId ?? null),
@@ -415,6 +442,44 @@ export function HtmlRenderDocument(props: {
     onFullscreenChange?.(true);
     return () => onFullscreenChange?.(false);
   }, [expandedImage, onFullscreenChange]);
+  const addHtmlPayloadToChat = useEffectEvent((payload: HtmlRenderAddToChatPayload) => {
+    if (props.onAddToChat) {
+      props.onAddToChat(payload);
+      return;
+    }
+    if (!props.threadRef) return;
+    const pickedAt = new Date().toISOString();
+    const id = `html-render:${randomUUID()}`;
+    const annotation = elementContextToPreviewAnnotation(
+      {
+        pageUrl: clampPageUrl(`html-artifact://${props.artifactId ?? "render"}`),
+        pageTitle: clampPageTitle(props.title),
+        tagName: payload.tagName,
+        selector: clampOptionalShortString(payload.selector),
+        htmlPreview: truncateString(payload.htmlPreview || payload.text, 4000),
+        componentName: null,
+        source: null,
+        styles: truncateString(payload.styles, 4000),
+      },
+      id,
+      pickedAt,
+    );
+    const enriched =
+      payload.text.length > 0
+        ? { ...annotation, comment: truncateString(payload.text, 500) }
+        : annotation;
+    useComposerDraftStore.getState().addPreviewAnnotation(props.threadRef, enriched);
+    requestFloatingComposerReveal(props.threadRef);
+    toastManager.add({
+      type: "success",
+      title: gt`Added to chat`,
+      description:
+        payload.text.length > 0
+          ? truncateString(payload.text, 80)
+          : `<${payload.tagName}>${payload.selector ? ` ${payload.selector}` : ""}`,
+    });
+  });
+
   // Links, keys and images require frame focus and recent reader activity: a page can take
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
@@ -422,6 +487,11 @@ export function HtmlRenderDocument(props: {
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(height);
+      return;
+    }
+    const pickModeChanged = readHtmlRenderPickModeChanged(event.data);
+    if (pickModeChanged !== undefined) {
+      props.onPickModeChange?.(pickModeChanged);
       return;
     }
     if (frame.ownerDocument.activeElement !== frame) return;
@@ -433,6 +503,12 @@ export function HtmlRenderDocument(props: {
     }
     const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
+    const addToChat = readHtmlRenderAddToChat(event.data);
+    if (addToChat !== undefined) {
+      props.onPickModeChange?.(false);
+      addHtmlPayloadToChat(addToChat);
+      return;
+    }
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -489,6 +565,7 @@ export function HtmlRenderDocument(props: {
           // Covers a theme change that landed while the page was loading.
           postTheme();
           postShortcuts();
+          postPickMode();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
         className={cn("border-0 scheme-light", props.className)}
