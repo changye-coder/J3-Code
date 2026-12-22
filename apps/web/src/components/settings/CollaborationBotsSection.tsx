@@ -68,6 +68,7 @@ import {
 } from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import {
   Dialog,
   DialogDescription,
@@ -710,6 +711,7 @@ function BotEditorDialog(props: {
   const [saving, setSaving] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formId = useId();
   const profileRequestSeq = useRef(0);
@@ -834,6 +836,8 @@ function BotEditorDialog(props: {
   const atBotLimit = !editing && Object.keys(props.bots).length >= MAX_COLLABORATION_BOTS;
   const formProblem =
     idProblem ?? nameProblem ?? roleProblem ?? modelProblem ?? badgeProblem ?? accentProblem;
+  const showAdvanced =
+    advancedOpen || idProblem !== null || badgeProblem !== null || accentProblem !== null;
   const personalMemoryMode = draft.memoryMode === "persistent";
   const memoryLoading =
     soulLoadState === "loading" ||
@@ -1231,26 +1235,6 @@ function BotEditorDialog(props: {
               ) : null}
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor={`${formId}-id`}>
-                <T>Bot ID</T>
-              </Label>
-              <Input
-                id={`${formId}-id`}
-                aria-label={gt`Bot ID`}
-                value={draft.id}
-                maxLength={BOT_ID_MAX_LENGTH}
-                readOnly={editing}
-                disabled={editing || !canEdit}
-                onChange={(event) => {
-                  if (editing) return;
-                  updateDraft({ id: event.target.value, idTouched: true });
-                }}
-              />
-              {idProblem ? (
-                <p className="text-xs text-destructive-foreground">{idProblem}</p>
-              ) : null}
-            </div>
-            <div className="grid gap-1.5">
               <Label htmlFor={`${formId}-role`}>
                 <T>Role</T>
               </Label>
@@ -1266,37 +1250,10 @@ function BotEditorDialog(props: {
                 <p className="text-xs text-destructive-foreground">{roleProblem}</p>
               ) : null}
             </div>
-            <div className="grid gap-1.5">
-              <Label>
-                <T>Role kind</T>
-              </Label>
-              <Select
-                value={draft.roleKind}
-                disabled={!canEdit}
-                onValueChange={(value) => {
-                  if (value !== null) updateDraft({ roleKind: value as BotRoleKind });
-                }}
-              >
-                <SelectTrigger aria-label={gt`Bot role kind`}>
-                  <SelectValue>
-                    {(value: BotRoleKind | null) =>
-                      value === null ? gt`Choose role kind` : renderRoleKindLabel(value)
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="start" alignItemWithTrigger={false}>
-                  {(["lead", "worker", "both"] as const).map((kind) => (
-                    <SelectItem key={kind} value={kind}>
-                      {renderRoleKindLabel(kind)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
+          <div className="grid gap-2">
+            <div className="grid gap-1.5 sm:max-w-xs">
               <Label>
                 <T>Model binding</T>
               </Label>
@@ -1336,60 +1293,25 @@ function BotEditorDialog(props: {
                 </SelectPopup>
               </Select>
             </div>
-            <div className="grid gap-1.5">
-              <Label>
-                <T>Long-term memory</T>
-              </Label>
-              <Select
-                value={draft.memoryMode}
-                disabled={!canEdit}
-                onValueChange={(value) => {
-                  if (value !== null) handleMemoryModeChange(value as BotMemoryMode);
-                }}
-              >
-                <SelectTrigger aria-label={gt`Bot memory mode`}>
-                  <SelectValue>
-                    {(value: BotMemoryMode | null) =>
-                      value === "ephemeral" ? <T>Ephemeral</T> : <T>Persistent</T>
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="start" alignItemWithTrigger={false}>
-                  {(["persistent", "ephemeral"] as const).map((mode) => (
-                    <SelectItem key={mode} value={mode}>
-                      {renderMemoryModeLabel(mode)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
+            {draft.modelBinding === "fixed" ? (
+              <div className="grid gap-1.5">
+                <Label>
+                  <T>Model</T>
+                </Label>
+                {renderModelPicker()}
+                {modelProblem ? (
+                  <p className="text-xs text-destructive-foreground">{modelProblem}</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Auto dispatch chooses a model and reasoning effort for each task. Other Bots can
+                  share the same model.
+                </T>
+              </p>
+            )}
           </div>
-          {draft.modelBinding === "fixed" ? (
-            <div className="grid gap-1.5">
-              <Label>
-                <T>Model</T>
-              </Label>
-              {renderModelPicker()}
-              {modelProblem ? (
-                <p className="text-xs text-destructive-foreground">{modelProblem}</p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              <T>
-                Auto dispatch chooses a model and reasoning effort for each task. Other Bots can
-                share the same model.
-              </T>
-            </p>
-          )}
-          {draft.memoryMode === "ephemeral" ? (
-            <p className="text-xs text-muted-foreground">
-              <T>
-                Ephemeral Bots start fresh every thread and do not keep personal memory. Their SOUL
-                still guides each thread.
-              </T>
-            </p>
-          ) : null}
 
           <div className="grid gap-3 rounded-lg border border-border/70 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1500,102 +1422,7 @@ function BotEditorDialog(props: {
                 </span>
               </div>
             ) : null}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <Label htmlFor={`${formId}-badge`}>
-                  <T>Badge text</T>
-                </Label>
-                <Input
-                  id={`${formId}-badge`}
-                  aria-label={gt`Badge text`}
-                  value={draft.badgeText}
-                  maxLength={16}
-                  placeholder={gt`Optional, 1-2 characters`}
-                  disabled={!canEdit}
-                  onChange={(event) => updateDraft({ badgeText: event.target.value })}
-                />
-                {badgeProblem ? (
-                  <p className="text-xs text-destructive-foreground">{badgeProblem}</p>
-                ) : null}
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor={`${formId}-accent`}>
-                  <T>Accent color</T>
-                </Label>
-                <Input
-                  id={`${formId}-accent`}
-                  aria-label={gt`Accent color`}
-                  value={draft.accentColor}
-                  maxLength={7}
-                  placeholder="#3b82f6"
-                  disabled={!canEdit}
-                  onChange={(event) => updateDraft({ accentColor: event.target.value })}
-                />
-                {accentProblem ? (
-                  <p className="text-xs text-destructive-foreground">{accentProblem}</p>
-                ) : null}
-              </div>
-            </div>
           </div>
-
-          <TagListEditor
-            label={gt`Specialties`}
-            tags={draft.specialties}
-            inputValue={draft.specialtyInput}
-            max={6}
-            maxLength={48}
-            placeholder={gt`e.g. architecture`}
-            disabled={!canEdit}
-            inputLabel={gt`New specialty`}
-            addLabel={gt`Add specialty`}
-            onInputChange={(value) => updateDraft({ specialtyInput: value })}
-            onAdd={(value) =>
-              setDraft((current) =>
-                current.specialties.length >= 6 || current.specialties.includes(value)
-                  ? current
-                  : {
-                      ...current,
-                      specialties: [...current.specialties, value],
-                      specialtyInput: "",
-                    },
-              )
-            }
-            onRemove={(tag) =>
-              setDraft((current) => ({
-                ...current,
-                specialties: current.specialties.filter((entry) => entry !== tag),
-              }))
-            }
-          />
-          <TagListEditor
-            label={gt`Mounted skills`}
-            tags={draft.mountedSkills}
-            inputValue={draft.skillInput}
-            max={8}
-            maxLength={64}
-            placeholder={gt`Skill name`}
-            disabled={!canEdit}
-            inputLabel={gt`New mounted skill`}
-            addLabel={gt`Add skill`}
-            onInputChange={(value) => updateDraft({ skillInput: value })}
-            onAdd={(value) =>
-              setDraft((current) =>
-                current.mountedSkills.length >= 8 || current.mountedSkills.includes(value)
-                  ? current
-                  : {
-                      ...current,
-                      mountedSkills: [...current.mountedSkills, value],
-                      skillInput: "",
-                    },
-              )
-            }
-            onRemove={(tag) =>
-              setDraft((current) => ({
-                ...current,
-                mountedSkills: current.mountedSkills.filter((entry) => entry !== tag),
-              }))
-            }
-          />
 
           <div className="grid gap-3 rounded-lg border border-border/70 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1630,117 +1457,312 @@ function BotEditorDialog(props: {
               placeholder={gt`How this Bot thinks, communicates, and approaches work…`}
               onChange={(event) => updateSoul(event.target.value)}
             />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label>
-                <T>Personal memory</T>
-              </Label>
-              <div className="flex items-center gap-1.5">
-                {(["global", "project"] as const).map((scope) => (
-                  <Button
-                    key={scope}
-                    size="micro"
-                    variant={draft.memoryScope === scope ? "secondary" : "outline"}
-                    aria-pressed={draft.memoryScope === scope}
-                    disabled={personalLocked}
-                    onClick={() => updateDraft({ memoryScope: scope })}
-                  >
-                    {scope === "global" ? <T>Global</T> : <T>Project</T>}
-                  </Button>
-                ))}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={
-                    draft.memoryScope === "global" ? globalMemoryDisabled : projectMemoryDisabled
+          </div>
+
+          <div className="grid gap-3">
+            <CollapsibleSectionHeader
+              expanded={showAdvanced}
+              onClick={() => setAdvancedOpen((open) => !open)}
+            >
+              <T>Advanced</T>
+            </CollapsibleSectionHeader>
+            {showAdvanced ? (
+              <div className="grid gap-4 rounded-lg border border-border/60 p-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`${formId}-id`}>
+                      <T>Bot ID</T>
+                    </Label>
+                    <Input
+                      id={`${formId}-id`}
+                      aria-label={gt`Bot ID`}
+                      value={draft.id}
+                      maxLength={BOT_ID_MAX_LENGTH}
+                      readOnly={editing}
+                      disabled={editing || !canEdit}
+                      onChange={(event) => {
+                        if (editing) return;
+                        updateDraft({ id: event.target.value, idTouched: true });
+                      }}
+                    />
+                    {idProblem ? (
+                      <p className="text-xs text-destructive-foreground">{idProblem}</p>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label>
+                      <T>Role kind</T>
+                    </Label>
+                    <Select
+                      value={draft.roleKind}
+                      disabled={!canEdit}
+                      onValueChange={(value) => {
+                        if (value !== null) updateDraft({ roleKind: value as BotRoleKind });
+                      }}
+                    >
+                      <SelectTrigger aria-label={gt`Bot role kind`}>
+                        <SelectValue>
+                          {(value: BotRoleKind | null) =>
+                            value === null ? gt`Choose role kind` : renderRoleKindLabel(value)
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {(["lead", "worker", "both"] as const).map((kind) => (
+                          <SelectItem key={kind} value={kind}>
+                            {renderRoleKindLabel(kind)}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`${formId}-badge`}>
+                      <T>Badge text</T>
+                    </Label>
+                    <Input
+                      id={`${formId}-badge`}
+                      aria-label={gt`Badge text`}
+                      value={draft.badgeText}
+                      maxLength={16}
+                      placeholder={gt`Optional, 1-2 characters`}
+                      disabled={!canEdit}
+                      onChange={(event) => updateDraft({ badgeText: event.target.value })}
+                    />
+                    {badgeProblem ? (
+                      <p className="text-xs text-destructive-foreground">{badgeProblem}</p>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`${formId}-accent`}>
+                      <T>Accent color</T>
+                    </Label>
+                    <Input
+                      id={`${formId}-accent`}
+                      aria-label={gt`Accent color`}
+                      value={draft.accentColor}
+                      maxLength={7}
+                      placeholder="#3b82f6"
+                      disabled={!canEdit}
+                      onChange={(event) => updateDraft({ accentColor: event.target.value })}
+                    />
+                    {accentProblem ? (
+                      <p className="text-xs text-destructive-foreground">{accentProblem}</p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="grid gap-3 rounded-lg border border-border/60 p-3">
+                  <div className="grid gap-1.5 sm:max-w-xs">
+                    <Label>
+                      <T>Long-term memory</T>
+                    </Label>
+                    <Select
+                      value={draft.memoryMode}
+                      disabled={!canEdit}
+                      onValueChange={(value) => {
+                        if (value !== null) handleMemoryModeChange(value as BotMemoryMode);
+                      }}
+                    >
+                      <SelectTrigger aria-label={gt`Bot memory mode`}>
+                        <SelectValue>
+                          {(value: BotMemoryMode | null) =>
+                            value === "ephemeral" ? <T>Ephemeral</T> : <T>Persistent</T>
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {(["persistent", "ephemeral"] as const).map((mode) => (
+                          <SelectItem key={mode} value={mode}>
+                            {renderMemoryModeLabel(mode)}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                  {draft.memoryMode === "ephemeral" ? (
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        Ephemeral Bots start fresh every thread and do not keep personal memory.
+                        Their SOUL still guides each thread.
+                      </T>
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label>
+                      <T>Personal memory</T>
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      {(["global", "project"] as const).map((scope) => (
+                        <Button
+                          key={scope}
+                          size="micro"
+                          variant={draft.memoryScope === scope ? "secondary" : "outline"}
+                          aria-pressed={draft.memoryScope === scope}
+                          disabled={personalLocked}
+                          onClick={() => updateDraft({ memoryScope: scope })}
+                        >
+                          {scope === "global" ? <T>Global</T> : <T>Project</T>}
+                        </Button>
+                      ))}
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={
+                          draft.memoryScope === "global"
+                            ? globalMemoryDisabled
+                            : projectMemoryDisabled
+                        }
+                        onClick={() => updateMemory(draft.memoryScope, "")}
+                      >
+                        <T>Clear</T>
+                      </Button>
+                    </div>
+                  </div>
+                  {draft.memoryScope === "project" ? (
+                    <Select
+                      value={memoryProjectId}
+                      disabled={
+                        personalLocked ||
+                        globalLoadState === "loading" ||
+                        projectLoadState === "loading" ||
+                        props.projects.length === 0
+                      }
+                      onValueChange={(value) => {
+                        if (value !== null) loadMemoryProject(value);
+                      }}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={gt`Personal memory project`}
+                        className="w-full sm:w-64"
+                      >
+                        <SelectValue>
+                          {(value: ProjectId | null) => {
+                            const project = props.projects.find((entry) => entry.id === value);
+                            return project ? projectLabel(project) : gt`Select a project`;
+                          }}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {props.projects.map((project) => (
+                          <SelectItem key={project.id} value={project.id}>
+                            {projectLabel(project)}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  ) : null}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {draft.memoryScope === "global" ? (
+                        <T>Global personal memory</T>
+                      ) : (
+                        <T>Project personal memory</T>
+                      )}
+                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {draft.memoryScope === "global"
+                        ? draft.memory.globalMemory.length
+                        : draft.memory.projectMemory.length}
+                      /{BOT_MEMORY_MAX_CHARS}
+                    </span>
+                  </div>
+                  <Textarea
+                    aria-label={
+                      draft.memoryScope === "global"
+                        ? gt`Global personal memory`
+                        : gt`Project personal memory`
+                    }
+                    value={
+                      draft.memoryScope === "global"
+                        ? draft.memory.globalMemory
+                        : draft.memory.projectMemory
+                    }
+                    maxLength={BOT_MEMORY_MAX_CHARS}
+                    rows={3}
+                    disabled={
+                      draft.memoryScope === "global" ? globalMemoryDisabled : projectMemoryDisabled
+                    }
+                    placeholder={gt`What this Bot should remember across threads…`}
+                    onChange={(event) => updateMemory(draft.memoryScope, event.target.value)}
+                  />
+                  {draft.memoryMode === "ephemeral" ? (
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        Ephemeral Bots cannot store personal memory. Their SOUL still applies to
+                        every thread.
+                      </T>
+                    </p>
+                  ) : null}
+                </div>
+
+                <TagListEditor
+                  label={gt`Specialties`}
+                  tags={draft.specialties}
+                  inputValue={draft.specialtyInput}
+                  max={6}
+                  maxLength={48}
+                  placeholder={gt`e.g. architecture`}
+                  disabled={!canEdit}
+                  inputLabel={gt`New specialty`}
+                  addLabel={gt`Add specialty`}
+                  onInputChange={(value) => updateDraft({ specialtyInput: value })}
+                  onAdd={(value) =>
+                    setDraft((current) =>
+                      current.specialties.length >= 6 || current.specialties.includes(value)
+                        ? current
+                        : {
+                            ...current,
+                            specialties: [...current.specialties, value],
+                            specialtyInput: "",
+                          },
+                    )
                   }
-                  onClick={() => updateMemory(draft.memoryScope, "")}
-                >
-                  <T>Clear</T>
-                </Button>
+                  onRemove={(tag) =>
+                    setDraft((current) => ({
+                      ...current,
+                      specialties: current.specialties.filter((entry) => entry !== tag),
+                    }))
+                  }
+                />
+                <TagListEditor
+                  label={gt`Mounted skills`}
+                  tags={draft.mountedSkills}
+                  inputValue={draft.skillInput}
+                  max={8}
+                  maxLength={64}
+                  placeholder={gt`Skill name`}
+                  disabled={!canEdit}
+                  inputLabel={gt`New mounted skill`}
+                  addLabel={gt`Add skill`}
+                  onInputChange={(value) => updateDraft({ skillInput: value })}
+                  onAdd={(value) =>
+                    setDraft((current) =>
+                      current.mountedSkills.length >= 8 || current.mountedSkills.includes(value)
+                        ? current
+                        : {
+                            ...current,
+                            mountedSkills: [...current.mountedSkills, value],
+                            skillInput: "",
+                          },
+                    )
+                  }
+                  onRemove={(tag) =>
+                    setDraft((current) => ({
+                      ...current,
+                      mountedSkills: current.mountedSkills.filter((entry) => entry !== tag),
+                    }))
+                  }
+                />
               </div>
-            </div>
-            {draft.memoryScope === "project" ? (
-              <Select
-                value={memoryProjectId}
-                disabled={
-                  personalLocked ||
-                  globalLoadState === "loading" ||
-                  projectLoadState === "loading" ||
-                  props.projects.length === 0
-                }
-                onValueChange={(value) => {
-                  if (value !== null) loadMemoryProject(value);
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-label={gt`Personal memory project`}
-                  className="w-full sm:w-64"
-                >
-                  <SelectValue>
-                    {(value: ProjectId | null) => {
-                      const project = props.projects.find((entry) => entry.id === value);
-                      return project ? projectLabel(project) : gt`Select a project`;
-                    }}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="start" alignItemWithTrigger={false}>
-                  {props.projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      {projectLabel(project)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            ) : null}
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs text-muted-foreground">
-                {draft.memoryScope === "global" ? (
-                  <T>Global personal memory</T>
-                ) : (
-                  <T>Project personal memory</T>
-                )}
-              </span>
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {draft.memoryScope === "global"
-                  ? draft.memory.globalMemory.length
-                  : draft.memory.projectMemory.length}
-                /{BOT_MEMORY_MAX_CHARS}
-              </span>
-            </div>
-            <Textarea
-              aria-label={
-                draft.memoryScope === "global"
-                  ? gt`Global personal memory`
-                  : gt`Project personal memory`
-              }
-              value={
-                draft.memoryScope === "global"
-                  ? draft.memory.globalMemory
-                  : draft.memory.projectMemory
-              }
-              maxLength={BOT_MEMORY_MAX_CHARS}
-              rows={3}
-              disabled={
-                draft.memoryScope === "global" ? globalMemoryDisabled : projectMemoryDisabled
-              }
-              placeholder={gt`What this Bot should remember across threads…`}
-              onChange={(event) => updateMemory(draft.memoryScope, event.target.value)}
-            />
-            {draft.memoryMode === "ephemeral" ? (
-              <p className="text-xs text-muted-foreground">
-                <T>
-                  Ephemeral Bots cannot store personal memory. Their SOUL still applies to every
-                  thread.
-                </T>
-              </p>
-            ) : null}
-            {!canEdit ? (
-              <p className="text-xs text-muted-foreground">
-                <T>You do not have permission to edit this Bot.</T>
-              </p>
             ) : null}
           </div>
+          {!canEdit ? (
+            <p className="text-xs text-muted-foreground">
+              <T>You do not have permission to edit this Bot.</T>
+            </p>
+          ) : null}
           {error ? (
             <p className="text-xs text-destructive-foreground" role="alert">
               {error}

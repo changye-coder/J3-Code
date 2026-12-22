@@ -17,6 +17,7 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import {
   Dialog,
   DialogDescription,
@@ -351,11 +352,6 @@ export function CollaborationModelProfilesSection({
     low: gt`Low`,
     payg: gt`Pay as you go`,
   } satisfies Record<CollaborationModelProfileCostTier, string>;
-  const slotLabels = {
-    light: gt({ context: "task size" })`Light`,
-    standard: gt`Standard`,
-    heavy: gt`Heavy`,
-  } satisfies Record<EffortSlot, string>;
   const searchSetting = setting("collaboration-model-profiles");
 
   const closeSession = (target: EditorSession) => {
@@ -428,16 +424,7 @@ export function CollaborationModelProfilesSection({
                     <T>Profile</T>
                   </TableHead>
                   <TableHead>
-                    <T>Recommended effort</T>
-                  </TableHead>
-                  <TableHead>
-                    <T>Strengths</T>
-                  </TableHead>
-                  <TableHead>
                     <T>Avoid for</T>
-                  </TableHead>
-                  <TableHead>
-                    <T>Note</T>
                   </TableHead>
                   <TableHead>
                     <span className="sr-only">
@@ -452,7 +439,7 @@ export function CollaborationModelProfilesSection({
                     key={row.kind === "configured" ? `configured:${row.key}` : `model:${row.key}`}
                   >
                     <TableCell>
-                      <div className="flex min-w-48 flex-col gap-1">
+                      <div className="flex min-w-44 flex-col gap-1">
                         <span className="font-medium text-foreground">
                           {row.kind === "configured"
                             ? (row.modelName ?? row.key)
@@ -487,50 +474,28 @@ export function CollaborationModelProfilesSection({
                     </TableCell>
                     <TableCell>
                       {row.kind === "configured" ? (
-                        <div className="flex flex-wrap gap-1">
-                          <Badge
-                            variant={row.profile.tier === "frontier" ? "info" : "secondary"}
-                            size="sm"
-                          >
-                            {tierLabels[row.profile.tier]}
-                          </Badge>
-                          <Badge variant="outline" size="sm">
-                            {costTierLabels[row.profile.costTier]}
-                          </Badge>
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap gap-1">
+                            <Badge
+                              variant={row.profile.tier === "frontier" ? "info" : "secondary"}
+                              size="sm"
+                            >
+                              {tierLabels[row.profile.tier]}
+                            </Badge>
+                            <Badge variant="outline" size="sm">
+                              {costTierLabels[row.profile.costTier]}
+                            </Badge>
+                          </div>
+                          {row.profile.note ? (
+                            <span className="max-w-72 truncate text-2xs text-muted-foreground">
+                              {row.profile.note}
+                            </span>
+                          ) : null}
                         </div>
                       ) : (
                         <Badge variant="outline" size="sm">
                           <T>Not configured</T>
                         </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {row.kind === "configured" ? (
-                        <div className="max-w-44 whitespace-normal text-muted-foreground">
-                          {EFFORT_SLOTS.flatMap((slot) => {
-                            const value = row.profile.recommendedEffort?.[slot];
-                            return value === undefined || value.length === 0
-                              ? []
-                              : [`${slotLabels[slot]} ${value}`];
-                          }).join(" · ") || "-"}
-                        </div>
-                      ) : (
-                        "-"
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {row.kind === "configured" ? (
-                        <div className="flex max-w-44 flex-wrap gap-1">
-                          {row.profile.strengths.length === 0
-                            ? "-"
-                            : row.profile.strengths.map((tag) => (
-                                <Badge key={tag} variant="secondary" size="sm">
-                                  {tag}
-                                </Badge>
-                              ))}
-                        </div>
-                      ) : (
-                        "-"
                       )}
                     </TableCell>
                     <TableCell>
@@ -547,11 +512,6 @@ export function CollaborationModelProfilesSection({
                       ) : (
                         "-"
                       )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="min-w-40 max-w-72 whitespace-normal text-muted-foreground">
-                        {row.kind === "configured" && row.profile.note ? row.profile.note : "-"}
-                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
@@ -694,6 +654,7 @@ function ProfileEditor({
   );
   const [strengthInput, setStrengthInput] = useState("");
   const [avoidInput, setAvoidInput] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const tierLabels = {
     frontier: gt`Frontier`,
     balanced: gt`Balanced`,
@@ -1129,211 +1090,6 @@ function ProfileEditor({
               </Select>
             </div>
           </div>
-          <div className="grid gap-2">
-            <div className="grid gap-0.5">
-              <Label>
-                <T>Recommended effort</T>
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                <T>Suggested reasoning effort for light, standard, and heavy tasks.</T>
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {EFFORT_SLOTS.map((slot) => {
-                const value = draft.effort[slot];
-                const options =
-                  value.length > 0 && !effortOptions.some((option) => option.id === value)
-                    ? [...effortOptions, { id: value, label: value }]
-                    : effortOptions;
-                return (
-                  <div key={slot} className="grid gap-1.5">
-                    <Label htmlFor={`${formId}-effort-${slot}`}>{slotLabels[slot]}</Label>
-                    {effortOptions.length > 0 ? (
-                      <Select
-                        value={value.length === 0 ? EFFORT_UNSET : value}
-                        disabled={controlsDisabled}
-                        onValueChange={(next) => {
-                          if (next === null) return;
-                          updateDraft({
-                            effort: {
-                              ...draft.effort,
-                              [slot]: next === EFFORT_UNSET ? "" : next,
-                            },
-                          });
-                        }}
-                      >
-                        <SelectTrigger
-                          id={`${formId}-effort-${slot}`}
-                          size="sm"
-                          aria-label={effortAccessibilityLabels[slot]}
-                        >
-                          <SelectValue>
-                            {value.length === 0 ? (
-                              <T>Not set</T>
-                            ) : (
-                              (options.find((option) => option.id === value)?.label ?? value)
-                            )}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup alignItemWithTrigger={false}>
-                          <SelectItem value={EFFORT_UNSET}>
-                            <T>Not set</T>
-                          </SelectItem>
-                          {options.map((option) => (
-                            <SelectItem key={option.id} value={option.id}>
-                              {option.label}
-                            </SelectItem>
-                          ))}
-                        </SelectPopup>
-                      </Select>
-                    ) : (
-                      <Input
-                        id={`${formId}-effort-${slot}`}
-                        aria-label={effortAccessibilityLabels[slot]}
-                        value={value}
-                        maxLength={MAX_EFFORT_LENGTH}
-                        disabled={controlsDisabled}
-                        placeholder={gt`low`}
-                        onChange={(event) =>
-                          updateDraft({
-                            effort: { ...draft.effort, [slot]: event.target.value },
-                          })
-                        }
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          <div className="grid gap-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor={strengthInputId}>
-                <T>Strengths</T>
-              </Label>
-              <span className="text-xs text-muted-foreground">
-                {draft.strengths.length}/{MAX_STRENGTHS}
-              </span>
-            </div>
-            {draft.strengths.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {draft.strengths.map((tag) => (
-                  <Button
-                    key={tag}
-                    size="micro"
-                    variant="secondary"
-                    disabled={controlsDisabled}
-                    aria-label={gt`Remove strength ${{ tag }}`}
-                    onClick={() => removeStrength(tag)}
-                  >
-                    {tag}
-                    <XIcon />
-                  </Button>
-                ))}
-              </div>
-            ) : null}
-            <div className="flex gap-1.5">
-              <Input
-                id={strengthInputId}
-                aria-label={gt`New strength`}
-                value={strengthInput}
-                maxLength={MAX_TAG_LENGTH}
-                disabled={controlsDisabled || draft.strengths.length >= MAX_STRENGTHS}
-                placeholder={gt`e.g. architecture`}
-                onChange={(event) => {
-                  if (!controlsDisabled) setStrengthInput(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    addStrength(strengthInput);
-                  }
-                }}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={controlsDisabled || !canAddStrength}
-                onClick={() => addStrength(strengthInput)}
-              >
-                <PlusIcon />
-                <T>Add strength</T>
-              </Button>
-            </div>
-          </div>
-          <div className="grid gap-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor={avoidInputId}>
-                <T>Avoid for</T>
-              </Label>
-              <span className="text-xs text-muted-foreground">
-                {draft.avoidFor.length}/{MAX_AVOID_FOR}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {AVOID_FOR_PRESETS.map((preset) => {
-                const active = draft.avoidFor.includes(preset);
-                const atMax = draft.avoidFor.length >= MAX_AVOID_FOR;
-                return (
-                  <Button
-                    key={preset}
-                    size="micro"
-                    variant={active ? "secondary" : "outline"}
-                    aria-pressed={active}
-                    disabled={controlsDisabled || (!active && atMax)}
-                    onClick={() => toggleAvoidPreset(preset)}
-                  >
-                    {preset}
-                  </Button>
-                );
-              })}
-            </div>
-            {customAvoidTags.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {customAvoidTags.map((tag) => (
-                  <Button
-                    key={tag}
-                    size="micro"
-                    variant="secondary"
-                    disabled={controlsDisabled}
-                    aria-label={gt`Remove avoid-for tag ${{ tag }}`}
-                    onClick={() => removeAvoid(tag)}
-                  >
-                    {tag}
-                    <XIcon />
-                  </Button>
-                ))}
-              </div>
-            ) : null}
-            <div className="flex gap-1.5">
-              <Input
-                id={avoidInputId}
-                aria-label={gt`New avoid-for tag`}
-                value={avoidInput}
-                maxLength={MAX_TAG_LENGTH}
-                disabled={controlsDisabled || draft.avoidFor.length >= MAX_AVOID_FOR}
-                placeholder={gt`e.g. planning`}
-                onChange={(event) => {
-                  if (!controlsDisabled) setAvoidInput(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    addAvoid(avoidInput);
-                  }
-                }}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={controlsDisabled || !canAddAvoid}
-                onClick={() => addAvoid(avoidInput)}
-              >
-                <PlusIcon />
-                <T>Add tag</T>
-              </Button>
-            </div>
-          </div>
           <div className="grid gap-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <Label htmlFor={noteInputId}>
@@ -1351,6 +1107,223 @@ function ProfileEditor({
               disabled={controlsDisabled}
               onChange={(event) => updateDraft({ note: event.target.value })}
             />
+          </div>
+          <div className="grid gap-3">
+            <CollapsibleSectionHeader
+              expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((open) => !open)}
+            >
+              <T>Advanced</T>
+            </CollapsibleSectionHeader>
+            {advancedOpen ? (
+              <div className="grid gap-4 rounded-lg border border-border/60 p-3">
+                <div className="grid gap-2">
+                  <div className="grid gap-0.5">
+                    <Label>
+                      <T>Recommended effort</T>
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      <T>Suggested reasoning effort for light, standard, and heavy tasks.</T>
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {EFFORT_SLOTS.map((slot) => {
+                      const value = draft.effort[slot];
+                      const options =
+                        value.length > 0 && !effortOptions.some((option) => option.id === value)
+                          ? [...effortOptions, { id: value, label: value }]
+                          : effortOptions;
+                      return (
+                        <div key={slot} className="grid gap-1.5">
+                          <Label htmlFor={`${formId}-effort-${slot}`}>{slotLabels[slot]}</Label>
+                          {effortOptions.length > 0 ? (
+                            <Select
+                              value={value.length === 0 ? EFFORT_UNSET : value}
+                              disabled={controlsDisabled}
+                              onValueChange={(next) => {
+                                if (next === null) return;
+                                updateDraft({
+                                  effort: {
+                                    ...draft.effort,
+                                    [slot]: next === EFFORT_UNSET ? "" : next,
+                                  },
+                                });
+                              }}
+                            >
+                              <SelectTrigger
+                                id={`${formId}-effort-${slot}`}
+                                size="sm"
+                                aria-label={effortAccessibilityLabels[slot]}
+                              >
+                                <SelectValue>
+                                  {value.length === 0 ? (
+                                    <T>Not set</T>
+                                  ) : (
+                                    (options.find((option) => option.id === value)?.label ?? value)
+                                  )}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup alignItemWithTrigger={false}>
+                                <SelectItem value={EFFORT_UNSET}>
+                                  <T>Not set</T>
+                                </SelectItem>
+                                {options.map((option) => (
+                                  <SelectItem key={option.id} value={option.id}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectPopup>
+                            </Select>
+                          ) : (
+                            <Input
+                              id={`${formId}-effort-${slot}`}
+                              aria-label={effortAccessibilityLabels[slot]}
+                              value={value}
+                              maxLength={MAX_EFFORT_LENGTH}
+                              disabled={controlsDisabled}
+                              placeholder={gt`low`}
+                              onChange={(event) =>
+                                updateDraft({
+                                  effort: { ...draft.effort, [slot]: event.target.value },
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="grid gap-1.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <Label htmlFor={strengthInputId}>
+                      <T>Strengths</T>
+                    </Label>
+                    <span className="text-xs text-muted-foreground">
+                      {draft.strengths.length}/{MAX_STRENGTHS}
+                    </span>
+                  </div>
+                  {draft.strengths.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {draft.strengths.map((tag) => (
+                        <Button
+                          key={tag}
+                          size="micro"
+                          variant="secondary"
+                          disabled={controlsDisabled}
+                          aria-label={gt`Remove strength ${{ tag }}`}
+                          onClick={() => removeStrength(tag)}
+                        >
+                          {tag}
+                          <XIcon />
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="flex gap-1.5">
+                    <Input
+                      id={strengthInputId}
+                      aria-label={gt`New strength`}
+                      value={strengthInput}
+                      maxLength={MAX_TAG_LENGTH}
+                      disabled={controlsDisabled || draft.strengths.length >= MAX_STRENGTHS}
+                      placeholder={gt`e.g. architecture`}
+                      onChange={(event) => {
+                        if (!controlsDisabled) setStrengthInput(event.target.value);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          addStrength(strengthInput);
+                        }
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={controlsDisabled || !canAddStrength}
+                      onClick={() => addStrength(strengthInput)}
+                    >
+                      <PlusIcon />
+                      <T>Add strength</T>
+                    </Button>
+                  </div>
+                </div>
+                <div className="grid gap-1.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <Label htmlFor={avoidInputId}>
+                      <T>Avoid for</T>
+                    </Label>
+                    <span className="text-xs text-muted-foreground">
+                      {draft.avoidFor.length}/{MAX_AVOID_FOR}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {AVOID_FOR_PRESETS.map((preset) => {
+                      const active = draft.avoidFor.includes(preset);
+                      const atMax = draft.avoidFor.length >= MAX_AVOID_FOR;
+                      return (
+                        <Button
+                          key={preset}
+                          size="micro"
+                          variant={active ? "secondary" : "outline"}
+                          aria-pressed={active}
+                          disabled={controlsDisabled || (!active && atMax)}
+                          onClick={() => toggleAvoidPreset(preset)}
+                        >
+                          {preset}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  {customAvoidTags.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {customAvoidTags.map((tag) => (
+                        <Button
+                          key={tag}
+                          size="micro"
+                          variant="secondary"
+                          disabled={controlsDisabled}
+                          aria-label={gt`Remove avoid-for tag ${{ tag }}`}
+                          onClick={() => removeAvoid(tag)}
+                        >
+                          {tag}
+                          <XIcon />
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="flex gap-1.5">
+                    <Input
+                      id={avoidInputId}
+                      aria-label={gt`New avoid-for tag`}
+                      value={avoidInput}
+                      maxLength={MAX_TAG_LENGTH}
+                      disabled={controlsDisabled || draft.avoidFor.length >= MAX_AVOID_FOR}
+                      placeholder={gt`e.g. planning`}
+                      onChange={(event) => {
+                        if (!controlsDisabled) setAvoidInput(event.target.value);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          addAvoid(avoidInput);
+                        }
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={controlsDisabled || !canAddAvoid}
+                      onClick={() => addAvoid(avoidInput)}
+                    >
+                      <PlusIcon />
+                      <T>Add tag</T>
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         </form>
       </DialogPanel>

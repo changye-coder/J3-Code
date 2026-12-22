@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
+import { useState } from "react";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { getAppModelOptionsForInstance } from "../../modelSelection";
 import {
@@ -22,7 +23,9 @@ import { COLLABORATION_POLICY_COPY } from "../collaborationPolicyCopy";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Button } from "../ui/button";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { CollaborationBotsSection } from "./CollaborationBotsSection";
 import { CollaborationModelProfilesSection } from "./CollaborationModelProfilesSection";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -35,6 +38,11 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 
 const WORKER_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const ADVANCED_COLLABORATION_SETTING_HASHES = new Set([
+  "#collaboration-dispatch-strategy",
+  "#collaboration-quota-routing",
+  "#collaboration-max-concurrent-workers",
+]);
 
 export function CollaborationSettingsPanel() {
   const { environment } = useSettingsScope();
@@ -68,6 +76,11 @@ function CollaborationSettings({
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const providers = useEnvironmentProviders().get(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      ADVANCED_COLLABORATION_SETTING_HASHES.has(window.location.hash),
+  );
   const entries = applyProviderInstanceSettings(
     deriveProviderInstanceEntries(providers ?? []),
     settings,
@@ -150,6 +163,21 @@ function CollaborationSettings({
   return (
     <>
       <SettingsSection title={gt`Collaboration`}>
+        <SettingsRow
+          id="collaboration-bot-mode"
+          title={gt`Bot mode`}
+          serverScoped
+          managedPaths={["botModeEnabled"]}
+          description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
+          control={
+            <Switch
+              checked={settings.botModeEnabled === true}
+              disabled={!canWrite}
+              aria-label={gt`Bot mode`}
+              onCheckedChange={(checked) => updateSettings({ botModeEnabled: Boolean(checked) })}
+            />
+          }
+        />
         <SettingsRow
           {...setting("collaboration-default-planner")}
           serverScoped
@@ -267,101 +295,114 @@ function CollaborationSettings({
             </Select>
           }
         />
-        <SettingsRow
-          {...setting("collaboration-dispatch-strategy")}
-          serverScoped
-          managedPaths={["collaboration.dispatchStrategy"]}
-          description={
-            <T>
-              Controls whether the coordinator picks worker models and effort by task fit or
-              defaults to the configured worker.
-            </T>
-          }
-          control={
-            <Select
-              value={dispatchStrategy}
-              disabled={!canWrite}
-              onValueChange={(strategy) => {
-                if (strategy !== null)
-                  updateSettings({ collaboration: { dispatchStrategy: strategy } });
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`Dispatch strategy`}>
-                <SelectValue>{dispatchStrategyLabels[dispatchStrategy]}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {CollaborationDispatchStrategy.literals.map((strategy) => (
-                  <SelectItem key={strategy} value={strategy}>
-                    {dispatchStrategyLabels[strategy]}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <SettingsRow
-          {...setting("collaboration-quota-routing")}
-          serverScoped
-          managedPaths={["collaboration.quotaRouting"]}
-          description={
-            <T>
-              Balances delegated tasks across multiple accounts for the same model based on
-              remaining quota.
-            </T>
-          }
-          control={
-            <Select
-              value={quotaRouting}
-              disabled={!canWrite}
-              onValueChange={(routing) => {
-                if (routing !== null) updateSettings({ collaboration: { quotaRouting: routing } });
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`Quota routing`}>
-                <SelectValue>{quotaRoutingLabels[quotaRouting]}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {CollaborationQuotaRouting.literals.map((routing) => (
-                  <SelectItem key={routing} value={routing}>
-                    {quotaRoutingLabels[routing]}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <SettingsRow
-          {...setting("collaboration-max-concurrent-workers")}
-          serverScoped
-          managedPaths={["collaboration.maxConcurrentWorkers"]}
-          description={
-            <T>Soft cap on how many delegated workers the coordinator runs in parallel.</T>
-          }
-          control={
-            <Select
-              value={String(maxConcurrentWorkers)}
-              disabled={!canWrite}
-              onValueChange={(value) => {
-                if (value !== null) {
-                  updateSettings({
-                    collaboration: { maxConcurrentWorkers: Number(value) },
-                  });
-                }
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`Max concurrent workers`}>
-                <SelectValue>{String(maxConcurrentWorkers)}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {WORKER_COUNT_OPTIONS.map((count) => (
-                  <SelectItem key={count} value={String(count)}>
-                    {String(count)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
+        <div className="px-3 py-1.5">
+          <CollapsibleSectionHeader
+            expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((open) => !open)}
+          >
+            <T>Advanced</T>
+          </CollapsibleSectionHeader>
+        </div>
+        {advancedOpen ? (
+          <>
+            <SettingsRow
+              {...setting("collaboration-dispatch-strategy")}
+              serverScoped
+              managedPaths={["collaboration.dispatchStrategy"]}
+              description={
+                <T>
+                  Controls whether the coordinator picks worker models and effort by task fit or
+                  defaults to the configured worker.
+                </T>
+              }
+              control={
+                <Select
+                  value={dispatchStrategy}
+                  disabled={!canWrite}
+                  onValueChange={(strategy) => {
+                    if (strategy !== null)
+                      updateSettings({ collaboration: { dispatchStrategy: strategy } });
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Dispatch strategy`}>
+                    <SelectValue>{dispatchStrategyLabels[dispatchStrategy]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {CollaborationDispatchStrategy.literals.map((strategy) => (
+                      <SelectItem key={strategy} value={strategy}>
+                        {dispatchStrategyLabels[strategy]}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+            <SettingsRow
+              {...setting("collaboration-quota-routing")}
+              serverScoped
+              managedPaths={["collaboration.quotaRouting"]}
+              description={
+                <T>
+                  Balances delegated tasks across multiple accounts for the same model based on
+                  remaining quota.
+                </T>
+              }
+              control={
+                <Select
+                  value={quotaRouting}
+                  disabled={!canWrite}
+                  onValueChange={(routing) => {
+                    if (routing !== null)
+                      updateSettings({ collaboration: { quotaRouting: routing } });
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Quota routing`}>
+                    <SelectValue>{quotaRoutingLabels[quotaRouting]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {CollaborationQuotaRouting.literals.map((routing) => (
+                      <SelectItem key={routing} value={routing}>
+                        {quotaRoutingLabels[routing]}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+            <SettingsRow
+              {...setting("collaboration-max-concurrent-workers")}
+              serverScoped
+              managedPaths={["collaboration.maxConcurrentWorkers"]}
+              description={
+                <T>Soft cap on how many delegated workers the coordinator runs in parallel.</T>
+              }
+              control={
+                <Select
+                  value={String(maxConcurrentWorkers)}
+                  disabled={!canWrite}
+                  onValueChange={(value) => {
+                    if (value !== null) {
+                      updateSettings({
+                        collaboration: { maxConcurrentWorkers: Number(value) },
+                      });
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Max concurrent workers`}>
+                    <SelectValue>{String(maxConcurrentWorkers)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {WORKER_COUNT_OPTIONS.map((count) => (
+                      <SelectItem key={count} value={String(count)}>
+                        {String(count)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          </>
+        ) : null}
       </SettingsSection>
       <CollaborationModelProfilesSection
         environmentId={environmentId}
