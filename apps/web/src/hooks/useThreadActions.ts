@@ -517,31 +517,26 @@ export function useThreadActions() {
       return archiveThread(threadRef, opts);
     }
     const localApi = readLocalApi();
-    if (localApi) {
-      const hasActiveWorktree = thread.worktreePath !== null;
-      const project = readProjects().find(
-        (candidate) =>
-          candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
-      );
-      const statusCwd = thread.worktreePath ?? project?.workspaceRoot ?? null;
-      let hasUncommittedChanges = false;
-      if (statusCwd !== null) {
-        const statusResult = await readLocalVcsStatus({
-          environmentId: threadRef.environmentId,
-          input: { cwd: statusCwd, omitResult: false },
-        });
-        hasUncommittedChanges =
-          statusResult._tag === "Success" &&
-          !("omitted" in statusResult.value) &&
-          statusResult.value.hasWorkingTreeChanges;
-      }
-      if (hasActiveWorktree || hasUncommittedChanges) {
+    if (localApi && thread.worktreePath !== null) {
+      const statusResult = await readLocalVcsStatus({
+        environmentId: threadRef.environmentId,
+        input: { cwd: thread.worktreePath, omitResult: false },
+      });
+      const status =
+        statusResult._tag === "Success" &&
+        !("omitted" in statusResult.value) &&
+        statusResult.value.isRepo
+          ? statusResult.value
+          : null;
+      const hasUncommittedChanges = status?.hasWorkingTreeChanges === true;
+      const hasUnpushedCommits = (status?.aheadCount ?? 0) > 0;
+      if (hasUncommittedChanges || hasUnpushedCommits) {
         const warning =
-          hasActiveWorktree && hasUncommittedChanges
-            ? m(msg("This thread has an active worktree and uncommitted changes."))
+          hasUncommittedChanges && hasUnpushedCommits
+            ? m(msg("This thread's worktree has uncommitted changes and unpushed commits."))
             : hasUncommittedChanges
-              ? m(msg("This thread has uncommitted changes."))
-              : m(msg("This thread has an active worktree."));
+              ? m(msg("This thread's worktree has uncommitted changes."))
+              : m(msg("This thread's worktree has unpushed commits."));
         const confirmed = await settlePromise(() =>
           localApi.dialogs.confirm(
             [m(msg`Archive thread "${{ title: thread.title }}"?`), warning].join("\n"),
