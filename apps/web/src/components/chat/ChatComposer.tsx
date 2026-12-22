@@ -1392,7 +1392,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !getModelDisabledReason(plannerEntry.instanceId, plannerOption.slug)
       ? defaultPlanner
       : null;
-  const hasStartedThread = threadHasStarted(activeThread);
 
   function applyCollaborationPlanner() {
     if (!availablePlanner || isHomeChat) return;
@@ -1404,9 +1403,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   function handleInteractionModeChange(mode: ProviderInteractionMode) {
     if (mode === interactionMode) return;
     useComposerDraftStore.getState().setInteractionMode(composerDraftTarget, mode);
-    if (mode === "collaborate" && !hasStartedThread && !isHomeChat) {
-      applyCollaborationPlanner();
-    }
   }
   const handleInteractionModeChangeStable = useStableCallback(handleInteractionModeChange);
   const applyCollaborationPlannerStable = useStableCallback(applyCollaborationPlanner);
@@ -3477,8 +3473,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         defaultWorker={settings.collaboration.defaultWorker?.modelSelection ?? null}
         plannerSwitch={
           !isHomeChat &&
-          routeKind === "server" &&
-          hasStartedThread &&
           availablePlanner &&
           !modelSelectionsEqual(availablePlanner, selectedModelSelection) &&
           plannerOption

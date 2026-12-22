@@ -373,6 +373,15 @@ export function ComposerControlsBar(props: {
           onPolicyChange: props.onCollaborationPolicyChange,
         }}
       />
+      {interactionMode === "collaborate" && props.plannerSwitch ? (
+        <ComposerControl
+          size={controlSize}
+          onClick={props.plannerSwitch.onSelect}
+          className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+        >
+          {gt`Switch to ${{ model: props.plannerSwitch.name }}`}
+        </ComposerControl>
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {
