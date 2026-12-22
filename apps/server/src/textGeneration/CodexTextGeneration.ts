@@ -14,6 +14,7 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -443,24 +444,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       concurrency: "unbounded",
     }).pipe(Effect.asVoid);
 
-    return yield* Effect.gen(function* () {
-      yield* runCodexCommand().pipe(
-        Effect.scoped,
-        Effect.timeoutOption(investigate?.timeoutMs ?? CODEX_TIMEOUT_MS),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
-              ),
-            onSome: () => Effect.void,
-          }),
-        ),
-      );
-
-      const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
-
-      return yield* fileSystem.readFileString(outputPath).pipe(
+    const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
+    const readAndDecodeOutput = () =>
+      fileSystem.readFileString(outputPath).pipe(
         Effect.mapError(
           (cause) =>
             new TextGenerationError({
@@ -469,19 +455,58 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               cause,
             }),
         ),
-        Effect.flatMap(decodeOutput),
-        Effect.catchTags({
-          SchemaError: (cause) =>
-            Effect.fail(
+        Effect.flatMap((raw) => {
+          const trimmed = raw.trim();
+          if (trimmed.length === 0) {
+            return Effect.fail(
               new TextGenerationError({
                 operation,
-                detail: "Codex returned invalid structured output.",
-                cause,
+                detail: "Codex returned empty structured output.",
               }),
-            ),
+            );
+          }
+          return decodeOutput(extractJsonObject(trimmed)).pipe(
+            Effect.catchTags({
+              SchemaError: (cause) =>
+                Effect.fail(
+                  new TextGenerationError({
+                    operation,
+                    detail: "Codex returned invalid structured output.",
+                    cause,
+                  }),
+                ),
+            }),
+          );
         }),
       );
-    }).pipe(Effect.ensuring(cleanup));
+
+    const runAttempt = () =>
+      runCodexCommand().pipe(
+        Effect.scoped,
+        Effect.timeoutOption(investigate?.timeoutMs ?? CODEX_TIMEOUT_MS),
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Effect.fail(
+                new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
+              ),
+            onSome: () => readAndDecodeOutput(),
+          }),
+        ),
+      );
+
+    return yield* runAttempt().pipe(
+      Effect.catchIf(
+        (error) =>
+          error.detail === "Codex returned empty structured output." ||
+          error.detail === "Codex returned invalid structured output.",
+        () =>
+          fileSystem
+            .writeFileString(outputPath, "")
+            .pipe(Effect.ignore, Effect.andThen(runAttempt())),
+      ),
+      Effect.ensuring(cleanup),
+    );
   });
 
   return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
