@@ -760,7 +760,13 @@ export function SkillManagerDialog(props: {
 
   return (
     <>
-      <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <Dialog
+        open={props.open}
+        onOpenChange={(nextOpen) => {
+          if (isMutating && !nextOpen) return;
+          props.onOpenChange(nextOpen);
+        }}
+      >
         <DialogPopup className="max-w-2xl">
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pe-8">

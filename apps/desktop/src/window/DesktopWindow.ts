@@ -138,6 +138,7 @@ export class DesktopWindow extends Context.Service<
   {
     readonly createMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly ensureMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
+    readonly revealMain: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly revealOrCreateMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly activate: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
@@ -438,7 +439,8 @@ export const make = Effect.gen(function* () {
       yield* pendingReveal;
       return;
     }
-    const wasHidden = !window.isDestroyed() && !window.isVisible();
+    const wasHiddenOrMinimized =
+      !window.isDestroyed() && (!window.isVisible() || window.isMinimized());
     const gpuResetWhileHidden = gpuResetWindows.delete(window);
     yield* electronWindow.reveal(window);
     if (window.isDestroyed() || window.webContents.isDestroyed()) return;
@@ -451,7 +453,7 @@ export const make = Effect.gen(function* () {
       mainWindowRecoveries.get(window)?.();
       return;
     }
-    if (wasHidden && environment.platform === "win32") {
+    if (wasHiddenOrMinimized && environment.platform === "win32") {
       window.webContents.invalidate();
     }
   });
@@ -498,7 +500,7 @@ export const make = Effect.gen(function* () {
           if (Option.isNone(main)) return;
           const target = main.value;
           if (target.isDestroyed() || target.webContents.isDestroyed()) return;
-          if (!target.isVisible()) {
+          if (!target.isVisible() || target.isMinimized()) {
             gpuResetWindows.add(target);
             return;
           }
@@ -589,6 +591,7 @@ export const make = Effect.gen(function* () {
     }
 
     pendingMainReveals.set(window, Effect.void);
+    holdBackgroundThrottlingOff(window.webContents, "initial-paint", true);
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
       window.setAutoHideCursor(false);
@@ -1100,7 +1103,6 @@ export const make = Effect.gen(function* () {
     let developmentLoadRetryIndex = 0;
     let developmentLoadRetryFiber: Fiber.Fiber<void, never> | undefined;
     let rendererRecoveryTimestamps: number[] = [];
-    let throttlingSuspendedForRecovery = false;
     const clearDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber === undefined) {
         return;
@@ -1119,8 +1121,7 @@ export const make = Effect.gen(function* () {
       if (window.isDestroyed() || window.webContents.isDestroyed()) {
         return;
       }
-      throttlingSuspendedForRecovery = true;
-      window.webContents.setBackgroundThrottling(false);
+      holdBackgroundThrottlingOff(window.webContents, "recovery-reload", true);
       loadApplication();
     };
     mainWindowRecoveries.set(window, reloadForRecovery);
@@ -1162,9 +1163,8 @@ export const make = Effect.gen(function* () {
       }
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
-      if (throttlingSuspendedForRecovery && firstRevealComplete) {
-        throttlingSuspendedForRecovery = false;
-        window.webContents.setBackgroundThrottling(true);
+      if (!window.webContents.isDestroyed()) {
+        holdBackgroundThrottlingOff(window.webContents, "recovery-reload", false);
       }
       if (environment.platform === "darwin") syncMacosWindowButtons(window);
     });
@@ -1184,6 +1184,9 @@ export const make = Effect.gen(function* () {
           })
             ? scheduleDevelopmentLoadRetry()
             : undefined;
+        if (errorCode !== -3 && retryInMs === undefined && !window.webContents.isDestroyed()) {
+          holdBackgroundThrottlingOff(window.webContents, "recovery-reload", false);
+        }
         void runPromise(
           logWindowWarning("main window failed to load", {
             errorCode,
@@ -1258,7 +1261,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
-      window.webContents.setBackgroundThrottling(true);
+      holdBackgroundThrottlingOff(window.webContents, "initial-paint", false);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
@@ -1446,6 +1449,7 @@ export const make = Effect.gen(function* () {
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
+    revealMain,
     revealOrCreateMain,
     prepareCaptureReveal: Effect.gen(function* () {
       const existingWindow = yield* currentMainWindow;

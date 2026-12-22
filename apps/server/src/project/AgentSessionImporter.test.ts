@@ -281,6 +281,16 @@ const makeImporter = Effect.fn(function* (
                     (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
                   ),
                 ),
+            getThreadLinkMetadata: (threadIds) =>
+              projections.getThreadLinkMetadata(threadIds).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new Orchestrator.OrchestratorProjectionError({
+                      threadId: threadIds[0] ?? ThreadId.make("unknown"),
+                      cause,
+                    }),
+                ),
+              ),
           }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)(
             getAdapter === undefined ? {} : { get: getAdapter },
@@ -1192,6 +1202,16 @@ describe("AgentSessionImporter Antigravity", () => {
                       (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
                     ),
                   ),
+              getThreadLinkMetadata: (threadIds) =>
+                projections.getThreadLinkMetadata(threadIds).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new Orchestrator.OrchestratorProjectionError({
+                        threadId: threadIds[0] ?? ThreadId.make("unknown"),
+                        cause,
+                      }),
+                  ),
+                ),
             }),
             Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
               get: () => Effect.die("unexpected ProviderAdapterRegistry.get"),

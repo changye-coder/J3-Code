@@ -15,6 +15,8 @@ import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme, type Theme } from "../../ui/theme.ts";
 
+const BOTS_SECTION_LABEL = msg({ context: "sidebar section" })`Bots`;
+
 const SHELF_LABELS = {
   working: msg({ context: "thread list section" })`Working`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
@@ -24,6 +26,156 @@ const SHELF_LABELS = {
 // apps/mobile's sidebar pane: an 8 pt list gutter plus 0.75 rem (10.5 pt) of row padding.
 const SIDEBAR_EDGE_INSET = 18.5;
 export const SHELF_MIN_HEIGHT = 32;
+
+/** Collapsible header for Labs Bots on Nitro Home. */
+export function BotsSectionHeader(props: {
+  readonly expanded: boolean;
+  readonly attentionCount: number;
+  readonly activeWorkCount: number;
+  readonly onToggle: () => void;
+  readonly sidebarPane?: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const color = props.sidebarPane === true ? theme.drawerForegroundMuted : theme.muted;
+  return (
+    <Pressable
+      onPress={props.onToggle}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: 36,
+        paddingLeft: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
+        paddingRight: props.sidebarPane === true ? SIDEBAR_EDGE_INSET : 20,
+        marginTop: 4,
+      }}
+    >
+      <Icon name="cpu" size={14} color={color} />
+      <Text
+        fontSize={13}
+        fontWeight="medium"
+        color={color}
+        numberOfLines={1}
+        iosRenderer="core-text"
+        layout={{ flex: 1 }}
+      >
+        {m(BOTS_SECTION_LABEL)}
+      </Text>
+      {props.attentionCount > 0 ? (
+        <View
+          layout={{ width: 6, height: 6 }}
+          style={{ background: theme.warningForeground, cornerRadius: 3 }}
+        />
+      ) : null}
+      {props.activeWorkCount > 0 ? (
+        <View
+          layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
+          style={{ background: theme.subtle, cornerRadius: 999 }}
+        >
+          <Text fontSize={11} fontWeight="medium" color={color}>
+            {String(props.activeWorkCount)}
+          </Text>
+        </View>
+      ) : null}
+      <Icon name={props.expanded ? "chevron.down" : "chevron.right"} size={12} color={color} />
+    </Pressable>
+  );
+}
+
+/** Compact entry row opening a formal Bot's Home Chat from Nitro Home. */
+export function BotHomeRow(props: {
+  readonly name: string;
+  readonly role: string;
+  readonly badgeText: string | null;
+  readonly environmentLabel: string | null;
+  readonly attentionCount: number;
+  readonly activeWorkCount: number;
+  readonly selected: boolean;
+  readonly pending: boolean;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+  readonly sidebarPane?: boolean;
+}) {
+  const theme = useTheme();
+  const sidebarPane = props.sidebarPane === true;
+  const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
+  const mutedColor = sidebarPane ? theme.drawerForegroundMuted : theme.muted;
+  const chipLabel =
+    props.badgeText?.trim() || Array.from(props.name.trim())[0]?.toLocaleUpperCase() || "B";
+  const subtitle = [props.role.trim() || null, props.environmentLabel].filter(Boolean).join(" · ");
+  return (
+    <Pressable
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 44,
+        marginLeft: sidebarPane ? 8 : 12,
+        marginRight: sidebarPane ? 8 : 12,
+        paddingLeft: 10,
+        paddingRight: 10,
+        paddingTop: 6,
+        paddingBottom: 6,
+      }}
+      style={{
+        background: props.selected ? (sidebarPane ? theme.splitSelection : theme.card) : undefined,
+        cornerRadius: 12,
+        ...(props.disabled && !props.pending ? { opacity: 0.6 } : {}),
+      }}
+    >
+      <View
+        layout={{ width: 26, height: 26, alignItems: "center", justifyContent: "center" }}
+        style={{ background: theme.subtle, cornerRadius: 13 }}
+      >
+        <Text fontSize={12} fontWeight="semibold" color={titleColor} numberOfLines={1}>
+          {chipLabel}
+        </Text>
+      </View>
+      <View layout={{ flex: 1, minWidth: 0 }}>
+        <Text
+          fontSize={15}
+          fontWeight={props.selected ? "semibold" : "medium"}
+          color={titleColor}
+          numberOfLines={1}
+          iosRenderer="label"
+        >
+          {props.name}
+        </Text>
+        {subtitle !== "" ? (
+          <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {props.pending ? (
+        <ActivityIndicator />
+      ) : (
+        <>
+          {props.attentionCount > 0 ? (
+            <View
+              layout={{ width: 6, height: 6 }}
+              style={{ background: theme.warningForeground, cornerRadius: 3 }}
+            />
+          ) : null}
+          {props.activeWorkCount > 0 ? (
+            <View
+              layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
+              style={{ background: theme.subtle, cornerRadius: 999 }}
+            >
+              <Text fontSize={11} fontWeight="medium" color={mutedColor}>
+                {String(props.activeWorkCount)}
+              </Text>
+            </View>
+          ) : null}
+        </>
+      )}
+    </Pressable>
+  );
+}
 
 /** apps/mobile's ThreadListV2ShelfHeader: a label, the shelf's count, and a disclosure chevron. */
 export function ShelfHeader(props: {

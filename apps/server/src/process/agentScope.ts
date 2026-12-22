@@ -22,7 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import { windowsKillJob } from "./windowsJob.ts";
+import { windowsKillJob, type WindowsKillJobOptions } from "./windowsJob.ts";
 
 const AGENT_SLICE = "app-t3code-agents.slice";
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
@@ -102,28 +102,63 @@ const STOPPING_POLL_ATTEMPTS = 20;
 const CLEAR_FAILED_INTERVAL = "1 second";
 const CLEAR_FAILED_ATTEMPTS = 120;
 const MAX_TRACKED_THREADS = 500;
+const MAX_WINDOWS_TRACKED_UNITS = 512;
 
 const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
 
+const trimOldest = <K>(collection: Map<K, unknown> | Set<K>, limit: number) => {
+  while (collection.size > limit) {
+    const oldest = collection.keys().next();
+    if (oldest.done) break;
+    collection.delete(oldest.value);
+  }
+};
+
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
-function makeWindows(): AgentScopeShape {
+export function makeWindows(
+  createKillJob: (
+    pid: number,
+    options?: WindowsKillJobOptions,
+  ) => (() => void) | undefined = windowsKillJob,
+): AgentScopeShape {
   const endJobByUnit = new Map<string, () => void>();
+  const optionsByUnit = new Map<string, WindowsKillJobOptions>();
+  const stoppedUnits = new Set<string>();
   return {
     ...AgentScope.defaultValue(),
-    wrap: ({ command, args, name }) =>
-      Effect.sync(() => ({ command, args, unit: unitName(name, "job") })),
+    wrap: ({ command, args, name, survivesRestart }) =>
+      Effect.sync(() => {
+        const unit = unitName(name, "job");
+        // hold() attaches after spawn(), so always scan descendants to capture early-spawned children.
+        optionsByUnit.set(unit, {
+          killOnClose: survivesRestart !== true,
+          scanDescendants: true,
+        });
+        trimOldest(optionsByUnit, MAX_WINDOWS_TRACKED_UNITS);
+        return { command, args, unit };
+      }),
     hold: (unit, pid) =>
       Effect.sync(() => {
+        const options = optionsByUnit.get(unit);
+        optionsByUnit.delete(unit);
+        if (stoppedUnits.delete(unit)) return;
         if (endJobByUnit.has(unit)) return;
-        const endJob = windowsKillJob(pid);
+        const endJob = createKillJob(pid, options);
         if (endJob !== undefined) endJobByUnit.set(unit, endJob);
       }),
     stop: (unit) =>
       Effect.sync(() => {
+        optionsByUnit.delete(unit);
         const endJob = endJobByUnit.get(unit);
-        endJobByUnit.delete(unit);
-        endJob?.();
+        if (endJob !== undefined) {
+          endJobByUnit.delete(unit);
+          endJob();
+          return;
+        }
+        // Fast-exit race: stop() can arrive before an async hold() fiber runs.
+        stoppedUnits.add(unit);
+        trimOldest(stoppedUnits, MAX_WINDOWS_TRACKED_UNITS);
       }),
   };
 }

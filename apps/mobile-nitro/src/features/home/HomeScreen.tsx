@@ -1,4 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -62,6 +68,7 @@ import {
   withoutSidebarRowItem,
 } from "@t3tools/client-runtime/thread-row-layout";
 import {
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ProjectId,
@@ -99,10 +106,14 @@ import {
   markLiveThreadShellSubmitted,
 } from "../../platform/startupTrace.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { botHomeEnvironment } from "../../state/botHome.ts";
 import { beginNewChat, selectNewChatProject } from "../../state/newChat.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { readEnvironmentScope } from "../../state/server.ts";
 import {
   environmentOperateScopesAtom,
+  environmentServerConfigsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
   useDeadlinePassed,
@@ -135,7 +146,13 @@ import {
   NavigationBar,
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { alert, impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import {
+  deriveHomeBotEntries,
+  homeBotEntriesSpanMultipleEnvironments,
+  homeBotEnvironmentIds,
+  type NitroHomeBotEntry,
+} from "./homeBots.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -154,6 +171,8 @@ import {
 import { PendingTaskRow } from "./PendingTaskRow.tsx";
 import { useScreenSize } from "../thread/embedWidth.ts";
 import {
+  BotHomeRow,
+  BotsSectionHeader,
   HomeEmptyState,
   ListEmptyCard,
   ProjectFolderHeader,
@@ -190,6 +209,27 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 type Rows = {
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
+  botsHeader: {
+    readonly expanded: boolean;
+    readonly attentionCount: number;
+    readonly activeWorkCount: number;
+    readonly onToggle: () => void;
+    readonly sidebarPane: boolean;
+  };
+  botRow: {
+    readonly homeThreadId: NitroHomeBotEntry["item"]["homeThreadId"];
+    readonly name: string;
+    readonly role: string;
+    readonly badgeText: string | null;
+    readonly environmentLabel: string | null;
+    readonly attentionCount: number;
+    readonly activeWorkCount: number;
+    readonly selected: boolean;
+    readonly pending: boolean;
+    readonly disabled: boolean;
+    readonly onPress: () => void;
+    readonly sidebarPane: boolean;
+  };
   thread: ThreadRowData;
   threadSlim: ThreadRowData;
   pending: {
@@ -239,6 +279,8 @@ const SHELF_PREFERENCE = {
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
+  botsHeader: ({ item }) => <BotsSectionHeader {...item.data} />,
+  botRow: ({ item }) => <BotHomeRow {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadSlim: ({ item }) => <ThreadListRow {...item.data} />,
   pending: ({ item }) => (
@@ -321,6 +363,8 @@ function measureChatRows(
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
     chips: measured("chips"),
+    botsHeader: measured("botsHeader"),
+    botRow: measured("botRow"),
     thread: measured("thread"),
     threadSlim: measured("threadSlim"),
     pending: measured("pending"),
@@ -347,6 +391,23 @@ const sameThreadRow = (left: { data: ThreadRowData }, right: { data: ThreadRowDa
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
+  botsHeader: (left, right) =>
+    left.data.expanded === right.data.expanded &&
+    left.data.attentionCount === right.data.attentionCount &&
+    left.data.activeWorkCount === right.data.activeWorkCount &&
+    left.data.sidebarPane === right.data.sidebarPane,
+  botRow: (left, right) =>
+    left.data.homeThreadId === right.data.homeThreadId &&
+    left.data.name === right.data.name &&
+    left.data.role === right.data.role &&
+    left.data.badgeText === right.data.badgeText &&
+    left.data.environmentLabel === right.data.environmentLabel &&
+    left.data.attentionCount === right.data.attentionCount &&
+    left.data.activeWorkCount === right.data.activeWorkCount &&
+    left.data.selected === right.data.selected &&
+    left.data.pending === right.data.pending &&
+    left.data.disabled === right.data.disabled &&
+    left.data.sidebarPane === right.data.sidebarPane,
   thread: sameThreadRow,
   threadSlim: sameThreadRow,
   pending: (left, right) =>
@@ -548,15 +609,17 @@ function ChatsContent() {
       : steadyNavigationThreadShellsAtom,
   );
   const launching = useAtomValue(launchingChatsAtom);
+  const allThreads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
   const threads = useMemo(
-    () => withLaunchingThreads(shells, launching).filter((thread) => !isBotHomeChatThread(thread)),
-    [shells, launching],
+    () => allThreads.filter((thread) => !isBotHomeChatThread(thread)),
+    [allThreads],
   );
   const allPendingTasks = useAtomValue(pendingTasksAtom);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const workspaceState = useAtomValue(workspaceStateAtom);
   const environments = useAtomValue(workspaceConnections.environmentsAtom);
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const operateScopes = useAtomValue(environmentOperateScopesAtom);
   const preferences = useAtomValue(preferencesAtom);
@@ -1190,6 +1253,98 @@ function ChatsContent() {
     [],
   );
 
+  const [botsExpanded, setBotsExpanded] = useState(true);
+  const toggleBotsExpanded = useCallback(() => setBotsExpanded((value) => !value), []);
+  const botOpenInFlightRef = useRef<Set<string>>(new Set());
+  const latestBotOpenRequestRef = useRef(0);
+  const botOpenFilterRef = useRef(environmentFilter);
+  const [pendingBotKeys, setPendingBotKeys] = useState<ReadonlySet<string>>(() => new Set());
+  useLayoutEffect(() => {
+    if (botOpenFilterRef.current !== environmentFilter) {
+      botOpenFilterRef.current = environmentFilter;
+      latestBotOpenRequestRef.current += 1;
+    }
+  }, [environmentFilter]);
+  useLayoutEffect(
+    () => () => {
+      latestBotOpenRequestRef.current += 1;
+    },
+    [],
+  );
+  const botEnvironmentIds = useMemo(
+    () =>
+      homeBotEnvironmentIds(
+        environments,
+        serverConfigs,
+        environmentFilter === "all" ? null : environmentFilter,
+      ),
+    [environments, serverConfigs, environmentFilter],
+  );
+  const botEntries = useMemo(
+    () =>
+      searching || botEnvironmentIds.length === 0
+        ? []
+        : deriveHomeBotEntries({
+            environmentIds: botEnvironmentIds,
+            serverConfigs,
+            threadShells: allThreads,
+            projects,
+          }),
+    [searching, botEnvironmentIds, serverConfigs, allThreads, projects],
+  );
+  const showBotEnvironmentLabels = homeBotEntriesSpanMultipleEnvironments(botEntries);
+  const openBotEntry = useCallback(
+    (entry: NitroHomeBotEntry) => {
+      if (entry.item.homeThreadId !== null) {
+        latestBotOpenRequestRef.current += 1;
+        openAppLink({
+          kind: "thread",
+          environmentId: entry.environmentId,
+          threadId: entry.item.homeThreadId,
+        });
+        return;
+      }
+      if (!readEnvironmentScope(entry.environmentId, AuthOrchestrationOperateScope)) return;
+      const key = `${entry.environmentId}:${entry.item.botId}`;
+      if (botOpenInFlightRef.current.has(key)) return;
+      const requestId = ++latestBotOpenRequestRef.current;
+      botOpenInFlightRef.current.add(key);
+      setPendingBotKeys((current) => new Set(current).add(key));
+      void (async () => {
+        let result;
+        try {
+          result = await runAtomCommand(appAtomRegistry, botHomeEnvironment.openHomeThread, {
+            environmentId: entry.environmentId,
+            input: { botId: entry.item.botId },
+          });
+        } finally {
+          botOpenInFlightRef.current.delete(key);
+          setPendingBotKeys((current) => {
+            if (!current.has(key)) return current;
+            const next = new Set(current);
+            next.delete(key);
+            return next;
+          });
+        }
+        if (result._tag === "Success") {
+          if (latestBotOpenRequestRef.current === requestId) {
+            openAppLink({
+              kind: "thread",
+              environmentId: entry.environmentId,
+              threadId: result.value.threadId,
+            });
+          }
+        } else if (!isAtomCommandInterrupted(result)) {
+          alert(
+            m(msg("Could not open Bot Home Chat")),
+            errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
+          );
+        }
+      })();
+    },
+    [m],
+  );
+
   const selectedEnvironmentLabel =
     environmentFilter === "all" ? null : (labelByEnvironmentId.get(environmentFilter) ?? null);
   const listEmpty =
@@ -1267,6 +1422,7 @@ function ChatsContent() {
   );
 
   const hasAnyThreads =
+    botEntries.length > 0 ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
     layout.settledCount > 0 ||
@@ -1402,7 +1558,59 @@ function ChatsContent() {
         data: { hiddenCount: hiddenSettledCount, onPress: showMoreSettled, sidebarPane: inSidebar },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const botRows: ListItem<Rows>[] = [];
+    if (botEntries.length > 0) {
+      let totalAttentionCount = 0;
+      let totalActiveWorkCount = 0;
+      for (const entry of botEntries) {
+        totalAttentionCount += entry.item.attentionCount;
+        totalActiveWorkCount += entry.item.totalActiveWorkCount;
+      }
+      botRows.push({
+        type: "botsHeader",
+        key: "bots-header",
+        data: {
+          expanded: botsExpanded,
+          attentionCount: totalAttentionCount,
+          activeWorkCount: totalActiveWorkCount,
+          onToggle: toggleBotsExpanded,
+          sidebarPane: inSidebar,
+        },
+      });
+      if (botsExpanded) {
+        for (const entry of botEntries) {
+          const key = `${entry.environmentId}:${entry.item.botId}`;
+          const canOpen =
+            entry.item.homeThreadId !== null ||
+            (operateScopes.get(entry.environmentId)?.canOperate ?? false);
+          const pending = pendingBotKeys.has(key);
+          const selected =
+            entry.item.homeThreadId !== null &&
+            selectedThreadKey === `${entry.environmentId}:${entry.item.homeThreadId}`;
+          botRows.push({
+            type: "botRow",
+            key: `bot:${key}`,
+            data: {
+              homeThreadId: entry.item.homeThreadId,
+              name: entry.item.bot.name,
+              role: entry.item.bot.role,
+              badgeText: entry.badgeText ?? entry.item.bot.avatar.badgeText ?? null,
+              environmentLabel: showBotEnvironmentLabels
+                ? (labelByEnvironmentId.get(entry.environmentId) ?? null)
+                : null,
+              attentionCount: entry.item.attentionCount,
+              activeWorkCount: entry.item.totalActiveWorkCount,
+              selected,
+              pending,
+              disabled: pending || !canOpen,
+              onPress: () => openBotEntry(entry),
+              sidebarPane: inSidebar,
+            },
+          });
+        }
+      }
+    }
+    const next: ListItem<Rows>[] = [...chips, ...botRows, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1457,6 +1665,13 @@ function ChatsContent() {
     showMoreSettled,
     rows,
     inSidebar,
+    botEntries,
+    botsExpanded,
+    toggleBotsExpanded,
+    showBotEnvironmentLabels,
+    pendingBotKeys,
+    selectedThreadKey,
+    openBotEntry,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.

@@ -252,6 +252,23 @@ function activeProviderThreadIdOf(
   return latest?.id ?? null;
 }
 
+export function latestRelevantProviderTurn(
+  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "providerThreads"> & {
+    readonly thread?: Pick<OrchestrationV2ThreadProjection["thread"], "activeProviderThreadId">;
+  },
+): OrchestrationV2ProviderTurn | undefined {
+  const activeThreadId = activeProviderThreadIdOf(projection);
+  for (let index = projection.providerTurns.length - 1; index >= 0; index -= 1) {
+    const turn = projection.providerTurns[index];
+    if (turn === undefined) continue;
+    if (!isDeliveredProviderTurn(turn)) continue;
+    if (turn.turnTokenUsage?.localCommand === true) continue;
+    if (activeThreadId !== null && turn.providerThreadId !== activeThreadId) continue;
+    return turn;
+  }
+  return undefined;
+}
+
 function relevantProviderTurns(
   projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "providerThreads"> & {
     readonly thread?: Pick<OrchestrationV2ThreadProjection["thread"], "activeProviderThreadId">;
@@ -812,6 +829,7 @@ export interface ThreadTokenMetricsTracker {
     projection: OrchestrationV2ThreadProjection | null,
     nowMs: number,
   ) => ThreadTokenMetricsSnapshot | null;
+  getLiveStaleAtMs: (threadKey: string) => number | null;
   markDetached: (threadKey: string, nowMs: number) => void;
   resetThread: (threadKey: string) => void;
 }
@@ -851,6 +869,14 @@ export function createThreadTokenMetricsTracker(): ThreadTokenMetricsTracker {
       if (existing.activeTurnId !== null) {
         existing.detachedAtMs = nowMs;
       }
+    },
+
+    getLiveStaleAtMs(threadKey) {
+      const existing = states.get(threadKey);
+      if (existing === undefined || existing.activeTurnId === null) return null;
+      const turnState = existing.turnStates.get(existing.activeTurnId);
+      if (turnState === undefined || turnState.lastDeltaAtMs === null) return null;
+      return turnState.lastDeltaAtMs + STALE_LIVE_MS + 1;
     },
 
     observe(threadKey, projection, nowMs) {

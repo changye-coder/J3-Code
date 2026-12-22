@@ -40,6 +40,7 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -149,17 +150,24 @@ export function CustomApiProviderPresetWizard({
   });
 
   const initialEngine: CustomApiEngine = allowClaude ? "claudeAgent" : "codex";
+  const initialEndpoint = preset.endpoints[initialEngine];
+  const initialSuggestedModels: ReadonlyArray<CustomModelEntry> = initialEndpoint.models.map(
+    (model) => ({ slug: model.slug, name: model.name }),
+  );
   const resolvedPresetLabel = m(preset.label);
   const [engine, setEngine] = useState<CustomApiEngine>(initialEngine);
   const [displayName, setDisplayName] = useState<string>(resolvedPresetLabel);
   const [instanceIdOverride, setInstanceIdOverride] = useState<string | null>(null);
   const [accentColor, setAccentColor] = useState<string>(preset.accentColor);
-  const [baseUrl, setBaseUrl] = useState<string>(preset.endpoints[initialEngine].baseUrl);
+  const [baseUrl, setBaseUrl] = useState<string>(initialEndpoint.baseUrl);
   const [apiKey, setApiKey] = useState<string>("");
   const [showApiKey, setShowApiKey] = useState<boolean>(false);
   const [wireApi, setWireApi] = useState<CodexWireApi>("responses");
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(
+    () => initialEndpoint.baseUrl.trim().length === 0,
+  );
 
-  // Live-discovered & user-selected models (starts empty — never pre-fills Claude defaults).
+  // Live-discovered & user-selected models (pre-populates known preset models for 3-step setup).
   const probeRequestIdRef = useRef<number>(0);
   const [probedModels, setProbedModels] = useState<ReadonlyArray<CustomApiProbedModel>>([]);
   const [probedUrl, setProbedUrl] = useState<string | null>(null);
@@ -167,8 +175,11 @@ export function CustomApiProviderPresetWizard({
   const [isProbing, setIsProbing] = useState<boolean>(false);
   const [modelSearch, setModelSearch] = useState<string>("");
   const [manualModelInput, setManualModelInput] = useState<string>("");
-  const [selectedModels, setSelectedModels] = useState<ReadonlyArray<CustomModelEntry>>([]);
-  const [defaultModelSlug, setDefaultModelSlug] = useState<string | null>(null);
+  const [selectedModels, setSelectedModels] =
+    useState<ReadonlyArray<CustomModelEntry>>(initialSuggestedModels);
+  const [defaultModelSlug, setDefaultModelSlug] = useState<string | null>(
+    initialSuggestedModels[0]?.slug ?? null,
+  );
 
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -236,13 +247,16 @@ export function CustomApiProviderPresetWizard({
     if (baseUrl.trim() === "" || baseUrl.trim() === prevEndpoint.baseUrl) {
       setBaseUrl(nextEndpoint.baseUrl);
     }
+    const nextSuggestedModels: ReadonlyArray<CustomModelEntry> = nextEndpoint.models.map(
+      (model) => ({ slug: model.slug, name: model.name }),
+    );
     setIsProbing(false);
     setProbedModels([]);
     setProbedUrl(null);
     setProbeError(null);
     setModelSearch("");
-    setSelectedModels([]);
-    setDefaultModelSlug(null);
+    setSelectedModels(nextSuggestedModels);
+    setDefaultModelSlug(nextSuggestedModels[0]?.slug ?? null);
     setInstanceIdOverride(null);
   };
 
@@ -318,6 +332,9 @@ export function CustomApiProviderPresetWizard({
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope) || isProbing) return;
     if (baseUrlError !== null || apiKeyError !== null) {
       setHasAttemptedSubmit(true);
+      if (baseUrlError !== null && hasPresetBaseUrl) {
+        setAdvancedOpen(true);
+      }
       return;
     }
     const requestId = probeRequestIdRef.current + 1;
@@ -340,6 +357,26 @@ export function CustomApiProviderPresetWizard({
       setProbedModels(result.value.models);
       setProbedUrl(result.value.probedUrl);
       setModelSearch("");
+      if (
+        baseUrl.trim() !== activeEndpoint.baseUrl.trim() &&
+        result.value.models.length > 0 &&
+        activeEndpoint.models.length > 0
+      ) {
+        const probedIds = new Set(result.value.models.map((model) => model.id));
+        const presetSlugs = new Set(activeEndpoint.models.map((model) => model.slug));
+        const pruned = selectedModels.filter(
+          (model) => !presetSlugs.has(model.slug) || probedIds.has(model.slug),
+        );
+        if (pruned.length !== selectedModels.length) {
+          setSelectedModels(pruned);
+          if (
+            defaultModelSlug !== null &&
+            !pruned.some((model) => model.slug === defaultModelSlug)
+          ) {
+            setDefaultModelSlug(pruned[0]?.slug ?? null);
+          }
+        }
+      }
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
@@ -361,6 +398,9 @@ export function CustomApiProviderPresetWizard({
       apiKeyError !== null ||
       modelsError !== null
     ) {
+      if (instanceIdError !== null || (baseUrlError !== null && hasPresetBaseUrl)) {
+        setAdvancedOpen(true);
+      }
       return;
     }
 
@@ -405,6 +445,9 @@ export function CustomApiProviderPresetWizard({
     onCreated(brandedId, driverKind);
   };
 
+  const hasPresetBaseUrl = activeEndpoint.baseUrl.trim().length > 0;
+  const showAdvanced = advancedOpen;
+
   return (
     <>
       <WizardHeader
@@ -419,137 +462,6 @@ export function CustomApiProviderPresetWizard({
       <WizardPanel>
         <div className="grid gap-4">
           <SettingsGroup variant="plain">
-            <SettingsRow
-              title={gt`Agent engine`}
-              description={
-                engine === "claudeAgent"
-                  ? gt`Uses Claude Code CLI with Anthropic Messages API compatibility (recommended for official Chinese Coding endpoints).`
-                  : gt`Uses Codex CLI with an OpenAI-compatible custom provider.`
-              }
-              control={
-                <div className="inline-flex rounded-md border border-border/70 bg-muted/40 p-0.5">
-                  {allowClaude ? (
-                    <button
-                      type="button"
-                      onClick={() => handleEngineChange("claudeAgent")}
-                      className={cn(
-                        "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                        engine === "claudeAgent"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {gt`Claude (Anthropic)`}
-                    </button>
-                  ) : null}
-                  {allowCodex ? (
-                    <button
-                      type="button"
-                      onClick={() => handleEngineChange("codex")}
-                      className={cn(
-                        "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                        engine === "codex"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {gt`Codex (OpenAI)`}
-                    </button>
-                  ) : null}
-                </div>
-              }
-            />
-
-            <SettingsRow
-              title={
-                <label htmlFor="custom-preset-label">
-                  {gt({ context: "noun, display name" })`Label`}
-                </label>
-              }
-              description={gt`Shown in the provider and model picker.`}
-              control={
-                <Input
-                  id="custom-preset-label"
-                  size="sm"
-                  className="w-full @min-[32rem]/settings-row:w-64"
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                />
-              }
-            />
-
-            <SettingsRow
-              title={<label htmlFor="custom-preset-instance-id">{gt`Instance ID`}</label>}
-              description={gt`Letters, digits, '-', or '_'.`}
-              status={
-                hasAttemptedSubmit && instanceIdError ? (
-                  <span role="alert" className="text-destructive">
-                    {instanceIdError}
-                  </span>
-                ) : undefined
-              }
-              control={
-                <Input
-                  id="custom-preset-instance-id"
-                  size="sm"
-                  className="w-full @min-[32rem]/settings-row:w-64"
-                  value={instanceId}
-                  onChange={(event) => setInstanceIdOverride(event.target.value)}
-                  aria-invalid={hasAttemptedSubmit && instanceIdError !== null}
-                />
-              }
-            />
-
-            <SettingsRow
-              title={gt`Accent color`}
-              description={gt`Optional marker shown in the picker.`}
-              control={
-                <ProviderAccentColorPicker
-                  displayName={displayName || resolvedPresetLabel}
-                  value={accentColor || undefined}
-                  onCommit={(value) => setAccentColor(value)}
-                  layout="inline"
-                />
-              }
-            />
-
-            <SettingsRow
-              title={<label htmlFor="custom-preset-base-url">{gt`API Base URL`}</label>}
-              description={
-                engine === "claudeAgent"
-                  ? gt`Anthropic-compatible endpoint root (do not append /v1/messages).`
-                  : gt`OpenAI-compatible endpoint URL (typically ends with /v1 or /v4).`
-              }
-              status={
-                hasAttemptedSubmit && baseUrlError ? (
-                  <span role="alert" className="text-destructive">
-                    {baseUrlError}
-                  </span>
-                ) : showClaudeV1Warning ? (
-                  <span className="text-warning-foreground">
-                    {gt`Claude Code appends /v1/messages automatically; remove trailing /v1 if requests return 404.`}
-                  </span>
-                ) : undefined
-              }
-              control={
-                <Input
-                  id="custom-preset-base-url"
-                  size="sm"
-                  className="w-full @min-[32rem]/settings-row:w-72"
-                  placeholder={activeEndpoint.baseUrlPlaceholder}
-                  value={baseUrl}
-                  onChange={(event) => {
-                    probeRequestIdRef.current += 1;
-                    setIsProbing(false);
-                    setBaseUrl(event.target.value);
-                    setProbedUrl(null);
-                    setProbeError(null);
-                  }}
-                  aria-invalid={hasAttemptedSubmit && baseUrlError !== null}
-                />
-              }
-            />
-
             <SettingsRow
               title={<label htmlFor="custom-preset-api-key">{gt`API Key`}</label>}
               description={gt`Stored as a sensitive instance environment variable.`}
@@ -595,25 +507,41 @@ export function CustomApiProviderPresetWizard({
               }
             />
 
-            {engine === "codex" ? (
+            {!hasPresetBaseUrl ? (
               <SettingsRow
-                title={gt`Codex wire API`}
-                description={gt`Recent Codex CLI builds require Responses API compatibility; use Chat only with older CLIs or gateways.`}
+                title={<label htmlFor="custom-preset-base-url">{gt`API Base URL`}</label>}
+                description={
+                  engine === "claudeAgent"
+                    ? gt`Anthropic-compatible endpoint root (do not append /v1/messages).`
+                    : gt`OpenAI-compatible endpoint URL (typically ends with /v1 or /v4).`
+                }
+                status={
+                  hasAttemptedSubmit && baseUrlError ? (
+                    <span role="alert" className="text-destructive">
+                      {baseUrlError}
+                    </span>
+                  ) : showClaudeV1Warning ? (
+                    <span className="text-warning-foreground">
+                      {gt`Claude Code appends /v1/messages automatically; remove trailing /v1 if requests return 404.`}
+                    </span>
+                  ) : undefined
+                }
                 control={
-                  <Select
-                    value={wireApi}
-                    onValueChange={(value) => {
-                      if (value === "responses" || value === "chat") setWireApi(value);
+                  <Input
+                    id="custom-preset-base-url"
+                    size="sm"
+                    className="w-full @min-[32rem]/settings-row:w-72"
+                    placeholder={activeEndpoint.baseUrlPlaceholder}
+                    value={baseUrl}
+                    onChange={(event) => {
+                      probeRequestIdRef.current += 1;
+                      setIsProbing(false);
+                      setBaseUrl(event.target.value);
+                      setProbedUrl(null);
+                      setProbeError(null);
                     }}
-                  >
-                    <SelectTrigger size="sm" className="w-full @min-[32rem]/settings-row:w-44">
-                      <SelectValue>{wireApi === "responses" ? "responses" : "chat"}</SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup align="end">
-                      <SelectItem value="responses">responses</SelectItem>
-                      <SelectItem value="chat">chat</SelectItem>
-                    </SelectPopup>
-                  </Select>
+                    aria-invalid={hasAttemptedSubmit && baseUrlError !== null}
+                  />
                 }
               />
             ) : null}
@@ -830,17 +758,192 @@ export function CustomApiProviderPresetWizard({
             ) : null}
           </div>
 
-          {engine === "codex" ? (
-            <Alert variant="info">
-              <AlertDescription>
-                <T>
-                  Codex CLI connects via the OpenAI Responses API protocol. If a domestic endpoint
-                  only supports /chat/completions, use the Claude (Anthropic) engine above or point
-                  Base URL to a Responses-compatible gateway.
-                </T>
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          <div className="grid gap-3">
+            <CollapsibleSectionHeader
+              expanded={showAdvanced}
+              onClick={() => setAdvancedOpen((open) => !open)}
+            >
+              <T>Advanced</T>
+            </CollapsibleSectionHeader>
+            {showAdvanced ? (
+              <div className="grid gap-3 rounded-lg border border-border/60 p-3">
+                <SettingsGroup variant="plain">
+                  <SettingsRow
+                    title={gt`Agent engine`}
+                    description={
+                      engine === "claudeAgent"
+                        ? gt`Uses Claude Code CLI with Anthropic Messages API compatibility (recommended for official Chinese Coding endpoints).`
+                        : gt`Uses Codex CLI with an OpenAI-compatible custom provider.`
+                    }
+                    control={
+                      <div className="inline-flex rounded-md border border-border/70 bg-muted/40 p-0.5">
+                        {allowClaude ? (
+                          <button
+                            type="button"
+                            onClick={() => handleEngineChange("claudeAgent")}
+                            className={cn(
+                              "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                              engine === "claudeAgent"
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {gt`Claude (Anthropic)`}
+                          </button>
+                        ) : null}
+                        {allowCodex ? (
+                          <button
+                            type="button"
+                            onClick={() => handleEngineChange("codex")}
+                            className={cn(
+                              "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                              engine === "codex"
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            {gt`Codex (OpenAI)`}
+                          </button>
+                        ) : null}
+                      </div>
+                    }
+                  />
+
+                  <SettingsRow
+                    title={
+                      <label htmlFor="custom-preset-label">
+                        {gt({ context: "noun, display name" })`Label`}
+                      </label>
+                    }
+                    description={gt`Shown in the provider and model picker.`}
+                    control={
+                      <Input
+                        id="custom-preset-label"
+                        size="sm"
+                        className="w-full @min-[32rem]/settings-row:w-64"
+                        value={displayName}
+                        onChange={(event) => setDisplayName(event.target.value)}
+                      />
+                    }
+                  />
+
+                  <SettingsRow
+                    title={<label htmlFor="custom-preset-instance-id">{gt`Instance ID`}</label>}
+                    description={gt`Letters, digits, '-', or '_'.`}
+                    status={
+                      hasAttemptedSubmit && instanceIdError ? (
+                        <span role="alert" className="text-destructive">
+                          {instanceIdError}
+                        </span>
+                      ) : undefined
+                    }
+                    control={
+                      <Input
+                        id="custom-preset-instance-id"
+                        size="sm"
+                        className="w-full @min-[32rem]/settings-row:w-64"
+                        value={instanceId}
+                        onChange={(event) => setInstanceIdOverride(event.target.value)}
+                        aria-invalid={hasAttemptedSubmit && instanceIdError !== null}
+                      />
+                    }
+                  />
+
+                  <SettingsRow
+                    title={gt`Accent color`}
+                    description={gt`Optional marker shown in the picker.`}
+                    control={
+                      <ProviderAccentColorPicker
+                        displayName={displayName || resolvedPresetLabel}
+                        value={accentColor || undefined}
+                        onCommit={(value) => setAccentColor(value)}
+                        layout="inline"
+                      />
+                    }
+                  />
+
+                  {hasPresetBaseUrl ? (
+                    <SettingsRow
+                      title={<label htmlFor="custom-preset-base-url">{gt`API Base URL`}</label>}
+                      description={
+                        engine === "claudeAgent"
+                          ? gt`Anthropic-compatible endpoint root (do not append /v1/messages).`
+                          : gt`OpenAI-compatible endpoint URL (typically ends with /v1 or /v4).`
+                      }
+                      status={
+                        hasAttemptedSubmit && baseUrlError ? (
+                          <span role="alert" className="text-destructive">
+                            {baseUrlError}
+                          </span>
+                        ) : showClaudeV1Warning ? (
+                          <span className="text-warning-foreground">
+                            {gt`Claude Code appends /v1/messages automatically; remove trailing /v1 if requests return 404.`}
+                          </span>
+                        ) : undefined
+                      }
+                      control={
+                        <Input
+                          id="custom-preset-base-url"
+                          size="sm"
+                          className="w-full @min-[32rem]/settings-row:w-72"
+                          placeholder={activeEndpoint.baseUrlPlaceholder}
+                          value={baseUrl}
+                          onChange={(event) => {
+                            probeRequestIdRef.current += 1;
+                            setIsProbing(false);
+                            setBaseUrl(event.target.value);
+                            setProbedUrl(null);
+                            setProbeError(null);
+                          }}
+                          aria-invalid={hasAttemptedSubmit && baseUrlError !== null}
+                        />
+                      }
+                    />
+                  ) : null}
+
+                  {engine === "codex" ? (
+                    <SettingsRow
+                      title={gt`Codex wire API`}
+                      description={gt`Recent Codex CLI builds require Responses API compatibility; use Chat only with older CLIs or gateways.`}
+                      control={
+                        <Select
+                          value={wireApi}
+                          onValueChange={(value) => {
+                            if (value === "responses" || value === "chat") setWireApi(value);
+                          }}
+                        >
+                          <SelectTrigger
+                            size="sm"
+                            className="w-full @min-[32rem]/settings-row:w-44"
+                          >
+                            <SelectValue>
+                              {wireApi === "responses" ? "responses" : "chat"}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup align="end">
+                            <SelectItem value="responses">responses</SelectItem>
+                            <SelectItem value="chat">chat</SelectItem>
+                          </SelectPopup>
+                        </Select>
+                      }
+                    />
+                  ) : null}
+                </SettingsGroup>
+
+                {engine === "codex" ? (
+                  <Alert variant="info">
+                    <AlertDescription>
+                      <T>
+                        Codex CLI connects via the OpenAI Responses API protocol. If a domestic
+                        endpoint only supports /chat/completions, use the Claude (Anthropic) engine
+                        above or point Base URL to a Responses-compatible gateway.
+                      </T>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       </WizardPanel>
 

@@ -80,7 +80,10 @@ vi.mock("./SettingsScopeContext", async (importOriginal) => ({
   useSettingsScope: () => ({
     environment: {
       environmentId: EnvironmentId.make("test-host"),
-      serverConfig: state.managedPolicy === undefined ? {} : { managedPolicy: state.managedPolicy },
+      serverConfig: {
+        environment: { capabilities: { botMode: true } },
+        ...(state.managedPolicy === undefined ? {} : { managedPolicy: state.managedPolicy }),
+      },
     },
   }),
 }));
@@ -243,6 +246,7 @@ it("saves partial collaboration defaults and allows clearing either configured m
     collaboration: { confirmationPolicy: "confirm" },
   });
 
+  await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
   await userEvent.click(screen.getByRole("combobox", { name: "Dispatch strategy" }));
   await userEvent.click(page.getByRole("option", { name: "Prefer default worker", exact: true }));
   expect(state.update).toHaveBeenLastCalledWith({
@@ -295,13 +299,14 @@ it("lists configured and catalog profiles, edits one, and resets it", async () =
   await userEvent.click(page.getByRole("option", { name: "Balanced", exact: true }));
   await userEvent.click(dialog.getByRole("combobox", { name: "Cost tier" }));
   await userEvent.click(page.getByRole("option", { name: "Medium", exact: true }));
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Note" }), "Updated note");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await userEvent.click(dialog.getByRole("combobox", { name: "Light task effort" }));
   await userEvent.click(page.getByRole("option", { name: "Medium", exact: true }));
 
   await userEvent.fill(dialog.getByRole("textbox", { name: "New strength" }), "tests");
   await userEvent.click(dialog.getByRole("button", { name: "Add strength" }));
   await userEvent.click(dialog.getByRole("button", { name: "trivial" }));
-  await userEvent.fill(dialog.getByRole("textbox", { name: "Note" }), "Updated note");
 
   await userEvent.click(dialog.getByRole("button", { name: "Save profile" }));
   expect(state.update).toHaveBeenLastCalledWith(
@@ -372,6 +377,7 @@ it("adds a custom profile key", async () => {
   await userEvent.click(page.getByRole("option", { name: "Fast", exact: true }));
   await userEvent.click(dialog.getByRole("combobox", { name: "Cost tier" }));
   await userEvent.click(page.getByRole("option", { name: "Low", exact: true }));
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await userEvent.fill(dialog.getByRole("textbox", { name: "New strength" }), "tests");
   await userEvent.click(dialog.getByRole("button", { name: "Add strength" }));
   await userEvent.click(dialog.getByRole("button", { name: "auto-assignment" }));
@@ -404,6 +410,7 @@ it("keeps saved defaults and model profiles read-only without environment write 
   await expect
     .element(screen.getByRole("combobox", { name: "Default confirmation policy" }))
     .toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
   await expect.element(screen.getByRole("combobox", { name: "Dispatch strategy" })).toBeDisabled();
   await expect.element(screen.getByRole("combobox", { name: "Quota routing" })).toBeDisabled();
   await expect
@@ -619,6 +626,7 @@ it("disables every editor control when write permission is revoked while the edi
 
   await expect.element(dialog.getByRole("combobox", { name: "Capability tier" })).toBeDisabled();
   await expect.element(dialog.getByRole("combobox", { name: "Cost tier" })).toBeDisabled();
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect.element(dialog.getByRole("combobox", { name: "Light task effort" })).toBeDisabled();
   await expect
     .element(dialog.getByRole("button", { name: "Remove strength architecture" }))
@@ -837,6 +845,7 @@ it("creates Bots from templates with shared fixed models and avatar presets", as
     .element(dialog.getByRole("textbox", { name: "Bot role" }))
     .toHaveValue("Implementation");
   await userEvent.fill(dialog.getByRole("textbox", { name: "Bot name" }), "Engineer One");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect.element(dialog.getByRole("textbox", { name: "Bot ID" })).toHaveValue("engineer-one");
   await userEvent.click(dialog.getByRole("combobox", { name: "Avatar source" }));
   await userEvent.click(page.getByRole("option", { name: "Preset", exact: true }));
@@ -936,6 +945,7 @@ it("keeps a newly created Bot editable after memory save fails so the draft can 
   await screen.rerender(<CollaborationSettingsPanel />);
   await expect.element(dialog.getByText("Edit Bot")).toBeVisible();
   expect(dialog.getByText("A Bot with this ID already exists.").elements()).toHaveLength(0);
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect.element(dialog.getByRole("textbox", { name: "Bot ID" })).toBeDisabled();
   await expect.element(dialog.getByRole("button", { name: "Save Bot" })).toBeEnabled();
 
@@ -984,6 +994,7 @@ it("preserves unsaved memory drafts while switching projects and memory mode", a
   await using screen = await render(<CollaborationSettingsPanel />);
   await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
   const dialog = page.getByRole("dialog");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect
     .element(dialog.getByRole("textbox", { name: "Global personal memory" }))
     .toHaveValue("Saved global memory");
@@ -1060,6 +1071,7 @@ it("saves every dirty project memory and retains failed projects for retry", asy
   await using screen = await render(<CollaborationSettingsPanel />);
   await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
   const dialog = page.getByRole("dialog");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await userEvent.click(dialog.getByRole("button", { name: "Project", exact: true }));
   const memory = dialog.getByRole("textbox", { name: "Project personal memory" });
   await expect.element(memory).toHaveValue("Saved project memory");
@@ -1153,6 +1165,7 @@ it("saves all dirty project memories when multiple projects were edited", async 
   await using screen = await render(<CollaborationSettingsPanel />);
   await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
   const dialog = page.getByRole("dialog");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await userEvent.click(dialog.getByRole("button", { name: "Project", exact: true }));
   const memory = dialog.getByRole("textbox", { name: "Project personal memory" });
   await expect.element(memory).toHaveValue("Saved project memory");
@@ -1354,6 +1367,7 @@ it("edits persistent Bot SOUL and personal memory, and disables memory for ephem
   await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
   const dialog = page.getByRole("dialog");
   await expect.element(dialog.getByRole("textbox", { name: "Bot SOUL" })).toHaveValue("Saved SOUL");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect
     .element(dialog.getByRole("textbox", { name: "Global personal memory" }))
     .toHaveValue("Saved global memory");
@@ -1430,6 +1444,7 @@ it("allows editing ephemeral Bot SOUL while locking personal memory", async () =
   const soul = dialog.getByRole("textbox", { name: "Bot SOUL" });
   await expect.element(soul).toHaveValue("Saved SOUL");
   await expect.element(soul).toBeEnabled();
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect
     .element(dialog.getByRole("textbox", { name: "Global personal memory" }))
     .toBeDisabled();
@@ -1507,6 +1522,7 @@ it("does not send empty memory after a failed read and saves metadata only", asy
     .element(dialog.getByText("Could not load this Bot's SOUL and memory."))
     .toBeVisible();
   await expect.element(dialog.getByRole("textbox", { name: "Bot SOUL" })).toBeDisabled();
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await expect
     .element(dialog.getByRole("textbox", { name: "Global personal memory" }))
     .toBeDisabled();
@@ -1557,6 +1573,7 @@ it("preserves SOUL and global edits while switching personal memory projects", a
   await userEvent.click(screen.getByRole("button", { name: "Edit Lead One" }));
   const dialog = page.getByRole("dialog");
   const soul = dialog.getByRole("textbox", { name: "Bot SOUL" });
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   const globalMemory = dialog.getByRole("textbox", { name: "Global personal memory" });
   await expect.element(soul).toHaveValue("Saved SOUL");
   await userEvent.fill(soul, "Edited soul");
@@ -1637,6 +1654,7 @@ it("loads personal memory before allowing edits when switching ephemeral to pers
   await expect
     .element(dialog.getByRole("textbox", { name: "Bot SOUL" }))
     .toHaveValue("Ephemeral SOUL");
+  await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
   await userEvent.click(dialog.getByRole("combobox", { name: "Bot memory mode" }));
   await userEvent.click(page.getByRole("option", { name: "Persistent", exact: true }));
   await expect
@@ -1729,5 +1747,6 @@ it("localizes template names and roles while keeping ASCII template IDs", async 
   const dialog = page.getByRole("dialog");
   await expect.element(dialog.getByRole("textbox", { name: "Bot 名称" })).toHaveValue("工程师");
   await expect.element(dialog.getByRole("textbox", { name: "Bot 角色" })).toHaveValue("实现");
+  await userEvent.click(dialog.getByRole("button", { name: "高级" }));
   await expect.element(dialog.getByRole("textbox", { name: "Bot ID" })).toHaveValue("engineer");
 });

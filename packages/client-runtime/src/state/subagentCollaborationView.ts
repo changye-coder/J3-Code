@@ -20,7 +20,11 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveBotAutoBadges, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
+import {
+  isBotAvatarServerPath,
+  resolveBotAutoBadges,
+  resolveBotAvatarPreset,
+} from "@t3tools/shared/botAvatars";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
@@ -91,6 +95,10 @@ export interface CollaborationViewInput {
   readonly bots?: CollaborationBots | undefined;
   readonly resolve?: M | undefined;
   readonly nowMs: number;
+  /** Optional precomputed overview/partition state to avoid duplicating derivation in callers. */
+  readonly precomputedOverview?: ReturnType<typeof deriveThreadSubagentsOverview> | undefined;
+  readonly precomputedPartitioned?: ReturnType<typeof partitionThreadSubagentsOverview> | undefined;
+  readonly precomputedShellsById?: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> | undefined;
 }
 
 export type CollaborationAttentionKind = "approval" | "user_input";
@@ -301,7 +309,11 @@ function botAvatarConfigFromSnapshot(snapshot: BotDisplaySnapshot): BotAvatarCon
           ? "custom"
           : "model",
     ...(snapshot.avatarPresetId === undefined ? {} : { presetId: snapshot.avatarPresetId }),
-    ...(snapshot.customAvatarUrl === undefined ? {} : { customDataUrl: snapshot.customAvatarUrl }),
+    ...(snapshot.customAvatarUrl === undefined
+      ? {}
+      : isBotAvatarServerPath(snapshot.customAvatarUrl)
+        ? { customAvatarPath: snapshot.customAvatarUrl }
+        : { customDataUrl: snapshot.customAvatarUrl }),
     ...(snapshot.badgeText === undefined ? {} : { badgeText: snapshot.badgeText }),
     ...(snapshot.accentColor === undefined ? {} : { accentColor: snapshot.accentColor }),
   };
@@ -375,7 +387,9 @@ function identityAvatarConfig(identity: CollaboratorIdentity): BotAvatarConfig {
   if (identity.avatarUrl !== null && identity.avatarUrl !== undefined) {
     return {
       mode: "custom",
-      customDataUrl: identity.avatarUrl,
+      ...(isBotAvatarServerPath(identity.avatarUrl)
+        ? { customAvatarPath: identity.avatarUrl }
+        : { customDataUrl: identity.avatarUrl }),
       ...(badgeText === undefined ? {} : { badgeText }),
     };
   }
@@ -942,24 +956,33 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
   const { thread } = projection;
   const coordinator = buildCoordinator(input);
   const goal = deriveGoal(thread, projection.messages);
-  const overview = deriveThreadSubagentsOverview({
-    currentThreadId: thread.id,
-    projection: { runs: projection.runs, subagents: projection.subagents },
-    shells: shells ?? [],
-    reopenedRemoteTaskIds,
-    isThreadHidden,
-    ...(resolve === undefined ? {} : { resolve }),
-  });
-  const shellsById = new Map<ThreadId, OrchestrationV2ThreadShell>();
-  for (const shell of shells ?? []) {
-    if (!shellsById.has(shell.id)) shellsById.set(shell.id, shell);
-  }
-  const partitioned = partitionThreadSubagentsOverview({
-    overview,
-    archivedByItemKey,
-    shellsById,
-    remoteShellsByKey,
-  });
+  const overview =
+    input.precomputedOverview ??
+    deriveThreadSubagentsOverview({
+      currentThreadId: thread.id,
+      projection: { runs: projection.runs, subagents: projection.subagents },
+      shells: shells ?? [],
+      reopenedRemoteTaskIds,
+      isThreadHidden,
+      ...(resolve === undefined ? {} : { resolve }),
+    });
+  const shellsById =
+    input.precomputedShellsById ??
+    (() => {
+      const byId = new Map<ThreadId, OrchestrationV2ThreadShell>();
+      for (const shell of shells ?? []) {
+        if (!byId.has(shell.id)) byId.set(shell.id, shell);
+      }
+      return byId;
+    })();
+  const partitioned =
+    input.precomputedPartitioned ??
+    partitionThreadSubagentsOverview({
+      overview,
+      archivedByItemKey,
+      shellsById,
+      remoteShellsByKey,
+    });
   const archivedKeys = new Set(partitioned.archivedRows.map((row) => row.key));
   const rowByKey = new Map<string, ThreadSubagentOverviewRow>();
   for (const row of overview.rows) {
@@ -970,11 +993,15 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     (group) => group.childThreadId === null || isThreadHidden?.(group.childThreadId) !== true,
   );
   const members: CollaborationMember[] = [];
-  const existingKeys = new Set<string>();
+  const memberIndexByKey = new Map<string, number>();
   const localShellByKey = new Map<string, OrchestrationV2ThreadShell | null>();
   const parentNodeIdByKey = new Map<string, NodeId | null>();
   const explicitParentKeyByKey = new Map<string, string>();
   const workflowNestedKeys = new Set<string>();
+  const appendMember = (member: CollaborationMember) => {
+    memberIndexByKey.set(member.key, members.length);
+    members.push(member);
+  };
 
   const buildMember = (params: {
     readonly group?: SubagentGroup | undefined;
@@ -1108,8 +1135,7 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
   for (const group of groups) {
     const row = rowByKey.get(group.key);
     const member = buildMember({ group, row });
-    members.push(member);
-    existingKeys.add(member.key);
+    appendMember(member);
     localShellByKey.set(
       member.key,
       member.childThreadId === null
@@ -1125,10 +1151,9 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     parentNodeIdByKey.set(member.key, latestRecord?.parentNodeId ?? null);
   }
   for (const row of overview.rows) {
-    if (existingKeys.has(row.key)) continue;
+    if (memberIndexByKey.has(row.key)) continue;
     const member = buildMember({ row });
-    members.push(member);
-    existingKeys.add(member.key);
+    appendMember(member);
     localShellByKey.set(member.key, row.childShell ?? null);
     parentNodeIdByKey.set(member.key, row.rawSubagent?.parentNodeId ?? null);
   }
@@ -1224,17 +1249,16 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
         model,
         effort,
       };
-      if (existingKeys.has(key)) {
-        const existingIndex = members.findIndex((candidate) => candidate.key === key);
-        const existing = existingIndex >= 0 ? members[existingIndex] : undefined;
+      const existingIndex = memberIndexByKey.get(key);
+      if (existingIndex !== undefined) {
+        const existing = members[existingIndex];
         if (existing !== undefined && existing.subagentId === null && existing.turns.length === 0) {
           members[existingIndex] = workflowMember;
           localShellByKey.set(key, localShell);
           parentNodeIdByKey.set(key, null);
         }
       } else {
-        members.push(workflowMember);
-        existingKeys.add(key);
+        appendMember(workflowMember);
         localShellByKey.set(key, localShell);
         parentNodeIdByKey.set(key, null);
       }
@@ -1247,10 +1271,9 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
   for (const rows of partitioned.visibleWorkflowMemberDescendants.values()) {
     for (const descendantRow of rows) {
       workflowNestedKeys.add(descendantRow.key);
-      if (existingKeys.has(descendantRow.key)) continue;
+      if (memberIndexByKey.has(descendantRow.key)) continue;
       const member = buildMember({ row: descendantRow });
-      members.push(member);
-      existingKeys.add(member.key);
+      appendMember(member);
       localShellByKey.set(member.key, descendantRow.childShell ?? null);
       parentNodeIdByKey.set(member.key, descendantRow.rawSubagent?.parentNodeId ?? null);
     }

@@ -1,4 +1,7 @@
-import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import {
+  collectComposerModelMentions,
+  type ComposerModelMentionOccurrence,
+} from "@t3tools/client-runtime/composer-model-mentions";
 import {
   getSkillSourceCopy,
   isVirtualSkillPath,
@@ -16,7 +19,7 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
-import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
+import { hasInlineSkillCandidate, matchInlineSkills } from "@t3tools/shared/inlineSkills";
 
 import { useSkillLocalizedOverrides } from "~/composerSkillsStore";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -43,9 +46,37 @@ export function resolveThreadProviderDriver(
   return providers?.find((provider) => provider.instanceId === instanceId)?.driver;
 }
 
+interface InlineSkillMatch {
+  readonly start: number;
+  readonly end: number;
+  readonly skill: ServerProviderSkill;
+  readonly rawText: string;
+}
+
+function mergeInlineChips(
+  text: string,
+  chips: ReadonlyArray<{ readonly start: number; readonly end: number; readonly node: ReactNode }>,
+): ReactNode {
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  for (const chip of chips.toSorted((left, right) => left.start - right.start)) {
+    if (chip.start < cursor) continue;
+    if (chip.start > cursor) {
+      nodes.push(text.slice(cursor, chip.start));
+    }
+    nodes.push(chip.node);
+    cursor = chip.end;
+  }
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return <>{nodes}</>;
+}
+
 function SkillInlineText(props: {
   text: string;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  skillMatches: ReadonlyArray<InlineSkillMatch>;
+  modelMentions: ReadonlyArray<ComposerModelMentionOccurrence>;
   threadRef: ScopedThreadRef | undefined;
   environmentId: EnvironmentId | null;
   cwd?: string | undefined;
@@ -56,7 +87,7 @@ function SkillInlineText(props: {
   const normalizedLocale = normalizeSkillLocaleKey(locale);
   const providerDriver = resolveThreadProviderDriver(props.threadRef, props.environmentId);
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
-  for (const { start, end, skill, rawText } of matchInlineSkills(props.text, props.skills)) {
+  for (const { start, end, skill, rawText } of props.skillMatches) {
     const targetKey =
       props.environmentId && providerDriver
         ? composerSkillTargetKey({
@@ -91,7 +122,7 @@ function SkillInlineText(props: {
       ),
     });
   }
-  for (const mention of collectComposerModelMentions(props.text)) {
+  for (const mention of props.modelMentions) {
     chips.push({
       start: mention.start,
       end: mention.end,
@@ -106,24 +137,54 @@ function SkillInlineText(props: {
       ),
     });
   }
-  if (chips.length === 0) {
-    return <>{props.text}</>;
-  }
+  return mergeInlineChips(props.text, chips);
+}
 
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-  for (const chip of chips.toSorted((left, right) => left.start - right.start)) {
-    if (chip.start < cursor) continue;
-    if (chip.start > cursor) {
-      nodes.push(props.text.slice(cursor, chip.start));
-    }
-    nodes.push(chip.node);
-    cursor = chip.end;
+function renderInlineTextNode(
+  text: string,
+  skills: ReadonlyArray<ServerProviderSkill>,
+  threadRef: ScopedThreadRef | undefined,
+  environmentId: EnvironmentId | null,
+  cwd?: string | undefined,
+): ReactNode {
+  const mayHaveSkill = hasInlineSkillCandidate(text, skills);
+  const mayHaveModelMention = text.includes("model:");
+  if (!mayHaveSkill && !mayHaveModelMention) {
+    return text;
   }
-  if (cursor < props.text.length) {
-    nodes.push(props.text.slice(cursor));
+  const skillMatches = mayHaveSkill ? [...matchInlineSkills(text, skills)] : [];
+  const modelMentions = mayHaveModelMention ? collectComposerModelMentions(text) : [];
+  if (skillMatches.length === 0 && modelMentions.length === 0) {
+    return text;
   }
-  return <>{nodes}</>;
+  if (skillMatches.length === 0) {
+    return mergeInlineChips(
+      text,
+      modelMentions.map((mention) => ({
+        start: mention.start,
+        end: mention.end,
+        node: (
+          <ModelMentionChip
+            key={`${mention.start}:model`}
+            environmentId={environmentId}
+            instanceId={mention.instanceId}
+            model={mention.model}
+            source={mention.source}
+          />
+        ),
+      })),
+    );
+  }
+  return (
+    <SkillInlineText
+      text={text}
+      skillMatches={skillMatches}
+      modelMentions={modelMentions}
+      threadRef={threadRef}
+      environmentId={environmentId}
+      cwd={cwd}
+    />
+  );
 }
 
 export function renderSkillInlineMarkdownChildren(
@@ -133,17 +194,12 @@ export function renderSkillInlineMarkdownChildren(
   environmentId: EnvironmentId | null,
   cwd?: string | undefined,
 ): ReactNode {
+  if (typeof children === "string") {
+    return renderInlineTextNode(children, skills, threadRef, environmentId, cwd);
+  }
   return Children.map(children, (child) => {
     if (typeof child === "string") {
-      return (
-        <SkillInlineText
-          text={child}
-          skills={skills}
-          threadRef={threadRef}
-          environmentId={environmentId}
-          cwd={cwd}
-        />
-      );
+      return renderInlineTextNode(child, skills, threadRef, environmentId, cwd);
     }
     if (!isValidElement<{ children?: ReactNode; node?: { tagName?: string } }>(child)) {
       return child;

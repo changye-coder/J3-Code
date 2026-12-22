@@ -90,13 +90,19 @@ describe("DesktopEarlyElectronStartup", () => {
   });
 
   describe("resolveWindowsDisableFeaturesSwitch", () => {
-    it("disables CalculateNativeWinOcclusion while preserving existing disable-features and explicit enables", () => {
+    it("disables CalculateNativeWinOcclusion unless already configured", () => {
       assert.equal(
-        resolveWindowsDisableFeaturesSwitch({ enableFeatures: null, disableFeatures: null }),
+        resolveWindowsDisableFeaturesSwitch({
+          enableFeatures: null,
+          disableFeatures: null,
+        }),
         "CalculateNativeWinOcclusion",
       );
       assert.equal(
-        resolveWindowsDisableFeaturesSwitch({ enableFeatures: null, disableFeatures: "Foo" }),
+        resolveWindowsDisableFeaturesSwitch({
+          enableFeatures: null,
+          disableFeatures: "Foo",
+        }),
         "Foo,CalculateNativeWinOcclusion",
       );
       assert.equal(

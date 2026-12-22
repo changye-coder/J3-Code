@@ -17,6 +17,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import {
   changedInputCategories,
   compactStepOutput,
+  defaultLintThreads,
+  defaultVitestMaxWorkers,
   gitLines,
   ignoredCheckInputs,
   runSteps,
@@ -347,22 +349,33 @@ it("checks changed source paths through the Windows launcher", () => {
   const result = project.run();
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const calls = project.calls();
-  expect(calls.find(({ args }) => args[0] === "exec")).toEqual({
-    args: [
-      "exec",
-      "effect-tsgo",
-      "vp",
-      "check",
-      "--no-fmt",
-      "--no-error-on-unmatched-pattern",
-      "packages/example",
-    ],
-    cwd: project.root,
-  });
+  const execCall = calls.find(({ args }) => args[0] === "exec");
+  expect(execCall?.cwd).toBe(project.root);
+  const execArgs = execCall?.args ?? [];
+  expect(execArgs.slice(0, 3)).toEqual(["exec", "effect-tsgo", "vp"]);
+  expect(execArgs.at(-2)).toBe("--no-error-on-unmatched-pattern");
+  expect(execArgs.at(-1)).toBe("packages/example");
+  if (execArgs[3] === "lint") {
+    expect(execArgs[4]).toBe("--threads");
+    expect(Number(execArgs[5])).toBeGreaterThanOrEqual(1);
+    expect(Number(execArgs[5])).toBeLessThanOrEqual(4);
+  } else {
+    expect(execArgs.slice(3, 5)).toEqual(["check", "--no-fmt"]);
+  }
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);
   expect(result.stdout).toContain("fixture stdout: exec");
   expect(result.stdout).toContain("fixture stderr: exec");
+});
+
+it("caps lint threads and Vitest workers on 16 GiB hosts while scaling on larger hosts", () => {
+  const GiB = 1024 ** 3;
+  expect(defaultLintThreads(20, 16 * GiB, 8 * GiB)).toBe(4);
+  expect(defaultLintThreads(20, 16 * GiB, 4 * GiB)).toBe(2);
+  expect(defaultLintThreads(20, 32 * GiB, 20 * GiB)).toBeNull();
+  expect(defaultVitestMaxWorkers(20, 16 * GiB, 8 * GiB)).toBe(2);
+  expect(defaultVitestMaxWorkers(20, 16 * GiB, 4 * GiB)).toBe(1);
+  expect(defaultVitestMaxWorkers(16, 64 * GiB, 32 * GiB)).toBe(8);
 });
 
 it.each(["exec"])("reports a failing %s step with its output", (step) => {

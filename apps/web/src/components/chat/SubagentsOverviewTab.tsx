@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type {
   CollaborationMember,
@@ -46,10 +46,7 @@ import { useNowAfter } from "~/hooks/useDeadline";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
-import { useEnvironment } from "~/state/environments";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
-import { orchestrationEnvironment } from "~/state/orchestration";
-import { useEnvironmentQuery } from "~/state/query";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { Badge } from "../ui/badge";
@@ -443,6 +440,7 @@ export interface OverviewTabContextValue {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly providers: ReadonlyArray<ServerProvider> | undefined;
   readonly providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>;
+  readonly remoteTitlesByKey: ReadonlyMap<string, string>;
   readonly openSurfaceIds: ReadonlySet<string>;
   readonly workflowMemberDescendants: ReadonlyMap<
     ThreadId,
@@ -476,17 +474,10 @@ function RemoteMemberCard(props: {
   const remoteChild = member.remoteChild!;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const childShell = useQuietThreadShell(childRef);
-  const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
-  const titles = useEnvironmentQuery(
-    connected && childShell === null
-      ? orchestrationEnvironment.threadTitles({
-          environmentId: childRef.environmentId,
-          input: { threadIds: [childRef.threadId] },
-        })
-      : null,
-  );
   const remoteTitle =
-    childShell?.title?.trim() || titles.data?.[childRef.threadId]?.trim() || member.identity.label;
+    childShell?.title?.trim() ||
+    ctx.remoteTitlesByKey.get(scopedThreadKey(childRef))?.trim() ||
+    member.identity.label;
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, remoteTitle);
   const remoteProviders = ctx.providersByEnvironment.get(remoteChild.environmentId);
   const preview = formatCompactPreview(member.latest.error ?? member.latest.preview);

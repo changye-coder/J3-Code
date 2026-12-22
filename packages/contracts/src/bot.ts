@@ -38,6 +38,12 @@ export const BotAvatarCustomDataUrl = Schema.String.check(
   Schema.isPattern(BOT_AVATAR_CUSTOM_DATA_URL_PATTERN),
 );
 
+const BotAvatarServerPath = Schema.String.check(
+  Schema.isPattern(/^\/api\/bot-avatars\/[0-9a-f]{64}\.(?:png|jpg|webp)$/),
+);
+
+const BotAvatarCustomSource = Schema.Union([BotAvatarCustomDataUrl, BotAvatarServerPath]);
+
 export const BotAccentColor = Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/));
 
 interface GraphemeSegmenter {
@@ -50,7 +56,7 @@ const IntlWithSegmenter = Intl as typeof Intl & {
   ) => GraphemeSegmenter;
 };
 
-function countVisibleBadgeGraphemes(value: string): number {
+export function countVisibleBadgeGraphemes(value: string): number {
   if (IntlWithSegmenter.Segmenter !== undefined) {
     const segments = new IntlWithSegmenter.Segmenter(undefined, { granularity: "grapheme" });
     let count = 0;
@@ -66,6 +72,14 @@ function countVisibleBadgeGraphemes(value: string): number {
     count += 1;
   }
   return count;
+}
+
+/** Matches `BotBadgeText`: 1-2 visible graphemes within 16 UTF-16 code units. */
+export function isValidBotBadgeText(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 16) return false;
+  const count = countVisibleBadgeGraphemes(trimmed);
+  return count >= 1 && count <= 2;
 }
 
 /** 1–2 visible graphemes, such as `前`, `审`, `1`, or `FE`. */
@@ -88,6 +102,7 @@ export const BotAvatarConfig = Schema.Struct({
   mode: BotAvatarMode.pipe(Schema.withDecodingDefault(Effect.succeed("model" as const))),
   presetId: Schema.optionalKey(BotAvatarPresetId),
   customDataUrl: Schema.optionalKey(BotAvatarCustomDataUrl),
+  customAvatarPath: Schema.optionalKey(BotAvatarServerPath),
   badgeText: Schema.optionalKey(BotBadgeText),
   accentColor: Schema.optionalKey(BotAccentColor),
   /** Reserved slot for Phase 4 role accessory overlays. */
@@ -167,12 +182,7 @@ export const BotDisplaySnapshot = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(32)),
   role: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(48))),
   avatarPresetId: Schema.optionalKey(BotAvatarPresetId),
-  customAvatarUrl: Schema.optionalKey(
-    Schema.Union([
-      BotAvatarCustomDataUrl,
-      Schema.String.check(Schema.isPattern(/^\/api\/bot-avatars\/[0-9a-f]{64}\.(?:png|jpg|webp)$/)),
-    ]),
-  ),
+  customAvatarUrl: Schema.optionalKey(BotAvatarCustomSource),
   badgeText: Schema.optionalKey(BotBadgeText),
   accentColor: Schema.optionalKey(BotAccentColor),
 });

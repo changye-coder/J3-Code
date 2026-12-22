@@ -218,6 +218,35 @@ function skillError(
   });
 }
 
+const WINDOWS_RMDIR_RETRY_CODES = new Set(["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"]);
+const WINDOWS_RMDIR_RETRY_DELAYS = ["40 millis", "80 millis", "140 millis", "220 millis"] as const;
+
+const rmdirWithWindowsRetry = Effect.fnUntraced(function* (
+  dirPath: string,
+  isWindows: boolean,
+  cwd: string,
+  relativePath: string,
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    const removed = yield* Effect.tryPromise({
+      try: () => NodeFSP.rmdir(dirPath),
+      catch: (cause) => skillError(cwd, relativePath, "io", cause),
+    }).pipe(Effect.result);
+    if (removed._tag === "Success") return;
+    const code = errnoCode(removed.failure.cause);
+    const delay = WINDOWS_RMDIR_RETRY_DELAYS[attempt];
+    if (
+      !isWindows ||
+      delay === undefined ||
+      code === undefined ||
+      !WINDOWS_RMDIR_RETRY_CODES.has(code)
+    ) {
+      return yield* removed.failure;
+    }
+    yield* Effect.sleep(delay);
+  }
+});
+
 function errnoCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error
     ? String((error as NodeJS.ErrnoException).code)
@@ -267,20 +296,40 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => skillError(cwd, relativePath, "io", cause)),
     );
 
-  const readReceipts = (cwd: string, relativePath: string) =>
-    Effect.tryPromise({
-      try: async (): Promise<ReadonlyArray<ManagedSkillReceipt>> => {
+  const readReceipts = Effect.fnUntraced(function* (cwd: string, relativePath: string) {
+    const raw = yield* Effect.tryPromise({
+      try: async (): Promise<string | null> => {
         try {
-          const text = await NodeFSP.readFile(receiptsPath, "utf8");
-          const decoded = decodeReceiptStore(text);
-          return decoded._tag === "Some" ? decoded.value.entries : [];
+          return await NodeFSP.readFile(receiptsPath, "utf8");
         } catch (error) {
-          if (errnoCode(error) === "ENOENT") return [];
+          if (errnoCode(error) === "ENOENT") return null;
           throw error;
         }
       },
       catch: (cause) => skillError(cwd, relativePath, "io", cause),
     });
+    if (raw === null) return [];
+    const decoded = decodeReceiptStore(raw);
+    if (decoded._tag === "Some") return decoded.value.entries;
+    const corruptDigest = yield* sha256Hex(new TextEncoder().encode(raw), cwd, relativePath);
+    const backupPath = `${receiptsPath}.corrupt-${corruptDigest.slice(0, 8)}.bak`;
+    const backupSaved = yield* Effect.promise(() =>
+      NodeFSP.copyFile(receiptsPath, backupPath, NodeFS.constants.COPYFILE_EXCL).then(
+        () => true,
+        (error) => errnoCode(error) === "EEXIST",
+      ),
+    );
+    return yield* skillError(
+      cwd,
+      relativePath,
+      "io",
+      new Error(
+        backupSaved
+          ? `Corrupted managed workspace skills receipt store at ${receiptsPath}; preserved backup at ${backupPath}.`
+          : `Corrupted managed workspace skills receipt store at ${receiptsPath}.`,
+      ),
+    );
+  });
 
   const writeReceipts = Effect.fnUntraced(function* (
     entries: ReadonlyArray<ManagedSkillReceipt>,
@@ -433,6 +482,7 @@ const make = Effect.gen(function* () {
             isWorkspaceSkillError(cause) ? cause : skillError(input.cwd, relativePath, "io", cause),
         });
 
+        let createdSkillDirectory = false;
         yield* Effect.tryPromise({
           try: async () => {
             await NodeFSP.mkdir(rootDirectory, { recursive: true });
@@ -453,6 +503,7 @@ const make = Effect.gen(function* () {
               }
               throw error;
             }
+            createdSkillDirectory = true;
 
             const dirStats = await NodeFSP.lstat(skillDirectory);
             if (dirStats.isSymbolicLink() || !dirStats.isDirectory()) {
@@ -468,7 +519,6 @@ const make = Effect.gen(function* () {
                   (NodeFS.constants.O_NOFOLLOW ?? 0),
               });
             } catch (error) {
-              await NodeFSP.rmdir(skillDirectory).catch(() => undefined);
               if (errnoCode(error) === "EEXIST") {
                 throw skillError(input.cwd, relativePath, "conflict", error);
               }
@@ -477,9 +527,28 @@ const make = Effect.gen(function* () {
           },
           catch: (cause) =>
             isWorkspaceSkillError(cause) ? cause : skillError(input.cwd, relativePath, "io", cause),
-        });
+        }).pipe(
+          Effect.tapError(() =>
+            createdSkillDirectory
+              ? rmdirWithWindowsRetry(skillDirectory, isWindows, input.cwd, relativePath).pipe(
+                  Effect.ignore,
+                )
+              : Effect.void,
+          ),
+        );
 
-        const existingReceipts = yield* readReceipts(input.cwd, relativePath);
+        const cleanupCreatedSkill = Effect.promise(() =>
+          NodeFSP.unlink(skillFilePath).catch(() => undefined),
+        ).pipe(
+          Effect.andThen(
+            rmdirWithWindowsRetry(skillDirectory, isWindows, input.cwd, relativePath).pipe(
+              Effect.ignore,
+            ),
+          ),
+        );
+        const existingReceipts = yield* readReceipts(input.cwd, relativePath).pipe(
+          Effect.tapError(() => cleanupCreatedSkill),
+        );
         const filtered = existingReceipts.filter(
           (entry) =>
             !matchesReceipt(
@@ -497,12 +566,7 @@ const make = Effect.gen(function* () {
           createdAt: DateTime.formatIso(yield* DateTime.now),
         };
         yield* writeReceipts([...filtered, nextReceipt], input.cwd, relativePath).pipe(
-          Effect.tapError(() =>
-            Effect.promise(async () => {
-              await NodeFSP.unlink(skillFilePath).catch(() => undefined);
-              await NodeFSP.rmdir(skillDirectory).catch(() => undefined);
-            }),
-          ),
+          Effect.tapError(() => cleanupCreatedSkill),
         );
       }),
     );
@@ -607,12 +671,10 @@ const make = Effect.gen(function* () {
         }
 
         yield* Effect.tryPromise({
-          try: async () => {
-            await NodeFSP.unlink(skillFilePath);
-            await NodeFSP.rmdir(skillDirectory);
-          },
+          try: () => NodeFSP.unlink(skillFilePath),
           catch: (cause) => skillError(input.cwd, relativePath, "io", cause),
         });
+        yield* rmdirWithWindowsRetry(skillDirectory, isWindows, input.cwd, relativePath);
 
         const remainingReceipts = receipts.filter(
           (entry) =>

@@ -85,7 +85,13 @@ jobs:
 
       - name: Install dependencies
         shell: bash
-        run: vp install
+        run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      - name: Cache Electron runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: linux-electron-cache-${{ inputs.arch }}-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
 
       - name: Ensure Electron runtime is installed
         shell: bash

@@ -1,5 +1,9 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
+import {
+  deriveBotWorkPanelView,
+  type BotWorkPanelView,
+} from "@t3tools/client-runtime/state/bot-home-work-view";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -22,6 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/entities";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type {
+  BotId,
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RemoteTaskChild,
@@ -89,6 +94,61 @@ const EMPTY_UPDATED_AT_ATOM = Atom.make<DateTime.Utc | null>(null).pipe(
 const EMPTY_THREAD_HISTORY_ATOM = Atom.make<ThreadHistoryMeta>(EMPTY_THREAD_HISTORY_META).pipe(
   Atom.withLabel("web-thread-history:empty"),
 );
+const EMPTY_BOT_WORK_VIEW_ATOM = Atom.make<BotWorkPanelView | null>(null).pipe(
+  Atom.withLabel("web-bot-work-view:empty"),
+);
+const FALSE_BOOLEAN_ATOM = Atom.make(false).pipe(Atom.withLabel("web-boolean:false"));
+
+const botWorkPanelViewAtom = Atom.family((key: string) => {
+  const [environmentId, botId, homeThreadId] = JSON.parse(key) as [EnvironmentId, BotId, ThreadId];
+  return Atom.make((get) =>
+    deriveBotWorkPanelView({
+      botId,
+      homeThreadId,
+      threadShells: get(environmentThreadShells.quietThreadShellsAtom),
+      projects: get(environmentProjects.projectsAtom),
+      environmentId,
+    }),
+  ).pipe(Atom.withLabel("web-bot-work-view"));
+});
+
+const botWorkHasAttentionAtom = Atom.family((key: string) =>
+  Atom.map(botWorkPanelViewAtom(key), (view) => view.attention.length > 0).pipe(
+    Atom.withLabel("web-bot-work-attention"),
+  ),
+);
+
+function botWorkKey(input: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly homeThreadId: ThreadId;
+}): string {
+  return JSON.stringify([input.environmentId, input.botId, input.homeThreadId]);
+}
+
+export function useBotWorkPanelView(
+  input: {
+    readonly environmentId: EnvironmentId;
+    readonly botId: BotId;
+    readonly homeThreadId: ThreadId;
+  } | null,
+): BotWorkPanelView | null {
+  return useAtomValue(
+    input === null ? EMPTY_BOT_WORK_VIEW_ATOM : botWorkPanelViewAtom(botWorkKey(input)),
+  );
+}
+
+export function useBotWorkHasAttention(
+  input: {
+    readonly environmentId: EnvironmentId;
+    readonly botId: BotId;
+    readonly homeThreadId: ThreadId;
+  } | null,
+): boolean {
+  return useAtomValue(
+    input === null ? FALSE_BOOLEAN_ATOM : botWorkHasAttentionAtom(botWorkKey(input)),
+  );
+}
 
 export function useThreadRefs(enabled = true): ReadonlyArray<ScopedThreadRef> {
   return useAtomValue(enabled ? environmentThreadShells.threadRefsAtom : EMPTY_THREAD_REFS_ATOM);

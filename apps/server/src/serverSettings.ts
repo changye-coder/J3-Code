@@ -51,7 +51,10 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isBotAvatarServerPath } from "@t3tools/shared/botAvatars";
 import * as ServerConfig from "./config.ts";
+import { persistBotAvatarSource } from "./bots/botAvatarStorage.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
@@ -963,9 +966,11 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
+  const platformOption = yield* Effect.serviceOption(HostProcess.Platform);
+  const platform = Option.getOrUndefined(platformOption);
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
   const {
@@ -1096,6 +1101,75 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const persistBotCustomAvatars = Effect.fn("serverSettings.persistBotCustomAvatars")(function* (
+    settings: ServerSettings,
+    options: {
+      readonly strict: boolean;
+      readonly previousBots?: ServerSettings["collaboration"]["bots"] | undefined;
+    },
+  ): Effect.fn.Return<ServerSettings, ServerSettingsError> {
+    let changed = false;
+    const nextBots: Record<string, ServerSettings["collaboration"]["bots"][string]> = {
+      ...settings.collaboration.bots,
+    };
+    for (const [botId, bot] of Object.entries(settings.collaboration.bots)) {
+      const source = bot.avatar.customDataUrl;
+      if (source === undefined) {
+        continue;
+      }
+      const previousBot =
+        options.previousBots !== undefined && Object.hasOwn(options.previousBots, botId)
+          ? options.previousBots[botId]
+          : undefined;
+      const avatarChangedOrEnabled =
+        previousBot === undefined ||
+        previousBot.avatar.mode !== "custom" ||
+        previousBot.avatar.customDataUrl !== source;
+      const strictForBot = options.strict && bot.avatar.mode === "custom" && avatarChangedOrEnabled;
+      const persistedPath = yield* persistBotAvatarSource({
+        stateDir,
+        source,
+        fs,
+        path: pathService,
+        platform,
+      }).pipe(
+        Effect.catch((cause) =>
+          strictForBot
+            ? Effect.fail(
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: "write-file",
+                  cause,
+                }),
+              )
+            : Effect.logWarning("failed to migrate inline Bot custom avatar to static file", {
+                botId,
+                cause,
+              }).pipe(Effect.as(null)),
+        ),
+      );
+      if (persistedPath !== null && isBotAvatarServerPath(persistedPath)) {
+        changed = true;
+        const { customDataUrl: _inline, ...avatarRest } = bot.avatar;
+        nextBots[botId] = {
+          ...bot,
+          avatar: {
+            ...avatarRest,
+            customAvatarPath: persistedPath,
+          },
+        };
+      }
+    }
+    if (!changed) return settings;
+    return {
+      ...settings,
+      collaboration: {
+        ...settings.collaboration,
+        bots: nextBots,
+      },
+    };
+  });
+
   const loadSettingsFromDisk = Effect.gen(function* () {
     let settings = managed.defaults;
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
@@ -1211,9 +1285,12 @@ const make = Effect.gen(function* () {
     const sourceControlMigration = hasLegacySourceControl
       ? migrateLegacySourceControlSettings(folded, legacySourceControl)
       : { settings: folded, secretMoves: [] };
-    const migrated = settingsFileTrusted
+    const secretsMigrated = settingsFileTrusted
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
       : folded;
+    const migrated = settingsFileTrusted
+      ? yield* persistBotCustomAvatars(secretsMigrated, { strict: false })
+      : secretsMigrated;
     if (
       migrated !== loaded ||
       (settingsFileTrusted && legacyProviders !== undefined) ||
@@ -1527,11 +1604,11 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const updateAndPersistSettings = (
+  const updateAndPersistSettings = Effect.fn("ServerSettings.updateAndPersistSettings")(function* (
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
-    writeSemaphore.withPermits(1)(
+  ) {
+    return yield* writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
         if (Option.isSome(parseFailure)) {
@@ -1583,7 +1660,11 @@ const make = Effect.gen(function* () {
           current,
           withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
         );
-        const next = yield* normalizeServerSettings(persisted.settings);
+        const withStaticAvatars = yield* persistBotCustomAvatars(persisted.settings, {
+          strict: true,
+          previousBots: current.collaboration.bots,
+        });
+        const next = yield* normalizeServerSettings(withStaticAvatars);
         const resolved = yield* Effect.uninterruptibleMask(() =>
           Effect.gen(function* () {
             yield* bumpSecretWriteGeneration;
@@ -1611,6 +1692,7 @@ const make = Effect.gen(function* () {
         return resolved;
       }),
     );
+  });
 
   const withSettingsSnapshot: ServerSettingsService["Service"]["withSettingsSnapshot"] = (use) =>
     writeSemaphore.withPermits(1)(getMaterializedSettings.pipe(Effect.flatMap(use)));
@@ -1619,7 +1701,6 @@ const make = Effect.gen(function* () {
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
       const { settings, parseFailure } = yield* reloadSettings;
-      if (Option.isNone(parseFailure)) yield* profiles.notify(settings);
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to materialize settings secrets", {
@@ -1630,6 +1711,7 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.as(toEffective(settings))),
         ),
       );
+      if (Option.isNone(parseFailure)) yield* profiles.notify(settings);
       yield* emitChange(value);
     }),
   );

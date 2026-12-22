@@ -50,6 +50,34 @@ const GiB = 1024 ** 3;
 export const defaultConcurrency = (cores: number, availableBytes: number) =>
   Math.max(1, Math.min(Math.floor(cores / 2), Math.floor(availableBytes / (6 * GiB))));
 
+// Cap Vitest worker fan-out on memory-constrained hosts (e.g. 16 GiB laptops) so browser/unit
+// workers do not contend for RAM or force desktop apps into swap.
+export const defaultVitestMaxWorkers = (
+  cores: number,
+  totalBytes: number,
+  availableBytes: number,
+): number => {
+  if (totalBytes <= 20 * GiB || availableBytes < 10 * GiB) {
+    return availableBytes < 5 * GiB ? 1 : Math.max(1, Math.min(2, Math.floor(cores / 4) || 1));
+  }
+  return Math.max(2, Math.min(Math.floor(cores / 2), Math.floor(availableBytes / (3 * GiB))));
+};
+
+// Oxlint + effect-tsgo default to all CPU threads, which can trigger oxc_allocator OOM on
+// 16 GiB hosts with many logical cores. Return a thread cap on constrained hosts, or null to
+// keep the default full-core `vp check` behavior on larger machines.
+export const defaultLintThreads = (
+  cores: number,
+  totalBytes: number,
+  availableBytes: number,
+): number | null => {
+  if (totalBytes > 20 * GiB && availableBytes >= 12 * GiB) return null;
+  return Math.max(
+    1,
+    Math.min(4, Math.floor(availableBytes / (2 * GiB)) || 1, Math.floor(cores / 4) || 1),
+  );
+};
+
 export type Outcome = "pass" | "FAIL" | "TIMEOUT";
 
 // Matches ANSI CSI sequences so diagnostic detection works when FORCE_COLOR=1.
@@ -188,6 +216,38 @@ export const git = Effect.fn("checkChanged.git")(function* (
 });
 export const gitLines = (cwd: string, args: ReadonlyArray<string>) =>
   git(cwd, args).pipe(Effect.map((stdout) => stdout.toString().split("\n").filter(Boolean)));
+
+const updateHashFromGit = Effect.fn("checkChanged.updateHashFromGit")(function* (
+  hash: NodeCrypto.Hash,
+  cwd: string,
+  args: ReadonlyArray<string>,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make("git", ["-c", "core.quotePath=false", ...args], { cwd }),
+      );
+      const [, stderr, exitCode] = yield* Effect.all(
+        [
+          Stream.runForEach(handle.stdout, (chunk) =>
+            Effect.sync(() => {
+              hash.update(chunk);
+            }),
+          ),
+          collectBytes(handle.stderr),
+          handle.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (exitCode !== 0) {
+        return yield* Effect.fail(
+          `check:changed: git ${args.join(" ")} exited with ${exitCode}: ${stderr.toString().trim()}`,
+        );
+      }
+    }),
+  );
+});
 
 // Ignored files that checks read: generated sources, declarations, and env files.
 const generatedInput = /(^|\/)\.(generated|astro)\//;
@@ -349,14 +409,15 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // macOS counts its file cache as used, so available memory there would
   // starve a large Mac. Elsewhere availableMemory() honors a cgroup limit.
   const platform = yield* HostProcess.Platform;
+  const cores = NodeOS.availableParallelism();
+  const totalBytes = NodeOS.totalmem();
+  const availableBytes = platform === "darwin" ? totalBytes : process.availableMemory();
   const concurrency = Option.getOrElse(
     yield* override("concurrency", input.concurrency, "CHECK_CHANGED_CONCURRENCY"),
-    () =>
-      defaultConcurrency(
-        NodeOS.availableParallelism(),
-        platform === "darwin" ? NodeOS.totalmem() : process.availableMemory(),
-      ),
+    () => defaultConcurrency(cores, availableBytes),
   );
+  const vitestMaxWorkers = defaultVitestMaxWorkers(cores, totalBytes, availableBytes);
+  const lintThreads = defaultLintThreads(cores, totalBytes, availableBytes);
   const timeoutSeconds = Option.getOrElse(
     yield* override("timeout", input.timeout, "CHECK_CHANGED_TIMEOUT"),
     () => 900,
@@ -382,24 +443,33 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   // Ignored generated sources, declarations, env files, and install state affect check results.
   // Hash each category separately so a post-run mismatch names which kind of input changed.
   const ci = Option.getOrElse(yield* Config.option(Config.String("CI")), () => "");
-  const hashFiles = Effect.fn("checkChanged.hashFiles")(function* (
+  const updateHashWithFiles = Effect.fn("checkChanged.updateHashWithFiles")(function* (
+    hash: NodeCrypto.Hash,
     fileList: ReadonlyArray<string>,
-    prefix?: Uint8Array,
   ) {
-    const hash = NodeCrypto.createHash("sha256");
-    if (prefix) hash.update(prefix);
     for (const file of fileList) {
       hash.update(`\0${file}\0`);
       // Untracked nested repositories are listed as directories.
       const info = yield* Effect.option(fs.stat(inRoot(file)));
       if (Option.isSome(info) && info.value.type === "File") {
-        hash.update(yield* fs.readFile(inRoot(file)));
+        yield* Stream.runForEach(fs.stream(inRoot(file)), (chunk) =>
+          Effect.sync(() => {
+            hash.update(chunk);
+          }),
+        );
       }
     }
+  });
+  const hashFiles = Effect.fn("checkChanged.hashFiles")(function* (
+    fileList: ReadonlyArray<string>,
+  ) {
+    const hash = NodeCrypto.createHash("sha256");
+    yield* updateHashWithFiles(hash, fileList);
     return hash.digest("hex");
   });
   const inputSnapshot = Effect.gen(function* () {
-    const diffBytes = yield* git(root, [
+    const trackedHash = NodeCrypto.createHash("sha256");
+    yield* updateHashFromGit(trackedHash, root, [
       "diff",
       "--binary",
       "--no-renames",
@@ -410,7 +480,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ]);
     // Raw bytes of changed files too: .gitattributes normalizes line endings in
     // the diff, but the formatter reads the file as it is on disk.
-    const tracked = yield* hashFiles(yield* changedFiles, diffBytes);
+    yield* updateHashWithFiles(trackedHash, yield* changedFiles);
+    const tracked = trackedHash.digest("hex");
     const ignored = yield* ignoredCheckInputs(root);
     const byCategory = {
       untracked: [...(yield* untrackedFiles)],
@@ -451,15 +522,15 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   }
 
   // Output is piped, so keep the colors a terminal would get.
-  const env = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
-  const vp = (args: ReadonlyArray<string>, cwd = root) =>
+  const baseEnv: Record<string, string> = process.stdout.isTTY ? { FORCE_COLOR: "1" } : {};
+  const vp = (args: ReadonlyArray<string>, cwd = root, extraEnv?: Record<string, string>) =>
     Effect.scoped(
       Effect.gen(function* () {
         const [command, commandArgs] = vitePlusCommand(args, platform);
         const handle = yield* spawner.spawn(
           ChildProcess.make(command, commandArgs, {
             cwd,
-            env,
+            env: extraEnv ? { ...baseEnv, ...extraEnv } : baseEnv,
             extendEnv: true,
             forceKillAfter: "5 seconds",
           }),
@@ -471,7 +542,14 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         return { ok: exitCode === 0, output };
       }),
     ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
-  const command = (name: string, args: ReadonlyArray<string>) => ({ name, run: vp(args) });
+  const command = (
+    name: string,
+    args: ReadonlyArray<string>,
+    extraEnv?: Record<string, string>,
+  ) => ({
+    name,
+    run: vp(args, root, extraEnv),
+  });
 
   // Format changed files before taking the cache baseline and building the check plan so any
   // concurrent edit during formatting is still checked by every step before caching.
@@ -647,20 +725,41 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [
           {
             // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
-            ...command("check", [
-              "exec",
-              "effect-tsgo",
-              "vp",
+            // Cap Oxlint/tsgo threads on memory-constrained hosts to prevent oxc_allocator OOM.
+            ...command(
               "check",
-              "--no-fmt",
-              "--no-error-on-unmatched-pattern",
-              ...checkPaths,
-            ]),
+              lintThreads !== null
+                ? [
+                    "exec",
+                    "effect-tsgo",
+                    "vp",
+                    "lint",
+                    "--threads",
+                    String(lintThreads),
+                    "--no-error-on-unmatched-pattern",
+                    ...checkPaths,
+                  ]
+                : [
+                    "exec",
+                    "effect-tsgo",
+                    "vp",
+                    "check",
+                    "--no-fmt",
+                    "--no-error-on-unmatched-pattern",
+                    ...checkPaths,
+                  ],
+              lintThreads !== null
+                ? {
+                    GOMAXPROCS: String(lintThreads),
+                    GOMEMLIMIT: `${Math.max(512, Math.floor((availableBytes / (1024 * 1024)) * 0.45))}MiB`,
+                  }
+                : undefined,
+            ),
             weight: concurrency,
           },
         ]
       : []),
-    ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...(runKnip ? [{ ...command("knip", ["run", "knip:check"]), weight: concurrency }] : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
@@ -675,9 +774,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
             ...command(`test (${vitestTests.length} files)`, [
               "test",
               "run",
+              `--maxWorkers=${vitestMaxWorkers}`,
               "--passWithNoTests",
               ...vitestTests,
             ]),
+            weight: concurrency,
             serial: true,
           },
         ]
@@ -698,10 +799,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
             ...command(`react compiler (${compilerFiles} files)`, [
               "test",
               "run",
+              `--maxWorkers=${vitestMaxWorkers}`,
               ...compilerApps.map((app) => app.test),
               "-t",
               compilerApps.flatMap((app) => app.pattern).join("|"),
             ]),
+            weight: concurrency,
             serial: true,
           },
         ]

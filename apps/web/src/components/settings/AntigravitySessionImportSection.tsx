@@ -2,12 +2,17 @@ import type { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/cont
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { AntigravityImportDialog } from "../antigravity/AntigravityImportDialog";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
+
+const LazyAntigravityImportDialog = lazy(() =>
+  import("../antigravity/AntigravityImportDialog").then((module) => ({
+    default: module.AntigravityImportDialog,
+  })),
+);
 
 interface AntigravityImportProject {
   readonly id: ProjectId;
@@ -43,19 +48,23 @@ export function AntigravitySessionImportSection(props: {
           </Button>
         }
       />
-      <AntigravityImportDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        environmentId={props.environmentId}
-        projects={props.projects}
-        providerInstanceId={props.instanceId}
-        onOpenThread={(threadId) => {
-          void router.navigate({
-            to: "/$environmentId/$threadId",
-            params: buildThreadRouteParams(scopeThreadRef(props.environmentId, threadId)),
-          });
-        }}
-      />
+      {dialogOpen ? (
+        <Suspense fallback={null}>
+          <LazyAntigravityImportDialog
+            open={dialogOpen}
+            onOpenChange={setDialogOpen}
+            environmentId={props.environmentId}
+            projects={props.projects}
+            providerInstanceId={props.instanceId}
+            onOpenThread={(threadId) => {
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(props.environmentId, threadId)),
+              });
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

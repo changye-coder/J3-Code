@@ -1,14 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  deriveBotWorkPanelView,
-  isBotHomeChatThread,
+  mergeBotWorkArchivedItems,
   type BotWorkItem,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import type {
-  BotId,
   BotRoleKind,
   CollaborationBotProfile,
   EnvironmentId,
@@ -32,9 +27,9 @@ import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { isThreadPoppedOut } from "~/threadPopoutStore";
 import {
+  useBotWorkPanelView,
   useProjects,
   useQuietThreadShell,
-  useQuietThreadShells,
   useServerConfigs,
 } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -173,73 +168,6 @@ function BotWorkGroup(props: {
   );
 }
 
-function deriveExpandedArchivedItems(input: {
-  readonly environmentId: EnvironmentId;
-  readonly botId: BotId;
-  readonly homeThreadId: ThreadId;
-  readonly settledItems: ReadonlyArray<BotWorkItem>;
-  readonly projectTitleById: ReadonlyMap<string, string>;
-  readonly scratchProjectIds: ReadonlySet<string>;
-  readonly scratchWorkspaceRoot: string | null;
-  readonly snapshotEntry:
-    | ReturnType<typeof useArchivedThreadSnapshots>["snapshots"][number]
-    | undefined;
-}): ReadonlyArray<BotWorkItem> {
-  const merged = new Map<string, BotWorkItem>();
-  for (const item of input.settledItems) {
-    merged.set(item.threadId, item);
-  }
-  const projectTitles = new Map(input.projectTitleById);
-  const scratchIds = new Set(input.scratchProjectIds);
-  const entry = input.snapshotEntry;
-  if (entry !== undefined) {
-    for (const project of entry.snapshot.projects) {
-      if (isScratchProject(project, input.scratchWorkspaceRoot)) scratchIds.add(project.id);
-      if (!projectTitles.has(project.id)) projectTitles.set(project.id, project.title);
-    }
-    for (const rawThread of entry.snapshot.threads) {
-      const thread = presentThreadShell(input.environmentId, rawThread);
-      if (
-        thread.deletedAt !== null ||
-        thread.botId !== input.botId ||
-        thread.id === input.homeThreadId ||
-        isBotHomeChatThread(thread) ||
-        scratchIds.has(thread.projectId) ||
-        merged.has(thread.id)
-      ) {
-        continue;
-      }
-      const isSubagent =
-        thread.delegatedFrom != null || thread.lineage.relationshipToParent === "subagent";
-      merged.set(thread.id, {
-        threadId: thread.id,
-        environmentId: input.environmentId,
-        projectId: thread.projectId,
-        projectTitle: projectTitles.get(thread.projectId) ?? thread.projectId,
-        title: thread.title,
-        role: isSubagent ? "subagent" : "main",
-        parentThreadId: isSubagent
-          ? (thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId)
-          : null,
-        status: resolveThreadListStatus(thread),
-        updatedAt: thread.updatedAt,
-        createdAt: thread.createdAt,
-        isArchived: true,
-        isSettled: thread.settledOverride === "settled",
-        needsAttention: false,
-        isWorking: false,
-        branch: thread.branch,
-        worktreePath: thread.worktreePath,
-      });
-    }
-  }
-  return [...merged.values()].toSorted((left, right) => {
-    const leftMs = Date.parse(left.updatedAt);
-    const rightMs = Date.parse(right.updatedAt);
-    return (Number.isFinite(rightMs) ? rightMs : 0) - (Number.isFinite(leftMs) ? leftMs : 0);
-  });
-}
-
 function BotWorkExpandedArchivedList(props: {
   readonly items: ReadonlyArray<BotWorkItem>;
   readonly isLoading: boolean;
@@ -286,11 +214,10 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
   const [settledExpanded, setSettledExpanded] = useState(false);
   const currentShell = useQuietThreadShell(threadRef);
   const serverConfig = useServerConfigs().get(threadRef.environmentId);
-  const threadShells = useQuietThreadShells(false);
-  const projects = useProjects();
+  const botId = currentShell?.botId ?? null;
+  const projects = useProjects(settledExpanded && botId !== null);
   const providers = useEnvironmentProviders().get(threadRef.environmentId);
   const settings = serverConfig?.settings;
-  const botId = currentShell?.botId ?? null;
   const botsRecord = settings?.collaboration?.bots ?? {};
   const bot: CollaborationBotProfile | null = botId === null ? null : (botsRecord[botId] ?? null);
   const entries = settings
@@ -300,7 +227,7 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
     bot?.modelSelection == null
       ? undefined
       : entries.find((entry) => entry.instanceId === bot.modelSelection?.instanceId);
-  const badges = resolveBotProfileBadges(bot ? [bot] : [], entries);
+  const badges = resolveBotProfileBadges(Object.values(botsRecord), entries);
   const canOpenSideChat = !isThreadPoppedOut(threadRef);
 
   const navigateToThread = (targetThreadId: ThreadId, environmentId?: EnvironmentId) => {
@@ -338,41 +265,34 @@ export function BotWorkPanel({ threadRef }: { readonly threadRef: ScopedThreadRe
     });
   };
 
-  const view =
+  const view = useBotWorkPanelView(
     botId === null
       ? null
-      : deriveBotWorkPanelView({
+      : {
           botId,
           homeThreadId: threadRef.threadId,
-          threadShells,
-          projects,
           environmentId: threadRef.environmentId,
-        });
+        },
+  );
 
   const totalItems =
     view === null
       ? 0
       : view.attention.length + view.working.length + view.recent.length + view.settled.length;
-  const projectTitleById = new Map<string, string>();
-  const scratchProjectIds = new Set<string>();
-  for (const project of projects) {
-    if (project.environmentId !== threadRef.environmentId) continue;
-    projectTitleById.set(project.id, project.title);
-    if (project.isScratch) scratchProjectIds.add(project.id);
-  }
   const archivedEnvironmentIds = settledExpanded && botId !== null ? [threadRef.environmentId] : [];
   const archivedSnapshots = useArchivedThreadSnapshots(archivedEnvironmentIds);
+  const snapshotEntry = archivedSnapshots.snapshots[0];
   const expandedArchivedItems =
     settledExpanded && botId !== null && view !== null
-      ? deriveExpandedArchivedItems({
+      ? mergeBotWorkArchivedItems({
           environmentId: threadRef.environmentId,
           botId,
           homeThreadId: threadRef.threadId,
           settledItems: view.settled,
-          projectTitleById,
-          scratchProjectIds,
+          archivedThreads: snapshotEntry?.snapshot.threads ?? [],
+          archivedProjects: snapshotEntry?.snapshot.projects,
+          projects,
           scratchWorkspaceRoot: serverConfig?.scratchWorkspaceRoot ?? null,
-          snapshotEntry: archivedSnapshots.snapshots[0],
         })
       : [];
 

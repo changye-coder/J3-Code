@@ -147,12 +147,29 @@ describe("bot contracts", () => {
         customDataUrl: `data:image/png;base64,${"A".repeat(BOT_AVATAR_CUSTOM_DATA_URL_MAX_CHARS)}`,
       }),
     ).toThrow();
+    expect(
+      decodeAvatar({
+        mode: "custom",
+        customAvatarPath: "/api/bot-avatars/" + "a".repeat(64) + ".png",
+      }),
+    ).toEqual({
+      mode: "custom",
+      customAvatarPath: "/api/bot-avatars/" + "a".repeat(64) + ".png",
+    });
     for (const customDataUrl of [
       "data:image/svg+xml;base64,PHN2Zz4=",
       "https://example.com/avatar.png",
       "data:image/png;base64,",
+      "/api/bot-avatars/" + "a".repeat(64) + ".png",
     ]) {
       expect(() => decodeAvatar({ mode: "custom", customDataUrl })).toThrow();
+    }
+    for (const customAvatarPath of [
+      "/api/bot-avatars/../secret.png",
+      "/api/bot-avatars/" + "a".repeat(63) + ".png",
+      "data:image/png;base64,aGVsbG8=",
+    ]) {
+      expect(() => decodeAvatar({ mode: "custom", customAvatarPath })).toThrow();
     }
     for (const accentColor of ["red", "#fff", "#12345g", " #ffffff "]) {
       expect(() => decodeAvatar({ accentColor })).toThrow();

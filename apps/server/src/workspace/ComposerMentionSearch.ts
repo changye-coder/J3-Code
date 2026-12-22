@@ -853,27 +853,43 @@ export function makeComposerMentionSearcher(deps: {
       },
     );
 
-    // Validate top unverified candidates (fff links, cached snapshot entries) against root, .git,
-    // excluded dirs, sensitive targets, and mid-TTL deletions/swaps before returning them.
-    const validatedEntries = (yield* Effect.forEach(
-      preRanked,
-      (entry) => {
-        const meta = candidateMap.get(canonicalKey(entry.path, hostIsWindows));
-        if (meta?.verified) return Effect.succeed<ProjectEntry | null>(entry);
-        return Effect.promise(async () => {
-          const resolved = await resolveValidMentionEntry({
-            path,
-            realRoot,
-            rawPath: entry.path,
-            hostIsWindows,
-            ...(request.kind !== undefined ? { kindFilter: request.kind } : {}),
+    // Lazily validate enough top unverified candidates so freshly edited files behind stale cached mtimes still enter re-ranking.
+    const validationTarget = Math.min(
+      preRanked.length,
+      Math.max(request.limit * 4, request.limit + QUERY_VALIDATE_BUFFER),
+    );
+    const validatedEntries: ProjectEntry[] = [];
+    let validatedOffset = 0;
+    while (validatedEntries.length < validationTarget && validatedOffset < preRanked.length) {
+      const remainingNeeded = validationTarget - validatedEntries.length;
+      const batchSize = Math.min(STAT_BATCH_CONCURRENCY, remainingNeeded);
+      const batch = preRanked.slice(validatedOffset, validatedOffset + batchSize);
+      validatedOffset += batch.length;
+      const batchResults = yield* Effect.forEach(
+        batch,
+        (entry) => {
+          const meta = candidateMap.get(canonicalKey(entry.path, hostIsWindows));
+          if (meta?.verified) return Effect.succeed<ProjectEntry | null>(entry);
+          return Effect.promise(async () => {
+            const resolved = await resolveValidMentionEntry({
+              path,
+              realRoot,
+              rawPath: entry.path,
+              hostIsWindows,
+              ...(request.kind !== undefined ? { kindFilter: request.kind } : {}),
+            });
+            if (!resolved) return null;
+            return entry.ignored ? { ...resolved, ignored: true } : resolved;
           });
-          if (!resolved) return null;
-          return entry.ignored ? { ...resolved, ignored: true } : resolved;
-        });
-      },
-      { concurrency: STAT_BATCH_CONCURRENCY },
-    )).filter((item): item is ProjectEntry => item !== null);
+        },
+        { concurrency: STAT_BATCH_CONCURRENCY },
+      );
+      for (const item of batchResults) {
+        if (item !== null) {
+          validatedEntries.push(item);
+        }
+      }
+    }
 
     const ranked = rankComposerFileEntries(validatedEntries, {
       query: request.query,
@@ -886,7 +902,10 @@ export function makeComposerMentionSearcher(deps: {
     return {
       entries: ranked,
       truncated:
-        indexResult.truncated || localSnapshot.truncated || validatedEntries.length > ranked.length,
+        indexResult.truncated ||
+        localSnapshot.truncated ||
+        validatedEntries.length > ranked.length ||
+        validatedOffset < preRanked.length,
       ...(priorityChecks.missing.length > 0
         ? { missingPriorityPaths: priorityChecks.missing }
         : {}),

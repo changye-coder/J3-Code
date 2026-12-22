@@ -6,7 +6,7 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
+import { isBotAvatarServerPath, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { Image, type ImageSource } from "expo-image";
 import { useState } from "react";
 import { View } from "react-native";
@@ -42,7 +42,11 @@ export function botAvatarConfigFromSnapshot(snapshot: BotDisplaySnapshot): BotAv
           ? "custom"
           : "model",
     ...(snapshot.avatarPresetId === undefined ? {} : { presetId: snapshot.avatarPresetId }),
-    ...(snapshot.customAvatarUrl === undefined ? {} : { customDataUrl: snapshot.customAvatarUrl }),
+    ...(snapshot.customAvatarUrl === undefined
+      ? {}
+      : isBotAvatarServerPath(snapshot.customAvatarUrl)
+        ? { customAvatarPath: snapshot.customAvatarUrl }
+        : { customDataUrl: snapshot.customAvatarUrl }),
     ...(snapshot.badgeText === undefined ? {} : { badgeText: snapshot.badgeText }),
     ...(snapshot.accentColor === undefined ? {} : { accentColor: snapshot.accentColor }),
   };

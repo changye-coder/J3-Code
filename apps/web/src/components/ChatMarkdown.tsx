@@ -226,7 +226,7 @@ import {
   withProperties,
 } from "./chat/markdownIslands";
 import type { Element as HastElement } from "hast";
-import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
+import { hasInlineSkillCandidate, matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
@@ -2235,7 +2235,8 @@ function hastClassName(node: HastElement): string | undefined {
 function hastTextHasChip(node: HastElement, skills: ReadonlyArray<ServerProviderSkill>): boolean {
   return node.children.some((child) =>
     child.type === "text"
-      ? (skills.length > 0 && !matchInlineSkills(child.value, skills).next().done) ||
+      ? (hasInlineSkillCandidate(child.value, skills) &&
+          !matchInlineSkills(child.value, skills).next().done) ||
         collectComposerModelMentions(child.value).length > 0
       : child.type === "element" &&
         child.tagName !== "code" &&

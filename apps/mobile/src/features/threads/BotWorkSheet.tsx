@@ -165,15 +165,26 @@ export function BotWorkSheet({ route }: StaticScreenProps<BotWorkTarget>) {
     (bot?.modelSelection === null || bot?.modelSelection === undefined
       ? null
       : (config?.settings.providerInstances[bot.modelSelection.instanceId]?.driver ?? null));
+  const allBots = Object.values(config?.settings.collaboration.bots ?? {});
   const badgeText = bot
-    ? (resolveBotAutoBadges([
-        {
-          id: bot.id,
-          avatar: bot.avatar,
-          model: bot.modelSelection?.model ?? null,
-          driver,
-        },
-      ])[0]?.badgeText ?? null)
+    ? (resolveBotAutoBadges(
+        allBots.map((entry) => {
+          const selection = entry.modelSelection;
+          const entryDriver =
+            selection === null
+              ? null
+              : (config?.providers.find((provider) => provider.instanceId === selection.instanceId)
+                  ?.driver ??
+                config?.settings.providerInstances[selection.instanceId]?.driver ??
+                null);
+          return {
+            id: entry.id,
+            avatar: entry.avatar,
+            model: selection?.model ?? null,
+            driver: entryDriver,
+          };
+        }),
+      ).find((entry) => entry.id === bot.id)?.badgeText ?? null)
     : null;
   const view =
     botId === null

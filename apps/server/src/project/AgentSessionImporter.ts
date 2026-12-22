@@ -60,6 +60,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import {
   cloneAntigravityNativeSession,
+  discoverAntigravityConversationById,
   discoverAntigravityConversations,
   parseAntigravityTranscript,
   readAntigravityTranscriptText,
@@ -799,47 +800,67 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const conversations = yield* Effect.forEach(discovered, (entry) =>
-        Effect.gen(function* () {
-          const preferredThreadId = ThreadId.make(
-            `import:${providerInstanceId}:${entry.conversationId}`,
-          );
-          const candidateThreadIds = [
-            preferredThreadId,
-            ...(importedThreadsBySessionId.get(entry.conversationId) ?? []).filter(
-              (id) => id !== preferredThreadId,
+      const candidatesByConversationId = new Map<string, ReadonlyArray<ThreadId>>();
+      const allCandidateThreadIds = new Set<ThreadId>();
+      for (const entry of discovered) {
+        const preferredThreadId = ThreadId.make(
+          `import:${providerInstanceId}:${entry.conversationId}`,
+        );
+        const candidateThreadIds = [
+          preferredThreadId,
+          ...(importedThreadsBySessionId.get(entry.conversationId) ?? []).filter(
+            (id) => id !== preferredThreadId,
+          ),
+        ];
+        candidatesByConversationId.set(entry.conversationId, candidateThreadIds);
+        for (const id of candidateThreadIds) {
+          allCandidateThreadIds.add(id);
+        }
+      }
+
+      const existingMetaByThreadId = new Map<ThreadId, { readonly projectId: ProjectId | null }>();
+      const candidateList = Array.from(allCandidateThreadIds);
+      const THREAD_LOOKUP_CHUNK_SIZE = 500;
+      for (let offset = 0; offset < candidateList.length; offset += THREAD_LOOKUP_CHUNK_SIZE) {
+        const chunk = candidateList.slice(offset, offset + THREAD_LOOKUP_CHUNK_SIZE);
+        const metadata = yield* orchestrator
+          .getThreadLinkMetadata(chunk)
+          .pipe(
+            Effect.mapError(
+              (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
             ),
-          ];
-          let record: OrchestrationV2AppThread | null = null;
-          for (const candidateThreadId of candidateThreadIds) {
-            const found = yield* orchestrator.getThreadRecords(candidateThreadId, []).pipe(
-              Effect.map(({ thread }) => (thread.deletedAt === null ? thread : null)),
-              Effect.catch((cause) =>
-                isProjectionStoreThreadNotFoundError(cause.cause)
-                  ? Effect.succeed(null)
-                  : Effect.fail(new AgentSessionScanError({ operation: "read-projects", cause })),
-              ),
-            );
-            if (found !== null) {
-              record = found;
-              break;
-            }
+          );
+        for (const [id, meta] of Object.entries(metadata)) {
+          existingMetaByThreadId.set(id as ThreadId, meta);
+        }
+      }
+
+      const conversations = discovered.map((entry): AntigravityConversationSummary => {
+        const candidateThreadIds = candidatesByConversationId.get(entry.conversationId) ?? [];
+        let importedThreadId: ThreadId | null = null;
+        let importedProjectId: ProjectId | null = null;
+        for (const candidateThreadId of candidateThreadIds) {
+          const found = existingMetaByThreadId.get(candidateThreadId);
+          if (found !== undefined) {
+            importedThreadId = candidateThreadId;
+            importedProjectId = found.projectId;
+            break;
           }
-          return {
-            conversationId: entry.conversationId,
-            surface: entry.surface,
-            title: entry.title,
-            preview: entry.preview,
-            workspacePath: entry.workspacePath,
-            updatedAt: entry.updatedAtIso,
-            stepCount: entry.stepCount,
-            lastModel: entry.lastModel,
-            hasNativeDb: entry.hasNativeDb,
-            importedThreadId: record?.id ?? null,
-            importedProjectId: record?.projectId ?? null,
-          } satisfies AntigravityConversationSummary;
-        }),
-      );
+        }
+        return {
+          conversationId: entry.conversationId,
+          surface: entry.surface,
+          title: entry.title,
+          preview: entry.preview,
+          workspacePath: entry.workspacePath,
+          updatedAt: entry.updatedAtIso,
+          stepCount: entry.stepCount,
+          lastModel: entry.lastModel,
+          hasNativeDb: entry.hasNativeDb,
+          importedThreadId,
+          importedProjectId,
+        };
+      });
 
       return {
         conversations,
@@ -870,13 +891,7 @@ const make = Effect.gen(function* () {
         input.providerInstanceId,
       );
       const nowMs = yield* Clock.currentTimeMillis;
-      const discovered = yield* Effect.promise(() =>
-        discoverAntigravityConversations(resolveAntigravityExternalRoots(userHome), nowMs),
-      );
-      const bySurfaceAndId = new Map(
-        discovered.map((entry) => [`${entry.surface}:${entry.conversationId}`, entry] as const),
-      );
-      const byId = new Map(discovered.map((entry) => [entry.conversationId, entry] as const));
+      const roots = resolveAntigravityExternalRoots(userHome);
 
       const seenIds = new Set<string>();
       const results: Array<AntigravitySessionImportItemResult> = [];
@@ -889,10 +904,17 @@ const make = Effect.gen(function* () {
         if (seenIds.has(selection.conversationId)) continue;
         seenIds.add(selection.conversationId);
 
-        const entry =
-          bySurfaceAndId.get(`${selection.surface}:${selection.conversationId}`) ??
-          byId.get(selection.conversationId);
-        if (entry === undefined) {
+        const entry = yield* Effect.promise(() =>
+          discoverAntigravityConversationById(
+            roots,
+            {
+              conversationId: selection.conversationId,
+              preferredSurface: selection.surface,
+            },
+            nowMs,
+          ),
+        );
+        if (entry === null) {
           failedCount += 1;
           results.push({
             conversationId: selection.conversationId,

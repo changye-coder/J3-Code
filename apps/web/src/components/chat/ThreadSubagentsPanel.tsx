@@ -20,6 +20,7 @@ import {
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  type EnvironmentId,
   type NodeId,
   type ScopedThreadRef,
   type ThreadId,
@@ -28,7 +29,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArchiveIcon, BotIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useArchivedSubagents, useArchivedSubagentsStore } from "~/archivedSubagentsStore";
 import { useNowAfter } from "~/hooks/useDeadline";
@@ -47,8 +48,9 @@ import {
   useReopenedRemoteTasks,
   useServerConfigs,
 } from "~/state/entities";
-import { useEnvironmentProviders } from "~/state/environments";
+import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
 import { orchestrationEnvironment } from "~/state/orchestration";
+import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -82,6 +84,43 @@ function focusOpenedPanelThread(parentRef: ScopedThreadRef, childThreadId: Threa
         }
       : { area: "panel" },
   );
+}
+
+interface RemoteTitleBatch {
+  readonly environmentId: EnvironmentId;
+  readonly threadIds: ReadonlyArray<ThreadId>;
+}
+
+function RemoteEnvironmentTitleBatchLoader({
+  environmentId,
+  threadIds,
+  onTitlesChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadIds: ReadonlyArray<ThreadId>;
+  readonly onTitlesChange: (
+    environmentId: EnvironmentId,
+    requestedThreadIds: ReadonlyArray<ThreadId>,
+    titles: Readonly<Record<string, string>>,
+  ) => void;
+}) {
+  const environment = useEnvironment(environmentId);
+  const connected = environment?.connection.phase === "connected";
+  const query = useEnvironmentQuery(
+    connected && threadIds.length > 0
+      ? orchestrationEnvironment.threadTitles({
+          environmentId,
+          input: { threadIds },
+        })
+      : null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains resolved remote titles across batch key resizes and environment count changes
+  useEffect(() => {
+    if (query.data !== null) {
+      onTitlesChange(environmentId, threadIds, query.data);
+    }
+  }, [environmentId, onTitlesChange, query.data, threadIds]);
+  return null;
 }
 
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -148,6 +187,58 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     shellsById,
     remoteShellsByKey: remoteSubagentShells,
   });
+
+  const [remoteTitlesByKey, setRemoteTitlesByKey] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const handleRemoteTitlesChange = (
+    targetEnvId: EnvironmentId,
+    requestedThreadIds: ReadonlyArray<ThreadId>,
+    titles: Readonly<Record<string, string>>,
+  ) => {
+    setRemoteTitlesByKey((current) => {
+      let next: Map<string, string> | null = null;
+      for (const remoteThreadId of requestedThreadIds) {
+        const key = scopedThreadKey(scopeThreadRef(targetEnvId, remoteThreadId));
+        const title = titles[remoteThreadId]?.trim() ?? "";
+        if (title) {
+          if (current.get(key) === title) continue;
+          next ??= new Map(current);
+          next.set(key, title);
+        } else if (current.has(key)) {
+          next ??= new Map(current);
+          next.delete(key);
+        }
+      }
+      return next ?? current;
+    });
+  };
+
+  // Batch remote thread title lookups per connected remote environment instead of firing one RPC per card/item.
+  const remoteThreadIdsByEnv = new Map<EnvironmentId, Set<ThreadId>>();
+  for (const row of overview.rows) {
+    const remoteChild = row.childThreadId === null ? row.subagent?.remoteChild : undefined;
+    if (!remoteChild) continue;
+    const remoteEntry = remoteSubagentShells.get(row.key);
+    const remoteShell = remoteEntry
+      ? "source" in remoteEntry
+        ? remoteEntry.source
+        : remoteEntry
+      : null;
+    if (remoteShell !== null) continue;
+    let ids = remoteThreadIdsByEnv.get(remoteChild.environmentId);
+    if (ids === undefined) {
+      ids = new Set();
+      remoteThreadIdsByEnv.set(remoteChild.environmentId, ids);
+    }
+    ids.add(remoteChild.threadId);
+  }
+  const remoteTitleBatches: RemoteTitleBatch[] = [...remoteThreadIdsByEnv.entries()]
+    .toSorted(([left], [right]) => left.localeCompare(right))
+    .map(([envId, ids]) => ({
+      environmentId: envId,
+      threadIds: [...ids].toSorted(),
+    }));
 
   const projects = allProjects.filter((project) => project.environmentId === environmentId);
   const openInMain = (targetThreadId: ThreadId) => {
@@ -245,6 +336,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         : undefined,
     resolve: m,
     nowMs,
+    precomputedOverview: overview,
+    precomputedPartitioned: partitioned,
+    precomputedShellsById: shellsById,
   };
   const collabOverview =
     activeTab === "overview" ? deriveCollaborationOverview(collaborationInput) : null;
@@ -265,6 +359,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           projects,
           providers,
           providersByEnvironment,
+          remoteTitlesByKey,
           openSurfaceIds,
           workflowMemberDescendants: partitioned.visibleWorkflowMemberDescendants,
           allWorkflowMemberDescendants: overview.workflowMemberDescendants,
@@ -363,6 +458,14 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         </div>
 
         <ScrollArea scrollFade className="min-h-0 flex-1">
+          {remoteTitleBatches.map((batch) => (
+            <RemoteEnvironmentTitleBatchLoader
+              key={batch.environmentId}
+              environmentId={batch.environmentId}
+              threadIds={batch.threadIds}
+              onTitlesChange={handleRemoteTitlesChange}
+            />
+          ))}
           {activeTab === "overview" &&
           collabOverview !== null &&
           rowByKey !== null &&
@@ -386,6 +489,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               activeStartedAtBySubagentId={activeStartedAtBySubagentId}
               providers={providers}
               providersByEnvironment={providersByEnvironment}
+              remoteTitlesByKey={remoteTitlesByKey}
               onOpenSideThread={handleOpenSideThread}
             />
           ) : activeTab === "flow" && collabFlow !== null ? (
@@ -394,6 +498,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               threadRef={threadRef}
               providers={providers}
               providersByEnvironment={providersByEnvironment}
+              remoteTitlesByKey={remoteTitlesByKey}
               openSurfaceIds={openSurfaceIds}
               onOpenSideThread={handleOpenSideThread}
             />

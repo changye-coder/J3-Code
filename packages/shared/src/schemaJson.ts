@@ -84,15 +84,16 @@ function balancedObjectEnd(text: string, start: number): number {
   return -1;
 }
 
-export function extractJsonObject(raw: string): string {
+export function extractJsonObjectCandidates(raw: string): ReadonlyArray<string> {
   const trimmed = raw.trim();
   const firstStart = trimmed.indexOf("{");
   if (firstStart < 0) {
-    return trimmed;
+    return [trimmed];
   }
 
   // Try every brace in order: a brace quoted in prose (`Use the "{" placeholder`) shifts the
   // string state, so its scan may never balance or may balance on a brace inside the object.
+  const validCandidates: Array<string> = [];
   let firstObject: string | undefined;
   for (let start = firstStart; start >= 0; start = trimmed.indexOf("{", start + 1)) {
     const end = balancedObjectEnd(trimmed, start);
@@ -101,12 +102,19 @@ export function extractJsonObject(raw: string): string {
     }
     const candidate = trimmed.slice(start, end + 1);
     if (Exit.isSuccess(decodeLenientUnknown(candidate))) {
-      return candidate;
+      validCandidates.push(candidate);
     }
     firstObject ??= candidate;
   }
 
-  return firstObject ?? trimmed.slice(firstStart);
+  if (validCandidates.length > 0) {
+    return validCandidates;
+  }
+  return [firstObject ?? trimmed.slice(firstStart)];
+}
+
+export function extractJsonObject(raw: string): string {
+  return extractJsonObjectCandidates(raw)[0] ?? raw.trim();
 }
 
 export const fromJsonStringPretty = <S extends Schema.Top>(schema: S) =>

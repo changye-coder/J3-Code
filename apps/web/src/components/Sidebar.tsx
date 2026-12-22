@@ -6,7 +6,6 @@ import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ProjectId, type ScopedProjectRef } from "@t3tools/contracts";
-import { AntigravityImportDialog } from "./antigravity/AntigravityImportDialog";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -82,7 +81,9 @@ import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/th
 
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
+  lazy,
   memo,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -93,6 +94,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+
+const LazyAntigravityImportDialog = lazy(() =>
+  import("./antigravity/AntigravityImportDialog").then((module) => ({
+    default: module.AntigravityImportDialog,
+  })),
+);
 import { flushSync } from "react-dom";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
 
@@ -4267,25 +4274,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
       {antigravityImportTarget !== null ? (
-        <AntigravityImportDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setAntigravityImportTarget(null);
-          }}
-          environmentId={antigravityImportTarget.environmentId}
-          projects={projects
-            .filter((project) => project.environmentId === antigravityImportTarget.environmentId)
-            .map((project) => ({
-              id: project.id,
-              title: project.title,
-              workspaceRoot: project.workspaceRoot,
-              trackedFolders: project.trackedFolders,
-            }))}
-          initialProjectId={antigravityImportTarget.projectId}
-          onOpenThread={(threadId) => {
-            void navigateToThread(scopeThreadRef(antigravityImportTarget.environmentId, threadId));
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyAntigravityImportDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setAntigravityImportTarget(null);
+            }}
+            environmentId={antigravityImportTarget.environmentId}
+            projects={projects
+              .filter((project) => project.environmentId === antigravityImportTarget.environmentId)
+              .map((project) => ({
+                id: project.id,
+                title: project.title,
+                workspaceRoot: project.workspaceRoot,
+                trackedFolders: project.trackedFolders,
+              }))}
+            initialProjectId={antigravityImportTarget.projectId}
+            onOpenThread={(threadId) => {
+              void navigateToThread(
+                scopeThreadRef(antigravityImportTarget.environmentId, threadId),
+              );
+            }}
+          />
+        </Suspense>
       ) : null}
     </SidebarFolderDrop>
   );

@@ -3127,36 +3127,33 @@ export const layer: Layer.Layer<
               : false;
           const homeChatProjects =
             homeChat && freshIdentity && !compact && !slashCommand && activeBot && botMemory
-              ? yield* projects.listShells().pipe(
-                  Effect.flatMap((shells) =>
-                    Effect.forEach(shells, (project) =>
-                      Effect.gen(function* () {
-                        if (
-                          project.id === projection.thread.projectId ||
-                          project.archivedAt != null
-                        ) {
-                          return undefined;
-                        }
-                        if (
-                          managedFolders !== undefined &&
-                          (yield* managedFolders.isScratchProject(project.id))
-                        ) {
-                          return undefined;
-                        }
-                        return {
-                          projectId: project.id,
-                          title: project.title,
-                          updatedAt: project.updatedAt,
-                        };
-                      }),
-                    ).pipe(
-                      Effect.map((entries) =>
-                        entries.filter(
-                          (entry): entry is NonNullable<typeof entry> => entry !== undefined,
-                        ),
-                      ),
-                    ),
-                  ),
+              ? yield* Effect.gen(function* () {
+                  const scratchRoot =
+                    managedFolders === undefined
+                      ? undefined
+                      : Option.getOrUndefined(yield* managedFolders.scratchRoot);
+                  const resolvedScratchRoot =
+                    scratchRoot === undefined ? undefined : path.resolve(scratchRoot);
+                  const shells = yield* projects.listShells();
+                  const result: Array<BotMemoryService.BotMemoryPromptProject> = [];
+                  for (const project of shells) {
+                    if (project.id === projection.thread.projectId || project.archivedAt != null) {
+                      continue;
+                    }
+                    if (
+                      resolvedScratchRoot !== undefined &&
+                      path.resolve(project.workspaceRoot) === resolvedScratchRoot
+                    ) {
+                      continue;
+                    }
+                    result.push({
+                      projectId: project.id,
+                      title: project.title,
+                      updatedAt: project.updatedAt,
+                    });
+                  }
+                  return result;
+                }).pipe(
                   Effect.catch((cause) =>
                     Effect.logWarning("Could not list projects for Bot Home Chat context", {
                       threadId: projection.thread.id,

@@ -21,7 +21,14 @@ import { mFallback, msg, type M, type Msg } from "gt-i18n";
 import { RESERVED_BUILTIN_SLASH_COMMAND_NAMES } from "../slashCommandPresentation.ts";
 
 const CUSTOM_COMMAND_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const CUSTOM_COMMAND_CALL_NAME_STICKY = /[a-z0-9][a-z0-9_-]*/iy;
 const CUSTOM_COMMAND_PARAM_NAME_PATTERN = /^[\p{L}\p{N}_]+$/u;
+
+function matchCustomCommandNameAt(text: string, startIndex: number): string | null {
+  CUSTOM_COMMAND_CALL_NAME_STICKY.lastIndex = startIndex;
+  const match = CUSTOM_COMMAND_CALL_NAME_STICKY.exec(text);
+  return match ? match[0] : null;
+}
 const CUSTOM_COMMAND_PARAM_TEMPLATE_PATTERN = /\{\{\s*([\p{L}\p{N}_]+)\s*\}\}/gu;
 
 export type CustomCommandScopeKind = "personal" | "project";
@@ -1326,9 +1333,8 @@ export function expandCustomCommandsInPrompt(input: {
     }
 
     if (prompt[index] === "/" && isValidLeadingBoundary(prompt, index)) {
-      const nameMatch = /^[a-z0-9][a-z0-9_-]*/i.exec(prompt.slice(index + 1));
-      if (nameMatch) {
-        const rawName = nameMatch[0];
+      const rawName = matchCustomCommandNameAt(prompt, index + 1);
+      if (rawName !== null) {
         const normalizedName = rawName.toLowerCase();
         const command = commandsByName.get(normalizedName);
         const afterNameIndex = index + 1 + rawName.length;
@@ -1647,8 +1653,15 @@ export function detectActiveCustomCommandCall(input: {
   readonly resolve?: M | undefined;
 }): ActiveCustomCommandCallHint | null {
   const { text } = input;
-  if (!text.includes("/") || input.commands.length === 0) return null;
+  if (
+    input.commands.length === 0 ||
+    !text.includes("/") ||
+    (!text.includes("(") && !text.includes("\uff08"))
+  ) {
+    return null;
+  }
   const cursor = Math.max(0, Math.min(text.length, Math.floor(input.cursor)));
+  if (cursor <= 0) return null;
   const resolve = input.resolve ?? mFallback;
 
   const commandsByName = new Map<string, CustomCommand>();
@@ -1668,20 +1681,29 @@ export function detectActiveCustomCommandCall(input: {
   if (commandsByName.size === 0) return null;
 
   const protectedSpans = findProtectedSpans(text);
-  const insideProtected = (pos: number) =>
-    protectedSpans.some((span) => pos >= span.start && pos < span.end);
-
+  let spanIndex = 0;
   let activeMatch: ActiveCustomCommandCallHint | null = null;
-  for (let index = 0; index < text.length; index += 1) {
-    if (index >= cursor) break;
-    if (text[index] !== "/" || insideProtected(index) || !isValidLeadingBoundary(text, index)) {
+  for (
+    let index = text.indexOf("/");
+    index !== -1 && index < cursor;
+    index = text.indexOf("/", index + 1)
+  ) {
+    while (spanIndex < protectedSpans.length && protectedSpans[spanIndex]!.end <= index) {
+      spanIndex += 1;
+    }
+    const currentSpan = protectedSpans[spanIndex];
+    if (currentSpan && index >= currentSpan.start && index < currentSpan.end) {
+      index = currentSpan.end - 1;
       continue;
     }
-    const nameMatch = /^[a-z0-9][a-z0-9_-]*/i.exec(text.slice(index + 1));
-    if (!nameMatch) continue;
-    const command = commandsByName.get(nameMatch[0].toLowerCase());
+    if (!isValidLeadingBoundary(text, index)) {
+      continue;
+    }
+    const rawName = matchCustomCommandNameAt(text, index + 1);
+    if (rawName === null) continue;
+    const command = commandsByName.get(rawName.toLowerCase());
     if (!command) continue;
-    const openParenIndex = index + 1 + nameMatch[0].length;
+    const openParenIndex = index + 1 + rawName.length;
     if (!isOpenParen(text[openParenIndex] ?? "")) continue;
 
     const scan = scanParenthesizedArguments(text, openParenIndex);

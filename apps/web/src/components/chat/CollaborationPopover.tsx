@@ -47,7 +47,11 @@ export interface CollaborationPopoverProps {
   readonly policy: CollaborationConfirmationPolicy | null;
   readonly defaultPolicy: CollaborationConfirmationPolicy;
   readonly worker: ModelSelection | null;
-  readonly plannerSwitch: { readonly name: string; readonly onSelect: () => void } | null;
+  readonly plannerSwitch: {
+    readonly name: string;
+    readonly disabled?: boolean | undefined;
+    readonly onSelect: () => void;
+  } | null;
   readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   readonly onPolicyChange: (policy: CollaborationConfirmationPolicy | null) => void;
@@ -203,7 +207,12 @@ export function CollaborationPopover(props: CollaborationPopoverProps) {
                 <div className="flex border-t pt-2">
                   <PopoverClose
                     render={
-                      <Button size="xs" variant="outline" onClick={props.plannerSwitch.onSelect} />
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={props.plannerSwitch.disabled}
+                        onClick={props.plannerSwitch.onSelect}
+                      />
                     }
                   >
                     {gt`Switch to ${{ model: props.plannerSwitch.name }}`}
