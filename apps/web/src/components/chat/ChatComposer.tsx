@@ -365,17 +365,12 @@ import {
 } from "../../state/runtimeModeLimits";
 import { useComposerProviderModel } from "./useComposerProviderModel";
 import { isVirtualSkillPath } from "@t3tools/client-runtime/skill-presentation";
-import { collectReservedSlashCommandNames } from "@t3tools/client-runtime/slash-command-presentation";
 import {
   type CustomCommand,
-  detectActiveCustomCommandCall,
   formatCustomCommandInsertion,
-  selectEffectiveCustomCommands,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
-import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
+import { ChatComposerJ3Dialogs, useChatComposerJ3Managers } from "./ChatComposerJ3Managers";
 import { ComposerCustomCommandHint } from "./ComposerCustomCommandHint";
-import type { CustomCommandManagerMode } from "./CustomCommandManagerDialog";
-import type { SkillManagerTab } from "./SkillManagerDialog";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
@@ -653,16 +648,6 @@ export interface ChatComposerProps {
 const LazyComposerAddProviderDialog = lazy(() =>
   import("./ComposerAddProviderDialog").then((module) => ({
     default: module.ComposerAddProviderDialog,
-  })),
-);
-const LazySkillManagerDialog = lazy(() =>
-  import("./SkillManagerDialog").then((module) => ({
-    default: module.SkillManagerDialog,
-  })),
-);
-const LazyCustomCommandManagerDialog = lazy(() =>
-  import("./CustomCommandManagerDialog").then((module) => ({
-    default: module.CustomCommandManagerDialog,
   })),
 );
 
@@ -1453,15 +1438,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
-  const [skillManagerState, setSkillManagerState] = useState<{
-    readonly open: boolean;
-    readonly tab: SkillManagerTab;
-  }>({ open: false, tab: "list" });
-  const [customCommandManagerState, setCustomCommandManagerState] = useState<{
-    readonly open: boolean;
-    readonly mode: CustomCommandManagerMode;
-  }>({ open: false, mode: "list" });
-  const customCommandsState = useComposerCustomCommandsStore();
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
@@ -1619,25 +1595,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
-  const reservedSlashCommandNames = collectReservedSlashCommandNames(selectedProviderSlashCommands);
-  const effectiveCustomCommands = selectEffectiveCustomCommands(
-    customCommandsState,
-    gitCwd !== null ? { environmentId, cwd: gitCwd } : null,
-    reservedSlashCommandNames,
-  );
-  const activeCustomCommandCall =
-    !isLiteralPendingAnswer &&
-    !activePendingProgress &&
-    prompt.includes("/") &&
-    (prompt.includes("(") || prompt.includes("\uff08"))
-      ? detectActiveCustomCommandCall({
-          text: prompt,
-          cursor: expandCollapsedComposerCursor(prompt, composerCursor),
-          commands: effectiveCustomCommands,
-          reservedNames: reservedSlashCommandNames,
-          resolve: m,
-        })
-      : null;
+  const {
+    skillManagerState,
+    customCommandManagerState,
+    activeCustomCommandCall,
+    onOpenSkillManager: onOpenSkillManagerStable,
+    onOpenCustomCommandManager: onOpenCustomCommandManagerStable,
+    onSkillManagerOpenChange,
+    onCustomCommandManagerOpenChange,
+  } = useChatComposerJ3Managers({
+    environmentId,
+    gitCwd,
+    selectedProviderSlashCommands,
+    isLiteralPendingAnswer,
+    hasActivePendingProgress: Boolean(activePendingProgress),
+    prompt,
+    composerCursor,
+    resolve: m,
+  });
   const composerMenuSearchKey = composerTrigger
     ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
     : null;
@@ -2926,16 +2901,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   };
   const onTogglePinComposerItemStable = useStableCallback(onTogglePinComposerItem);
-
-  const onOpenSkillManager = (initialTab: SkillManagerTab = "list") => {
-    setSkillManagerState({ open: true, tab: initialTab });
-  };
-  const onOpenSkillManagerStable = useStableCallback(onOpenSkillManager);
-
-  const onOpenCustomCommandManager = (initialMode: CustomCommandManagerMode = "list") => {
-    setCustomCommandManagerState({ open: true, mode: initialMode });
-  };
-  const onOpenCustomCommandManagerStable = useStableCallback(onOpenCustomCommandManager);
 
   const onViewManagedSkillInstructions = (skillPath: string) => {
     if (!routeThreadRef || isVirtualSkillPath(skillPath)) return;
@@ -5421,45 +5386,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           />
         </Suspense>
       ) : null}
-      {skillManagerState.open ? (
-        <Suspense fallback={null}>
-          <LazySkillManagerDialog
-            open={skillManagerState.open}
-            initialTab={skillManagerState.tab}
-            environmentId={environmentId}
-            providerDriver={selectedProvider}
-            providerInstanceId={selectedProviderEntry?.instanceId}
-            providerDisplayName={selectedProviderEntry?.displayName ?? selectedProvider}
-            cwd={gitCwd}
-            skills={selectedProviderSkills}
-            onOpenChange={(open) =>
-              setSkillManagerState((current) =>
-                current.open === open ? current : { ...current, open },
-              )
-            }
-            onInsertSkill={onInsertManagedSkillStable}
-            onViewInstructions={routeThreadRef ? onViewManagedSkillInstructionsStable : undefined}
-          />
-        </Suspense>
-      ) : null}
-      {customCommandManagerState.open ? (
-        <Suspense fallback={null}>
-          <LazyCustomCommandManagerDialog
-            open={customCommandManagerState.open}
-            initialMode={customCommandManagerState.mode}
-            environmentId={environmentId}
-            cwd={gitCwd}
-            projectName={projectName}
-            providerSlashCommands={selectedProviderSlashCommands}
-            onOpenChange={(open) =>
-              setCustomCommandManagerState((current) =>
-                current.open === open ? current : { ...current, open },
-              )
-            }
-            onInsertCommand={onInsertManagedCustomCommandStable}
-          />
-        </Suspense>
-      ) : null}
+      <ChatComposerJ3Dialogs
+        skillManagerState={skillManagerState}
+        customCommandManagerState={customCommandManagerState}
+        environmentId={environmentId}
+        selectedProvider={selectedProvider}
+        selectedProviderInstanceId={selectedProviderEntry?.instanceId}
+        selectedProviderDisplayName={selectedProviderEntry?.displayName ?? selectedProvider}
+        gitCwd={gitCwd}
+        projectName={projectName}
+        selectedProviderSkills={selectedProviderSkills}
+        selectedProviderSlashCommands={selectedProviderSlashCommands}
+        onSkillManagerOpenChange={onSkillManagerOpenChange}
+        onCustomCommandManagerOpenChange={onCustomCommandManagerOpenChange}
+        onInsertManagedSkill={onInsertManagedSkillStable}
+        onViewManagedSkillInstructions={
+          routeThreadRef ? onViewManagedSkillInstructionsStable : undefined
+        }
+        onInsertManagedCustomCommand={onInsertManagedCustomCommandStable}
+      />
     </>
   );
 });
