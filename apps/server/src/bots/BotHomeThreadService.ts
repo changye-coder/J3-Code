@@ -348,7 +348,7 @@ const make = Effect.gen(function* () {
   ) {
     const prepared = yield* prepareHomeThread(bot, config);
     return yield* commitHomeThread(bot, prepared).pipe(
-      Effect.tapError(() => cleanupPreparedFolder(prepared.worktreePath)),
+      Effect.onError(() => cleanupPreparedFolder(prepared.worktreePath)),
     );
   });
 
@@ -415,7 +415,7 @@ const make = Effect.gen(function* () {
           }
           const previousThreadId = currentActive?.id ?? null;
           const created = yield* commitHomeThread(bot, prepared).pipe(
-            Effect.tapError(() =>
+            Effect.onError(() =>
               Effect.forEach(
                 existing,
                 (thread) =>
@@ -437,7 +437,7 @@ const make = Effect.gen(function* () {
             ),
           );
           return { threadId: created.threadId, previousThreadId };
-        }).pipe(Effect.tapError(() => cleanupPreparedFolder(prepared.worktreePath)));
+        }).pipe(Effect.onError(() => cleanupPreparedFolder(prepared.worktreePath)));
       }),
     );
   });

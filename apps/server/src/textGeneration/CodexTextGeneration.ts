@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -14,7 +15,7 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { extractJsonObject } from "@t3tools/shared/schemaJson";
+import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -444,7 +445,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       concurrency: "unbounded",
     }).pipe(Effect.asVoid);
 
-    const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
+    const decodeOutput = Schema.decodeEffect(fromLenientJson(outputSchemaJson));
     const readAndDecodeOutput = () =>
       fileSystem.readFileString(outputPath).pipe(
         Effect.mapError(
@@ -480,19 +481,31 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         }),
       );
 
+    const totalTimeoutMs = investigate?.timeoutMs ?? CODEX_TIMEOUT_MS;
+    const deadlineMs = (yield* Clock.currentTimeMillis) + totalTimeoutMs;
     const runAttempt = () =>
-      runCodexCommand().pipe(
-        Effect.scoped,
-        Effect.timeoutOption(investigate?.timeoutMs ?? CODEX_TIMEOUT_MS),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
-              ),
-            onSome: () => readAndDecodeOutput(),
-          }),
-        ),
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((nowMs) => {
+          const remainingMs = deadlineMs - nowMs;
+          if (remainingMs <= 0) {
+            return Effect.fail(
+              new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
+            );
+          }
+          return runCodexCommand().pipe(
+            Effect.scoped,
+            Effect.timeoutOption(remainingMs),
+            Effect.flatMap(
+              Option.match({
+                onNone: () =>
+                  Effect.fail(
+                    new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
+                  ),
+                onSome: () => readAndDecodeOutput(),
+              }),
+            ),
+          );
+        }),
       );
 
     return yield* runAttempt().pipe(

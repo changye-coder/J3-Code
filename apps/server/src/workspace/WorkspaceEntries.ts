@@ -504,19 +504,21 @@ export const make = Effect.gen(function* () {
                 ? []
                 : [relativeRoot.split(path.sep).join("/")];
             });
-      if (
-        worktreeRootsCache.size >= WORKTREE_ROOTS_CACHE_MAX_WORKSPACES &&
-        !worktreeRootsCache.has(cwd)
-      ) {
-        const oldestKey = worktreeRootsCache.keys().next().value;
-        if (oldestKey !== undefined) worktreeRootsCache.delete(oldestKey);
+      if (listed !== undefined) {
+        if (
+          worktreeRootsCache.size >= WORKTREE_ROOTS_CACHE_MAX_WORKSPACES &&
+          !worktreeRootsCache.has(cwd)
+        ) {
+          const oldestKey = worktreeRootsCache.keys().next().value;
+          if (oldestKey !== undefined) worktreeRootsCache.delete(oldestKey);
+        }
+        worktreeRootsCache.set(cwd, {
+          realCwd,
+          worktreeRoots,
+          worktreesDirMtimeMs,
+          expiresAtMs: (yield* Clock.currentTimeMillis) + WORKTREE_ROOTS_CACHE_TTL_MS,
+        });
       }
-      worktreeRootsCache.set(cwd, {
-        realCwd,
-        worktreeRoots,
-        worktreesDirMtimeMs,
-        expiresAtMs: (yield* Clock.currentTimeMillis) + WORKTREE_ROOTS_CACHE_TTL_MS,
-      });
     }
     if (worktreeRoots.length === 0) return [];
     const matches = yield* Effect.forEach(

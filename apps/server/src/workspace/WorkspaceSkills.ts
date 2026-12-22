@@ -297,25 +297,38 @@ const make = Effect.gen(function* () {
     );
 
   const readReceipts = Effect.fnUntraced(function* (cwd: string, relativePath: string) {
-    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-    return yield* Effect.tryPromise({
-      try: async (): Promise<ReadonlyArray<ManagedSkillReceipt>> => {
+    const raw = yield* Effect.tryPromise({
+      try: async (): Promise<string | null> => {
         try {
-          const text = await NodeFSP.readFile(receiptsPath, "utf8");
-          const decoded = decodeReceiptStore(text);
-          if (decoded._tag === "Some") return decoded.value.entries;
-          const backupPath = `${receiptsPath}.corrupt-${nowMs}.bak`;
-          await NodeFSP.copyFile(receiptsPath, backupPath).catch(() => undefined);
-          throw new Error(
-            `Corrupted managed workspace skills receipt store at ${receiptsPath}; preserved backup at ${backupPath}.`,
-          );
+          return await NodeFSP.readFile(receiptsPath, "utf8");
         } catch (error) {
-          if (errnoCode(error) === "ENOENT") return [];
+          if (errnoCode(error) === "ENOENT") return null;
           throw error;
         }
       },
       catch: (cause) => skillError(cwd, relativePath, "io", cause),
     });
+    if (raw === null) return [];
+    const decoded = decodeReceiptStore(raw);
+    if (decoded._tag === "Some") return decoded.value.entries;
+    const corruptDigest = yield* sha256Hex(new TextEncoder().encode(raw), cwd, relativePath);
+    const backupPath = `${receiptsPath}.corrupt-${corruptDigest.slice(0, 8)}.bak`;
+    const backupSaved = yield* Effect.promise(() =>
+      NodeFSP.copyFile(receiptsPath, backupPath, NodeFS.constants.COPYFILE_EXCL).then(
+        () => true,
+        (error) => errnoCode(error) === "EEXIST",
+      ),
+    );
+    return yield* skillError(
+      cwd,
+      relativePath,
+      "io",
+      new Error(
+        backupSaved
+          ? `Corrupted managed workspace skills receipt store at ${receiptsPath}; preserved backup at ${backupPath}.`
+          : `Corrupted managed workspace skills receipt store at ${receiptsPath}.`,
+      ),
+    );
   });
 
   const writeReceipts = Effect.fnUntraced(function* (
@@ -469,6 +482,7 @@ const make = Effect.gen(function* () {
             isWorkspaceSkillError(cause) ? cause : skillError(input.cwd, relativePath, "io", cause),
         });
 
+        let createdSkillDirectory = false;
         yield* Effect.tryPromise({
           try: async () => {
             await NodeFSP.mkdir(rootDirectory, { recursive: true });
@@ -489,6 +503,7 @@ const make = Effect.gen(function* () {
               }
               throw error;
             }
+            createdSkillDirectory = true;
 
             const dirStats = await NodeFSP.lstat(skillDirectory);
             if (dirStats.isSymbolicLink() || !dirStats.isDirectory()) {
@@ -514,9 +529,11 @@ const make = Effect.gen(function* () {
             isWorkspaceSkillError(cause) ? cause : skillError(input.cwd, relativePath, "io", cause),
         }).pipe(
           Effect.tapError(() =>
-            rmdirWithWindowsRetry(skillDirectory, isWindows, input.cwd, relativePath).pipe(
-              Effect.ignore,
-            ),
+            createdSkillDirectory
+              ? rmdirWithWindowsRetry(skillDirectory, isWindows, input.cwd, relativePath).pipe(
+                  Effect.ignore,
+                )
+              : Effect.void,
           ),
         );
 

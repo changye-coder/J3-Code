@@ -111,14 +111,29 @@ const WINDOWS_SHELL_LAUNCHERS = new Set([
   "bash.exe",
   "sh.exe",
   "wsl.exe",
+  "env.exe",
+  "winpty.exe",
+  "conhost.exe",
+  "npx.exe",
+  "corepack.exe",
 ]);
+
+const WINDOWS_SHIM_DIR_FRAGMENTS = [
+  "/shims/",
+  "/chocolatey/bin/",
+  "/.volta/bin/",
+  "/mise/shims/",
+  "/proto/shims/",
+] as const;
 
 export function needsWindowsDescendantScan(command: string): boolean {
   const normalized = command.trim().replace(/^["']|["']$/g, "");
-  const slashIndex = Math.max(normalized.lastIndexOf("\\"), normalized.lastIndexOf("/"));
-  const base = normalized.slice(slashIndex + 1).toLowerCase();
+  const normalizedSlash = normalized.replaceAll("\\", "/").toLowerCase();
+  const slashIndex = normalizedSlash.lastIndexOf("/");
+  const base = normalizedSlash.slice(slashIndex + 1);
   if (!base.endsWith(".exe")) return true;
-  return WINDOWS_SHELL_LAUNCHERS.has(base);
+  if (WINDOWS_SHELL_LAUNCHERS.has(base)) return true;
+  return WINDOWS_SHIM_DIR_FRAGMENTS.some((fragment) => normalizedSlash.includes(fragment));
 }
 
 const unitName = (name: string, suffix: string) =>

@@ -463,10 +463,20 @@ const make = Effect.gen(function* () {
   ) {
     yield* reconcileSemaphore.withPermits(1)(
       Effect.gen(function* () {
-        const latestBots = yield* settings.getSettings.pipe(
-          Effect.map((current) => current.collaboration.bots),
-          Effect.orElseSucceed(() => bots),
-        );
+        const next = new Set(Object.keys(bots));
+        if (known !== undefined) {
+          let removedAny = false;
+          for (const id of known) {
+            if (!next.has(id)) {
+              removedAny = true;
+              break;
+            }
+          }
+          if (!removedAny) {
+            known = next;
+            return;
+          }
+        }
         const profiles = yield* checked("profiles");
         const ids =
           known ??
@@ -479,7 +489,6 @@ const make = Effect.gen(function* () {
               Effect.mapError(ioError),
             ),
           );
-        const next = new Set(Object.keys(latestBots));
         for (const id of ids) {
           if (next.has(id) || !isBotId(id) || !validId(id)) continue;
           yield* lock(id)(
