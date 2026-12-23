@@ -197,6 +197,7 @@ import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPane
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { SubagentsFlowTab } from "./SubagentsFlowTab";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
 
 const environmentId = EnvironmentId.make("environment");
@@ -1121,12 +1122,11 @@ it("renders Overview, Feed, and Flow tabs in ThreadSubagentsPanel with filtering
   await expect.element(screen.getByText("Docs check")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Researcher").first()).toBeVisible();
 
-  // Switch to Flow tab: braided timeline renders chronologically, shows turn tags, and opens side chat on click.
   await screen.getByRole("button", { name: "Flow" }).click();
   const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]');
   expect(svg).not.toBeNull();
   expect(svg!.getAttribute("role")).toBe("group");
-  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const flowRoot = screen.container.querySelector('[data-testid="subagents-flow-tab"]')!;
   expect(flowRoot.querySelector('[data-flow-coordinator="true"]')?.textContent).toContain(
     "Coordinator",
   );
@@ -1141,6 +1141,30 @@ it("renders Overview, Feed, and Flow tabs in ThreadSubagentsPanel with filtering
     flowRoot.querySelector('[data-flow-dispatch="b-turn-1"]')?.getAttribute("data-flow-status"),
   ).toBe("done");
 
+  const chip = page.elementLocator(flowRoot.querySelector('[data-flow-chip="thread:worker-b"]')!);
+  await chip.click();
+  await expect.element(chip).toHaveAttribute("aria-pressed", "true");
+  const trace = () =>
+    svg!.querySelector(".layer-traced [data-flow-strand]")?.getAttribute("data-flow-strand");
+  expect(trace()).toBe("thread:worker-b");
+  await screen.getByRole("button", { name: "Open Researcher" }).first().hover();
+  await vi.waitFor(() => expect(trace()).toBe("thread:worker-a"));
+  await chip.hover();
+  await vi.waitFor(() => expect(trace()).toBe("thread:worker-b"));
+  await chip.click();
+  expect(trace()).toBeUndefined();
+  await screen.getByRole("button", { name: "Replay", exact: true }).click();
+  await screen.getByRole("button", { name: "Previous step" }).click();
+  expect(flowRoot.querySelectorAll("[data-flow-dispatch]")).toHaveLength(2);
+  expect(
+    flowRoot.querySelector('[data-flow-dispatch="b-turn-1"]')?.getAttribute("data-flow-status"),
+  ).toBe("working");
+  await screen.getByRole("button", { name: "Previous step" }).click();
+  await expect.element(chip).toBeDisabled();
+  await screen.getByRole("button", { name: "Next step" }).click();
+  await expect.element(chip).toBeEnabled();
+  await screen.getByRole("button", { name: "Live", exact: true }).click();
+  expect(flowRoot.querySelectorAll("[data-flow-dispatch]")).toHaveLength(3);
   await screen.getByRole("button", { name: "Open Researcher" }).last().click();
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
@@ -1364,10 +1388,8 @@ it("supports workflow descendant controls/archive restore, remote Feed/Flow navi
   await screen.getByRole("button", { name: "Flow" }).click();
   const svg = screen.container.querySelector('[data-slot="subagents-flow-graph"]')!;
   const attentionStrand = svg.querySelector(`[data-flow-strand="thread:${attentionThreadId}"]`);
-  const strokes = [...(attentionStrand?.querySelectorAll("path") ?? [])].map((path) =>
-    path.getAttribute("stroke"),
-  );
-  expect(strokes).toContain("var(--warning)");
+  expect(attentionStrand?.getAttribute("color")).toBe("var(--warning)");
+  expect(svg.querySelector("[data-rail][stroke-dasharray]")).not.toBeNull();
   const remoteItem = screen.container.querySelector('[data-flow-dispatch="remote-compacted"]');
   expect(remoteItem?.getAttribute("data-flow-remote")).toBe("true");
 
@@ -1480,9 +1502,8 @@ it("shows Bot avatars and auto-numbered badges from snapshots while Labs is OFF"
   expect(coordinatorCard?.textContent).toContain("Lead");
   expect(coordinatorCard?.querySelector('[data-bot-avatar="true"]')).not.toBeNull();
 
-  const rafSpy = vi.spyOn(window, "requestAnimationFrame");
   await screen.getByRole("button", { name: "Flow" }).click();
-  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const flowRoot = screen.container.querySelector('[data-testid="subagents-flow-tab"]')!;
   const coordinatorStrip = flowRoot.querySelector('[data-flow-coordinator="true"]')!;
   expect(coordinatorStrip.textContent).toContain("Lead");
   expect(
@@ -1497,15 +1518,7 @@ it("shows Bot avatars and auto-numbered badges from snapshots while Labs is OFF"
     reviewerItem.querySelector('[data-flow-bot-avatar="true"] img')?.getAttribute("src"),
   ).toContain("claude");
 
-  // All-completed idle flow renders a static frame with shimmers off and no idle rAF loop.
-  const shimmers = [
-    ...flowRoot.querySelectorAll<SVGPathElement>("path.strand-flow-core, path.strand-flow-halo"),
-  ];
-  for (const shimmer of shimmers) {
-    expect(shimmer.getAttribute("stroke-opacity")).toBe("0");
-  }
-  expect(rafSpy).not.toHaveBeenCalled();
-  rafSpy.mockRestore();
+  expect(flowRoot.querySelector(".metro-beam")).toBeNull();
 });
 
 it("offers a history retry while live subagents remain visible", async () => {
@@ -1645,7 +1658,7 @@ it("uses live Bot profiles when Labs is ON and a thread has no snapshot", async 
   const panelRef = scopeThreadRef(envId, projection.thread.id);
   await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
   await screen.getByRole("button", { name: "Flow" }).click();
-  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const flowRoot = screen.container.querySelector('[data-testid="subagents-flow-tab"]')!;
   const coordinatorStrip = flowRoot.querySelector('[data-flow-coordinator="true"]')!;
   expect(coordinatorStrip.textContent).toContain("Live Lead");
   expect(
@@ -1653,7 +1666,7 @@ it("uses live Bot profiles when Labs is ON and a thread has no snapshot", async 
   ).toContain("gemini");
 });
 
-it("renders chronological Bot and non-Bot braided flow items cleanly under reduced motion", async () => {
+it("renders chronological Bot and non-Bot metro flow items cleanly under reduced motion", async () => {
   setup();
   const envId = EnvironmentId.make("local");
   const projection = makeThreadProjectionFixture();
@@ -1682,7 +1695,7 @@ it("renders chronological Bot and non-Bot braided flow items cleanly under reduc
 
   state.projection = {
     ...projection,
-    thread: { ...projection.thread, title: "Braided timeline" },
+    thread: { ...projection.thread, title: "Metro timeline" },
     runs: [
       {
         id: RunId.make("run-1"),
@@ -1721,7 +1734,7 @@ it("renders chronological Bot and non-Bot braided flow items cleanly under reduc
           startedAt: t1,
           completedAt: t2,
         }),
-        title: "Polish braided flow",
+        title: "Polish metro flow",
         driver: "antigravity",
         model: "gemini-2.5-pro",
         status: "running",
@@ -1735,7 +1748,7 @@ it("renders chronological Bot and non-Bot braided flow items cleanly under reduc
   await using screen = await render(<ThreadSubagentsPanel threadRef={panelRef} />);
   await screen.getByRole("button", { name: "Flow" }).click();
 
-  const flowRoot = screen.container.querySelector('[data-slot="subagents-braided-flow"]')!;
+  const flowRoot = screen.container.querySelector('[data-testid="subagents-flow-tab"]')!;
   const items = [...flowRoot.querySelectorAll("[data-flow-dispatch]")];
   expect(items.map((el) => el.getAttribute("data-flow-dispatch"))).toEqual([
     "dispatch-non-bot",
@@ -1752,22 +1765,55 @@ it("renders chronological Bot and non-Bot braided flow items cleanly under reduc
     "gemini",
   );
   expect(botEl.textContent).toContain("Astra");
-  expect(botEl.textContent).toContain("Polish braided flow");
+  expect(botEl.textContent).toContain("Polish metro flow");
 
-  // Reduced motion renders static strands with shimmer paths hidden (stroke-opacity 0).
-  const shimmers = [
-    ...flowRoot.querySelectorAll<SVGPathElement>("path.strand-flow-core, path.strand-flow-halo"),
-  ];
-  expect(shimmers.length).toBeGreaterThan(0);
-  for (const shimmer of shimmers) {
-    expect(shimmer.getAttribute("stroke-opacity")).toBe("0");
-  }
+  const beam = flowRoot.querySelector(".metro-beam")!;
+  expect(getComputedStyle(beam).animationPlayState).toBe("paused");
 
-  await screen.getByRole("button", { name: "Open Polish braided flow" }).click();
+  await screen.getByRole("button", { name: "Open Polish metro flow" }).click();
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
   ).toMatchObject({
     isOpen: true,
     activeSurfaceId: `thread:${botThreadId}`,
   });
+});
+
+it("keeps the Flow timeline empty when there are no workers", async () => {
+  setup();
+  const ref = scopeThreadRef(environmentId, threadId);
+  await using screen = await render(
+    <SubagentsFlowTab
+      threadRef={ref}
+      providers={undefined}
+      openSurfaceIds={new Set()}
+      remoteTitlesByKey={new Map()}
+      onOpenSideThread={vi.fn()}
+      flow={{
+        nodes: [],
+        edges: [],
+        timeline: {
+          dispatches: [],
+          coordinator: {
+            id: "coordinator",
+            threadId,
+            status: "completed",
+            isActive: false,
+            identity: {
+              label: "Lead",
+              kind: "coordinator",
+              isBot: false,
+              role: "lead",
+              providerInstanceId: null,
+              driverKind: null,
+              model: null,
+              effort: null,
+            },
+          },
+        },
+      }}
+    />,
+  );
+  await expect.element(screen.getByText("No dispatches recorded yet")).toBeVisible();
+  expect(screen.container.querySelector('[data-slot="subagents-flow-graph"]')).toBeNull();
 });

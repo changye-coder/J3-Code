@@ -669,6 +669,98 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   will-change: var(--visible-animation-will-change, auto);
 }
 
+.metro-flow {
+  --rail: color-mix(in srgb, var(--muted-foreground) 68%, var(--card));
+  --spine: color-mix(in srgb, var(--muted-foreground) 55%, var(--card));
+  --dim-rail: color-mix(in srgb, var(--rail) 29%, var(--card));
+  --expand: 220ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+.metro-flow .layer-spine {
+  transition: opacity 150ms;
+}
+.metro-flow .layer-muted,
+.metro-flow .layer-traced {
+  fill: none;
+}
+.metro-beam {
+  display: none;
+}
+
+@keyframes metro-travel {
+  from {
+    transform: translateY(var(--from));
+  }
+  to {
+    transform: translateY(var(--to));
+  }
+}
+@keyframes metro-breathe {
+  0%,
+  100% {
+    opacity: 0.38;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .metro-flow[data-live="true"] .metro-beam {
+    display: block;
+    animation-name: metro-travel;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+    will-change: var(--visible-animation-will-change, auto);
+  }
+  .metro-flow[data-live="true"] .metro-pulse {
+    animation: metro-breathe 2.6s steps(8) infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+  .metro-flow .layer-stations > g:first-child .metro-pulse {
+    animation-duration: 3.6s;
+  }
+}
+.metro-details {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--expand);
+}
+.metro-details > div {
+  transform: translateY(-4px);
+  opacity: 0;
+  transition:
+    opacity var(--expand),
+    transform var(--expand);
+}
+.metro-card {
+  transition:
+    transform var(--expand),
+    background-color var(--expand),
+    box-shadow var(--expand);
+}
+.metro-row[data-expanded="true"] {
+  .metro-card {
+    transform: translateX(3px);
+    background: var(--card);
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-md);
+  }
+  .metro-details {
+    grid-template-rows: 1fr;
+  }
+  .metro-details > div {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .metro-flow {
+    --expand: 0s;
+  }
+}
+
 @keyframes live-activity-focus {
   from {
     transform: translateX(0);
