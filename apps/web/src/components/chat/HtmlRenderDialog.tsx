@@ -4,8 +4,8 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
-import { useGT } from "gt-react";
-import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { MinusIcon, MousePointerClickIcon, PlusIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
@@ -21,8 +21,9 @@ export function HtmlRenderDialog(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { title } = props.htmlRender;
+  const { attachmentId, title } = props.htmlRender;
   const [zoom, setZoom] = useState(1);
+  const [pickMode, setPickMode] = useState(false);
   const previewRef = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   // A callback ref, since the popup can mount after this component's first commit.
@@ -45,6 +46,13 @@ export function HtmlRenderDialog(props: {
         bottomStickOnMobile={false}
         className="row-start-1"
         initialFocus={previewRef}
+        onKeyDownCapture={(event) => {
+          if (pickMode && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setPickMode(false);
+          }
+        }}
       >
         <DialogTitle className="sr-only">{gt`Expanded ${{ title }} preview`}</DialogTitle>
         {/* 1144px is the widest the server measures a page; pages are written for the reply column and stretch badly beyond it. */}
@@ -65,10 +73,19 @@ export function HtmlRenderDialog(props: {
                   frameRef={previewRef}
                   src={props.src}
                   title={title}
+                  artifactId={attachmentId}
                   threadRef={props.threadRef}
+                  pickMode={pickMode}
+                  onPickModeChange={setPickMode}
                   className="block size-full outline-none"
                   onContentHeight={setContentHeight}
-                  onUnhandledEscape={props.onClose}
+                  onUnhandledEscape={() => {
+                    if (pickMode) {
+                      setPickMode(false);
+                      return;
+                    }
+                    props.onClose();
+                  }}
                 />
               </div>
             </div>
@@ -76,6 +93,20 @@ export function HtmlRenderDialog(props: {
           <div className="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
             <span className="truncate">{title}</span>
             <div className="flex shrink-0 items-center gap-1">
+              {props.threadRef !== undefined ? (
+                <Button
+                  aria-label={
+                    pickMode ? gt`Cancel element selection` : gt`Pick element to add to chat`
+                  }
+                  aria-pressed={pickMode}
+                  size="sm"
+                  variant={pickMode ? "default" : "overlay"}
+                  onClick={() => setPickMode((current) => !current)}
+                >
+                  <MousePointerClickIcon className="size-3.5" />
+                  {pickMode ? <T>Picking…</T> : <T>Add to chat</T>}
+                </Button>
+              ) : null}
               <Button
                 aria-label={gt`Zoom out`}
                 size="icon-sm"

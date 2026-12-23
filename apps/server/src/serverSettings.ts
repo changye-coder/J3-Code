@@ -680,6 +680,7 @@ function decodeSettingsFile(
           defaultRuntimeMode: "approval-required",
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
+          sidebarAutoArchiveSettledAfterDays: null,
           promptSuggestionsEnabled: false,
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };

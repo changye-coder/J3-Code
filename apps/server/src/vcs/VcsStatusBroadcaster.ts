@@ -927,13 +927,27 @@ export const make = Effect.gen(function* () {
             refsDigest: NodeCrypto.createHash("sha256").update(refs).digest("hex").slice(0, 32),
           };
     if (options?.localOnly) {
-      const [refs] = yield* Effect.all(
-        [workflow.readRefSnapshot(cwd), refreshLocalStatusCore(cwd)],
+      const [refs, , divergence] = yield* Effect.all(
+        [
+          workflow.readRefSnapshot(cwd),
+          refreshLocalStatusCore(cwd),
+          workflow.upstreamDivergence(cwd).pipe(Effect.orElseSucceed(() => null)),
+        ],
         { concurrency: "unbounded" },
       );
       // Never cache a remote here: readers take `value: null` as "read and found no PR".
       const parts = yield* getStatusParts(cwd);
-      return withRefsDigest(mergeGitStatusParts(parts.local, parts.remote), refs);
+      const merged = mergeGitStatusParts(parts.local, parts.remote);
+      const withDivergence =
+        divergence !== null && merged.isRepo && merged.refName === divergence.refName
+          ? {
+              ...merged,
+              hasUpstream: true,
+              aheadCount: divergence.aheadCount,
+              behindCount: divergence.behindCount,
+            }
+          : merged;
+      return withRefsDigest(withDivergence, refs);
     }
     const refsBeforeLocalRead = yield* workflow.readStatusRefreshRefs(cwd);
     yield* refreshLocalStatusCore(cwd);

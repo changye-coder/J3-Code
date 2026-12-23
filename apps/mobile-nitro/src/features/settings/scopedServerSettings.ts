@@ -41,7 +41,7 @@ export interface ScopedMobileSettingsTarget<
 
 export type AutoSettleSettings = Pick<
   ServerSettings,
-  "sidebarAutoSettleAfterDays" | "sidebarAutoSettleOnMerge"
+  "sidebarAutoSettleAfterDays" | "sidebarAutoArchiveSettledAfterDays" | "sidebarAutoSettleOnMerge"
 >;
 
 export interface AutoSettleSyncTarget {
@@ -54,6 +54,7 @@ export interface AutoSettleSyncTarget {
 const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "sidebarAutoSettleOnMerge",
   "sidebarAutoSettleAfterDays",
+  "sidebarAutoArchiveSettledAfterDays",
   "autoResumeLimitedThreads",
   "snoozeLimitedThreads",
 ]);
@@ -224,6 +225,7 @@ export function planAutoSettleSettingsSync(
 ) {
   const patch: AutoSettleSettings = {
     sidebarAutoSettleAfterDays: reference.settings.sidebarAutoSettleAfterDays,
+    sidebarAutoArchiveSettledAfterDays: reference.settings.sidebarAutoArchiveSettledAfterDays,
     sidebarAutoSettleOnMerge: reference.settings.sidebarAutoSettleOnMerge,
   };
   const mismatches = targets.filter(
@@ -232,6 +234,8 @@ export function planAutoSettleSettingsSync(
         target.projectId !== reference.projectId) &&
       target.settings !== null &&
       (target.settings.sidebarAutoSettleAfterDays !== patch.sidebarAutoSettleAfterDays ||
+        target.settings.sidebarAutoArchiveSettledAfterDays !==
+          patch.sidebarAutoArchiveSettledAfterDays ||
         target.settings.sidebarAutoSettleOnMerge !== patch.sidebarAutoSettleOnMerge),
   );
   return { patch, mismatches };

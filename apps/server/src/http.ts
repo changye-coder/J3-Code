@@ -15,6 +15,7 @@ import {
 } from "@t3tools/shared/mcpApp";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_RENDER_ADD_TO_CHAT_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
@@ -336,18 +337,17 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     }
   }
   if (
-    asset.forwardHtmlEscape &&
     !asset.download &&
+    asset.renderIntent === undefined &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
     if (method === "HEAD") {
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
+    const suffix = `${asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""}${HTML_RENDER_ADD_TO_CHAT_SCRIPT}`;
     const fs = yield* FileSystem.FileSystem;
     return HttpServerResponse.stream(
-      fs
-        .stream(asset.path)
-        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(HTML_RENDER_ESCAPE_SCRIPT)))),
+      fs.stream(asset.path).pipe(Stream.concat(Stream.make(new TextEncoder().encode(suffix)))),
       { headers },
     );
   }

@@ -974,6 +974,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reorderActiveThread,
     markThreadUnread,
     archiveThread,
+    quickArchiveThread,
     deleteThread,
     confirmAndDeleteThread,
     previewThreadDeletion,
@@ -1853,6 +1854,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           stackedThreadToast({
             type: "error",
             title: gt`Failed to un-settle thread`,
+            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+          }),
+        );
+      }
+    })();
+  };
+  const attemptQuickArchive = (threadRef: ScopedThreadRef) => {
+    void (async () => {
+      let didArchive = false;
+      const result = await quickArchiveThread(threadRef, {
+        onArchived: () => {
+          didArchive = true;
+        },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: didArchive
+              ? gt`Thread archived, but navigation failed`
+              : gt`Failed to archive thread`,
             description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           }),
         );
@@ -3944,6 +3967,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onSettle={attemptSettleStable}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
+                          onArchive={attemptQuickArchive}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}

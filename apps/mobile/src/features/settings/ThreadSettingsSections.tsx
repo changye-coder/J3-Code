@@ -172,6 +172,7 @@ function LabsWarningPoint(props: {
 }
 
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
+const AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS = 14;
 
 /**
  * Usage-limit and auto-settle rows. The Threads page owns their writes, so they share its queue
@@ -232,6 +233,7 @@ export function AutoSettleSettingsRows(props: {
   const disabledFor = (...keys: string[]) =>
     disabled || managedSettingReason(displayTargets, keys) !== undefined;
   const afterDays = referenceSettings.sidebarAutoSettleAfterDays;
+  const archiveAfterDays = referenceSettings.sidebarAutoArchiveSettledAfterDays;
 
   return (
     <View className="gap-6">
@@ -255,7 +257,7 @@ export function AutoSettleSettingsRows(props: {
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt`Auto-settle`}>
+      <SettingsSection title={gt`Auto-settle & archive`}>
         <SettingsSwitchRow
           icon="arrow.triangle.branch"
           label={gt`Auto-settle merged threads`}
@@ -285,6 +287,31 @@ export function AutoSettleSettingsRows(props: {
             />
           </View>
         ) : null}
+        <SettingsSwitchRow
+          icon="archivebox"
+          label={gt`Auto-archive settled threads`}
+          value={archiveAfterDays !== null}
+          disabled={disabledFor("sidebarAutoArchiveSettledAfterDays")}
+          onValueChange={(value) =>
+            writeToAll({
+              sidebarAutoArchiveSettledAfterDays: value ? AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS : null,
+            })
+          }
+        />
+        {archiveAfterDays !== null ? (
+          <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
+            <View className="w-[22px] android:w-6" />
+            <Text className="flex-1 text-foreground text-lg android:text-base">
+              <T>Days settled</T>
+            </Text>
+            <AutoSettleDaysField
+              value={archiveAfterDays}
+              label={gt`Days settled`}
+              disabled={disabledFor("sidebarAutoArchiveSettledAfterDays")}
+              onValueChange={(value) => writeToAll({ sidebarAutoArchiveSettledAfterDays: value })}
+            />
+          </View>
+        ) : null}
       </SettingsSection>
       {!props.pending && mismatches.length > 0 ? (
         <SettingsSection title={gt`Across environments`}>
@@ -298,7 +325,11 @@ export function AutoSettleSettingsRows(props: {
             <Button
               label={gt`Apply auto-settle defaults`}
               tone="secondary"
-              disabled={disabledFor("sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays")}
+              disabled={disabledFor(
+                "sidebarAutoSettleOnMerge",
+                "sidebarAutoSettleAfterDays",
+                "sidebarAutoArchiveSettledAfterDays",
+              )}
               onPress={() => writeToAll(autoSettlePatch)}
             />
           </View>

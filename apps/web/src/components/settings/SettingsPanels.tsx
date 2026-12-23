@@ -593,6 +593,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
+    ...(settings.sidebarAutoArchiveSettledAfterDays !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarAutoArchiveSettledAfterDays
+      ? [gt`Auto-archive settled threads`]
+      : []),
     ...(settings.sidebarAutoSettleKeepPullRequests !==
     DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests
       ? [gt`Keep threads with a PR`]
@@ -792,6 +796,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
+      sidebarAutoArchiveSettledAfterDays:
+        DEFAULT_UNIFIED_SETTINGS.sidebarAutoArchiveSettledAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
@@ -852,12 +858,15 @@ export function useSettingsRestore(onRestored?: () => void) {
 }
 
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
+const AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS = 14;
 
 function AutoSettleDaysInput({
   value,
+  ariaLabel,
   onCommit,
 }: {
   value: number;
+  ariaLabel?: string;
   onCommit: (days: number, options: { onFailed: () => void }) => void;
 }) {
   const gt = useGT();
@@ -899,7 +908,7 @@ function AutoSettleDaysInput({
           setField(cancelAutoSettleDaysField(field));
         }
       }}
-      aria-label={gt`Days of inactivity before auto-settle`}
+      aria-label={ariaLabel ?? gt`Days of inactivity before auto-settle`}
     />
   );
 }
@@ -2339,7 +2348,7 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       {hasServerTargets ? (
-        <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
+        <SettingsSection id="auto-settle" title={gt`Auto-settle & archive`}>
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleOnMerge"]}
@@ -2432,6 +2441,57 @@ export function ThreadsSettingsPanel() {
                     updateSettings({ sidebarAutoSettleKeepPullRequests: checked })
                   }
                   aria-label={gt`Keep threads with a PR`}
+                />
+              }
+            />
+          ) : null}
+          <SettingsRow
+            serverScoped
+            settingKeys={["sidebarAutoArchiveSettledAfterDays"]}
+            {...setting("auto-archive-settled-threads")}
+            description={gt`Settled threads that stay idle for this long are archived automatically.`}
+            resetAction={
+              settings.sidebarAutoArchiveSettledAfterDays !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarAutoArchiveSettledAfterDays ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset auto-archive to default`}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarAutoArchiveSettledAfterDays:
+                        DEFAULT_UNIFIED_SETTINGS.sidebarAutoArchiveSettledAfterDays,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["sidebarAutoArchiveSettledAfterDays"]}
+                checked={settings.sidebarAutoArchiveSettledAfterDays !== null}
+                onCheckedChange={(checked) =>
+                  updateSettings({
+                    sidebarAutoArchiveSettledAfterDays: checked
+                      ? AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS
+                      : null,
+                  })
+                }
+                aria-label={gt`Auto-archive settled threads`}
+              />
+            }
+          />
+          {settings.sidebarAutoArchiveSettledAfterDays !== null ? (
+            <SettingsRow
+              serverScoped
+              settingKeys={["sidebarAutoArchiveSettledAfterDays"]}
+              title={setting("days-before-auto-archive").title}
+              description={gt`Archived threads can always be restored from Archived threads in Settings.`}
+              control={
+                <AutoSettleDaysInput
+                  value={settings.sidebarAutoArchiveSettledAfterDays}
+                  ariaLabel={setting("days-before-auto-archive").title}
+                  onCommit={(days, options) =>
+                    updateSettings({ sidebarAutoArchiveSettledAfterDays: days }, options)
+                  }
                 />
               }
             />

@@ -68,7 +68,7 @@ function formatValue(
   if (value === null || value === undefined) {
     return key === "pullRequestMergeMethod"
       ? resolve(msg("Last selected"))
-      : key === "sidebarAutoSettleAfterDays"
+      : key === "sidebarAutoSettleAfterDays" || key === "sidebarAutoArchiveSettledAfterDays"
         ? resolve(msg("Never"))
         : key === "defaultModelSelection"
           ? resolve(msg("Automatic"))
@@ -86,7 +86,7 @@ function formatValue(
       : resolve(msg({ context: "setting value" })`Off`);
   }
   if (typeof value === "number") {
-    return key === "sidebarAutoSettleAfterDays"
+    return key === "sidebarAutoSettleAfterDays" || key === "sidebarAutoArchiveSettledAfterDays"
       ? resolve(
           msg`${plural(
             { count: value },

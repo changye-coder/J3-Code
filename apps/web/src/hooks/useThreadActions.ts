@@ -313,6 +313,8 @@ function threadOperationFailure(target: ScopedThreadRef) {
       );
 }
 
+const quickArchiveInFlightKeys = new Set<string>();
+
 export function useThreadActions() {
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
     reportFailure: false,
@@ -365,6 +367,9 @@ export function useThreadActions() {
   const stopThreadSession = useOrchestrationCommand(threadEnvironment.stopSession);
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, { reportFailure: false });
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, { reportFailure: false });
+  const readLocalVcsStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
+    reportFailure: false,
+  });
   const loadSessionState = useAtomQueryRunner(environmentSession.sessionStateAtom, {
     reportFailure: false,
   });
@@ -391,6 +396,7 @@ export function useThreadActions() {
     },
   );
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
+  const confirmThreadArchive = useClientSettings((settings) => settings.confirmThreadArchive);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
   const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
@@ -501,6 +507,75 @@ export function useThreadActions() {
     }
 
     return archiveResult;
+  };
+
+  const runQuickArchiveThread = async (
+    thread: NonNullable<ReturnType<typeof readThreadShell>>,
+    threadRef: ScopedThreadRef,
+    opts: { onArchived?: () => void },
+  ) => {
+    if (!threadRuntimeCanArchive(thread.runtime)) {
+      return archiveThread(threadRef, opts);
+    }
+    const localApi = readLocalApi();
+    let confirmedViaWorktreeCheck = false;
+    if (thread.worktreePath !== null) {
+      const statusResult = await readLocalVcsStatus({
+        environmentId: threadRef.environmentId,
+        input: { cwd: thread.worktreePath, omitResult: false },
+      });
+      const checkFailed = statusResult._tag === "Failure";
+      const status =
+        statusResult._tag === "Success" &&
+        !("omitted" in statusResult.value) &&
+        statusResult.value.isRepo
+          ? statusResult.value
+          : null;
+      const hasUncommittedChanges = status?.hasWorkingTreeChanges === true;
+      const hasUnpushedCommits = (status?.aheadCount ?? 0) > 0;
+      if (checkFailed || hasUncommittedChanges || hasUnpushedCommits) {
+        if (!localApi) {
+          return AsyncResult.success(undefined);
+        }
+        const warning = checkFailed
+          ? m(msg("Could not check this thread's worktree for uncommitted or unpushed changes."))
+          : hasUncommittedChanges && hasUnpushedCommits
+            ? m(msg("This thread's worktree has uncommitted changes and unpushed commits."))
+            : hasUncommittedChanges
+              ? m(msg("This thread's worktree has uncommitted changes."))
+              : m(msg("This thread's worktree has unpushed commits."));
+        const confirmed = await settlePromise(() =>
+          localApi.dialogs.confirm(
+            [m(msg`Archive thread "${{ title: thread.title }}"?`), warning].join("\n"),
+          ),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) {
+          return AsyncResult.success(undefined);
+        }
+        confirmedViaWorktreeCheck = true;
+      }
+    }
+    if (!confirmedViaWorktreeCheck && confirmThreadArchive && localApi) {
+      const confirmed = await settlePromise(() =>
+        localApi.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) {
+        return AsyncResult.success(undefined);
+      }
+    }
+    return archiveThread(threadRef, opts);
+  };
+
+  const quickArchiveThread = (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
+    const resolved = resolveThreadTarget(target);
+    if (!resolved) return Promise.resolve(AsyncResult.success(undefined));
+    const { thread, threadRef } = resolved;
+    const key = scopedThreadKey(threadRef);
+    if (quickArchiveInFlightKeys.has(key)) return Promise.resolve(AsyncResult.success(undefined));
+    quickArchiveInFlightKeys.add(key);
+    return runQuickArchiveThread(thread, threadRef, opts).finally(() => {
+      quickArchiveInFlightKeys.delete(key);
+    });
   };
 
   const previewThreadDeletion = async (target: ScopedThreadRef) => {
@@ -1190,6 +1265,7 @@ export function useThreadActions() {
 
   return {
     archiveThread,
+    quickArchiveThread,
     unarchiveThread,
     deleteThread,
     confirmAndDeleteThread,

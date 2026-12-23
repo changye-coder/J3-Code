@@ -257,6 +257,40 @@ export function resolveAutoSettlementAt(input: {
     : null;
 }
 
+export function isAutoArchiveCandidate(
+  thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
+  nowMs: number,
+): boolean {
+  if (thread.archivedAt !== null || thread.settledOverride !== "settled") return false;
+  if (thread.settledAt === null || thread.pinnedAt != null) return false;
+  if (thread.botHomeChat === true || thread.autoSettleDisabledAt != null) return false;
+  if (thread.pendingRuntimeRequest !== null) return false;
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
+  if (thread.activityRunStatus != null) return false;
+  const pendingTasks = thread.pendingBackgroundTasks ?? [];
+  if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
+  if (pendingTasks.some(isPullRequestWatchTask)) return false;
+  return !threadHasQueuedTurnStart(thread, nowMs);
+}
+
+export function resolveAutoArchiveEligible(input: {
+  readonly thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">;
+  readonly nowMs: number;
+  readonly autoArchiveSettledAfterDays: number | null;
+}): boolean {
+  if (input.autoArchiveSettledAfterDays === null) return false;
+  if (!isAutoArchiveCandidate(input.thread, input.nowMs)) return false;
+  // Auto-settle backdates settledAt to the last activity timestamp while setting updatedAt to the
+  // settlement moment; anchoring on updatedAt too keeps threads settled for the full window.
+  const anchorMs = latestMillis([
+    toMillis(input.thread.settledAt),
+    toMillis(input.thread.updatedAt),
+    threadActivityAtMs(input.thread as ProjectionStore.ProjectionSettlementCandidate),
+  ]);
+  if (anchorMs === null) return false;
+  return anchorMs < input.nowMs - input.autoArchiveSettledAfterDays * DAY_MS;
+}
+
 class ThreadSettlementServiceV2 extends Context.Service<
   ThreadSettlementServiceV2,
   {
@@ -276,17 +310,32 @@ function autoSettlementConfigured(settings: import("@t3tools/contracts").ServerS
   );
 }
 
+function minAutoArchiveSettledAfterDays(
+  settings: import("@t3tools/contracts").ServerSettings,
+): number | null {
+  let minDays = settings.sidebarAutoArchiveSettledAfterDays;
+  for (const entry of Object.values(settings.projectSettingsOverrides)) {
+    const days = entry.sidebarAutoArchiveSettledAfterDays;
+    if (days !== undefined && days !== null) {
+      minDays = minDays === null ? days : Math.min(minDays, days);
+    }
+  }
+  return minDays;
+}
+
 function autoSettlementSettingsKey(settings: import("@t3tools/contracts").ServerSettings): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,
     settings.sidebarAutoSettleAfterDays,
     settings.sidebarAutoSettleKeepPullRequests,
+    settings.sidebarAutoArchiveSettledAfterDays,
     Object.entries(settings.projectSettingsOverrides)
       .filter(
         ([, entry]) =>
           entry.sidebarAutoSettleOnMerge !== undefined ||
           entry.sidebarAutoSettleAfterDays !== undefined ||
-          entry.sidebarAutoSettleKeepPullRequests !== undefined,
+          entry.sidebarAutoSettleKeepPullRequests !== undefined ||
+          entry.sidebarAutoArchiveSettledAfterDays !== undefined,
       )
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([projectId, entry]) => [
@@ -296,6 +345,9 @@ function autoSettlementSettingsKey(settings: import("@t3tools/contracts").Server
           ? "inherit"
           : entry.sidebarAutoSettleAfterDays,
         entry.sidebarAutoSettleKeepPullRequests ?? "inherit",
+        entry.sidebarAutoArchiveSettledAfterDays === undefined
+          ? "inherit"
+          : entry.sidebarAutoArchiveSettledAfterDays,
       ]),
   ]);
 }
@@ -332,6 +384,7 @@ export const make = Effect.gen(function* () {
   });
   const terminals = yield* TerminalManager.TerminalManager;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+  const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
   const noPullRequestRechecks = makeNoPullRequestRechecks();
@@ -353,8 +406,62 @@ export const make = Effect.gen(function* () {
     if (mergedPullRequest !== null) yield* pauseQuietReads();
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
+    const sweepAutoArchive = Effect.fn("ThreadSettlementServiceV2.sweepAutoArchive")(function* () {
+      const minDays = minAutoArchiveSettledAfterDays(settings);
+      if (minDays === null) return;
+      const archiveNowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const updatedBefore = DateTime.makeUnsafe(archiveNowMs - minDays * DAY_MS);
+      const settledThreads = yield* projections.getAutoArchiveCandidates(threadId, updatedBefore);
+      if (settledThreads.length === 0) return;
+      const archiveCandidates = settledThreads.filter(
+        (thread) =>
+          !pendingSettleScripts.has(thread.id) && isAutoArchiveCandidate(thread, archiveNowMs),
+      );
+      yield* Effect.forEach(
+        archiveCandidates,
+        (thread) =>
+          Effect.gen(function* () {
+            const currentSettings = resolveProjectSettings(
+              yield* settingsService.getSettings,
+              thread.projectId,
+            ).settings;
+            const decisionNowMs = DateTime.toEpochMillis(yield* DateTime.now);
+            if (
+              !resolveAutoArchiveEligible({
+                thread,
+                nowMs: decisionNowMs,
+                autoArchiveSettledAfterDays: currentSettings.sidebarAutoArchiveSettledAfterDays,
+              })
+            ) {
+              return;
+            }
+            if (pendingSettleScripts.has(thread.id)) return;
+            if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return;
+            const uuid = yield* random.uuidV4();
+            yield* orchestrator.dispatch({
+              type: "thread.archive",
+              commandId: CommandId.make(`server:auto-archive:${thread.id}:${uuid}`),
+              threadId: thread.id,
+              autoArchiveSnapshotAt: thread.updatedAt,
+            });
+          }).pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("automatic thread archive skipped", {
+                  threadId: thread.id,
+                  cause: Cause.pretty(cause),
+                }),
+            ),
+          ),
+        { concurrency: 8, discard: true },
+      );
+    });
     const threads = yield* projections.getSettlementCandidates(threadId);
-    if (threads.length === 0) return;
+    if (threads.length === 0) {
+      yield* sweepAutoArchive();
+      return;
+    }
     let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     for (const [key, readAtMs] of quietOpenReadAt) {
@@ -729,6 +836,7 @@ export const make = Effect.gen(function* () {
       { concurrency: 8, discard: true },
     );
     if (threadId === undefined) noPullRequestRechecks.retain(groups);
+    yield* sweepAutoArchive();
   });
 
   const runSweep = (
@@ -790,7 +898,6 @@ export const make = Effect.gen(function* () {
   // settlements (a restart sweep, a bulk settle) would otherwise start one shell per thread at once.
   const settleScriptRuns = yield* FiberSet.make<void>();
   const settleScriptSlot = yield* Semaphore.make(1);
-  const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
 
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(

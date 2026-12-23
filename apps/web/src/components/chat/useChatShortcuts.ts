@@ -115,6 +115,8 @@ interface ChatShortcutsInput {
     readonly modelPickerOpen: boolean;
   };
   readonly threadFindActive: boolean;
+  readonly isComposerCollapsed?: () => boolean;
+  readonly revealCollapsedComposer?: () => boolean;
   /** Takes type-to-focus keys and the composer and branch toolbar chords. */
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
@@ -196,6 +198,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         !claimsCiteSelection &&
         !shortcutContext.terminalFocus &&
         !shortcutContext.modelPickerOpen &&
+        input.isComposerCollapsed?.() !== true &&
         input.composerRef.current?.insertTextAtEnd(event.key) === true
       ) {
         event.preventDefault();
@@ -228,6 +231,18 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       input.fallback(command);
     if (!run) return;
     if (!inSideChatPane) popupOwners.delete(doc);
+    if (
+      !inSideChatPane &&
+      COMPOSER_SHORTCUT_COMMANDS.has(command) &&
+      input.revealCollapsedComposer?.() === true
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      view.requestAnimationFrame(() => {
+        run({ event, terminalFocusOwner });
+      });
+      return;
+    }
     const handled = run({ event, terminalFocusOwner });
     if (
       handled === false &&

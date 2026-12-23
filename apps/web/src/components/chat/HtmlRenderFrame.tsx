@@ -7,7 +7,7 @@ import {
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { Maximize2Icon } from "lucide-react";
+import { Maximize2Icon, MousePointerClickIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
@@ -73,6 +73,7 @@ export function HtmlRenderFrame(props: {
   const failed = loaded === null && assetUrl._tag === "Failure";
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
+  const [pickMode, setPickMode] = useState(false);
   const { onFullscreenChange } = props;
   // Tied to the viewer's lifetime: unmounting while expanded must still release
   // the timeline's follow pin, which a close handler alone never reaches.
@@ -91,7 +92,10 @@ export function HtmlRenderFrame(props: {
           <HtmlRenderDocument
             src={src}
             title={title}
+            artifactId={attachmentId}
             threadRef={props.threadRef}
+            pickMode={pickMode}
+            onPickModeChange={setPickMode}
             className="block size-full"
             containScroll
             onContentHeight={(height) => {
@@ -100,7 +104,28 @@ export function HtmlRenderFrame(props: {
             }}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+          <div
+            className={`absolute end-2 top-2 flex gap-1 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100 ${pickMode ? "opacity-100" : "opacity-0"}`}
+          >
+            {props.threadRef !== undefined ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    aria-label={
+                      pickMode ? gt`Cancel element selection` : gt`Pick element to add to chat`
+                    }
+                    aria-pressed={pickMode}
+                    size="icon-xs"
+                    variant={pickMode ? "default" : "glass"}
+                    onClick={() => setPickMode((current) => !current)}
+                  />
+                }
+                label={pickMode ? <T>Cancel element selection</T> : <T>Add element to chat</T>}
+                side="left"
+              >
+                <MousePointerClickIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+            ) : null}
             <SharedTooltipTrigger
               render={
                 <Button
