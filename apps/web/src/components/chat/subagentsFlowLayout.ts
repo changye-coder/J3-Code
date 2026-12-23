@@ -18,7 +18,7 @@ export function flowColor(identity: CollaboratorIdentity, provider?: ServerProvi
       driver: identity.driverKind ?? provider?.driver ?? null,
     });
   const colors = {
-    chatgpt: "#64748b",
+    chatgpt: "#7b8ea8",
     claude: "#d96a2b",
     gemini: "#9b72f0",
     deepseek: "#2f7cf6",
@@ -111,7 +111,7 @@ export function flowLayout(
     return { dispatch, track, state, max };
   });
   const laneX = (lane: number) => 18 + lane * (peak > 4 ? 12 : 14);
-  return { rows, tracks: [...tracks.values()], laneX };
+  return { rows, tracks: [...tracks.values()], laneX, peak };
 }
 
 export type Layout = ReturnType<typeof flowLayout>;

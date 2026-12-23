@@ -17,7 +17,6 @@ import { summarizeSubagentStatuses } from "@t3tools/client-runtime/state/subagen
 import {
   deriveThreadSubagentsOverview,
   isSubagentShellActive,
-  partitionProjectionSubagents,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
@@ -157,16 +156,12 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     dispatchHistory.data,
   );
   const descendantShells = useDescendantSubagentShells(threadRef);
-  const { eligible: trackedDispatches } = partitionProjectionSubagents({
-    runs: collaborationProjection.runs,
-    subagents: dispatches,
-  });
-  const remoteSubagentShells = useRemoteSubagentShells(threadRef, trackedDispatches);
+  const remoteSubagentShells = useRemoteSubagentShells(threadRef, true);
   const providersByEnvironment = useEnvironmentProviders();
   const serverConfig = useServerConfigs().get(environmentId);
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
-  const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef, trackedDispatches);
+  const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef, true);
   const openSurfaces = useRightPanelStore(
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );

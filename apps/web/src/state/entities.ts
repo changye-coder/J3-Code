@@ -37,10 +37,13 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import { remoteSubagentArchiveKey } from "@t3tools/client-runtime/state/subagent-archive";
+import { mergeCollaborationDispatches } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { Atom } from "effect/reactivity";
+import { partitionProjectionSubagents } from "@t3tools/client-runtime/state/thread-subagents";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { subagentDispatchTime } from "@t3tools/client-runtime/state/thread-relationships";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom } from "./server";
@@ -601,6 +604,28 @@ function remoteTaskAtom(key: string) {
   return Atom.map(projection, (thread) => thread?.projection.subagents ?? []);
 }
 
+const mergedRemoteTaskAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  const projection = environmentThreadDetails.quietThreadAtom(ref);
+  const dispatchHistory = orchestrationEnvironment.subagentDispatchSummaries({
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId },
+  });
+  return Atom.make((get): ReadonlyArray<RemoteTask> => {
+    const thread = get(projection);
+    const history = AsyncResult.getOrElse(get(dispatchHistory), () => null);
+    const dispatches = mergeCollaborationDispatches(
+      ref.threadId,
+      thread?.projection.subagents ?? [],
+      history,
+    );
+    return partitionProjectionSubagents({
+      runs: thread?.projection.runs ?? [],
+      subagents: dispatches,
+    }).eligible;
+  }).pipe(Atom.withLabel(`web-merged-remote-tasks:${key}`));
+});
+
 function makeReopenedRemoteTasksAtom(tasksAtom: Atom.Atom<ReadonlyArray<RemoteTask>>) {
   return Atom.make((get) => {
     const latestByChild = new Map<
@@ -634,21 +659,23 @@ const reopenedRemoteTasksAtomFamily = Atom.family((key: string) =>
     Atom.withLabel(`web-reopened-remote-tasks:${key}`),
   ),
 );
-const reopenedMergedTasksAtomFamily = Atom.family((dispatches: ReadonlyArray<RemoteTask>) =>
-  makeReopenedRemoteTasksAtom(Atom.make(dispatches)),
+const reopenedMergedTasksAtomFamily = Atom.family((key: string) =>
+  makeReopenedRemoteTasksAtom(mergedRemoteTaskAtomFamily(key)).pipe(
+    Atom.withLabel(`web-reopened-merged-tasks:${key}`),
+  ),
 );
 
 /** Remote tasks that finished but whose thread on a connected environment is at work again. */
 export function useReopenedRemoteTasks(
   ref: ScopedThreadRef | null,
-  dispatches?: ReadonlyArray<RemoteTask>,
+  includeDispatchHistory = false,
 ): ReadonlySet<NodeId> {
   return useAtomValue(
     ref === null
       ? EMPTY_NODE_ID_SET_ATOM
-      : dispatches === undefined
-        ? reopenedRemoteTasksAtomFamily(threadKey(ref))
-        : reopenedMergedTasksAtomFamily(dispatches),
+      : includeDispatchHistory
+        ? reopenedMergedTasksAtomFamily(threadKey(ref))
+        : reopenedRemoteTasksAtomFamily(threadKey(ref)),
   );
 }
 
@@ -694,21 +721,23 @@ const remoteSubagentShellsAtomFamily = Atom.family((key: string) =>
     Atom.withLabel(`web-remote-subagent-shells:${key}`),
   ),
 );
-const remoteMergedShellsAtomFamily = Atom.family((dispatches: ReadonlyArray<RemoteTask>) =>
-  makeRemoteSubagentShellsAtom(Atom.make(dispatches)),
+const remoteMergedShellsAtomFamily = Atom.family((key: string) =>
+  makeRemoteSubagentShellsAtom(mergedRemoteTaskAtomFamily(key)).pipe(
+    Atom.withLabel(`web-remote-merged-shells:${key}`),
+  ),
 );
 
 /** Connected remote subagent thread shells keyed by `remote:<environmentId>:<threadId>`. */
 export function useRemoteSubagentShells(
   ref: ScopedThreadRef | null,
-  dispatches?: ReadonlyArray<RemoteTask>,
+  includeDispatchHistory = false,
 ): ReadonlyMap<string, EnvironmentThreadShell> {
   return useAtomValue(
     ref === null
       ? EMPTY_REMOTE_SUBAGENT_SHELLS_ATOM
-      : dispatches === undefined
-        ? remoteSubagentShellsAtomFamily(threadKey(ref))
-        : remoteMergedShellsAtomFamily(dispatches),
+      : includeDispatchHistory
+        ? remoteMergedShellsAtomFamily(threadKey(ref))
+        : remoteSubagentShellsAtomFamily(threadKey(ref)),
   );
 }
 

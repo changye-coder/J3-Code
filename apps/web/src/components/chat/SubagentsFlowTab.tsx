@@ -18,6 +18,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { linkedThreadSurface } from "~/linkedThreadSurface";
 import { useQuietThreadShell } from "~/state/entities";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 
@@ -147,11 +148,19 @@ function FlowRow({
     dispatch.identity,
     remote,
   );
-  const selected = context.openSurfaceIds.has(
-    remote
-      ? `linked-thread:${remote.environmentId}:${remote.threadId}`
-      : `thread:${dispatch.childThreadId}`,
-  );
+  const surfaceId =
+    dispatch.childThreadId !== null
+      ? `thread:${dispatch.childThreadId}`
+      : remote !== null
+        ? linkedThreadSurface({
+            viaEnvironmentId: context.threadRef.environmentId,
+            environmentId: remote.environmentId,
+            threadId: remote.threadId,
+            label: remote.label,
+            title,
+          }).id
+        : null;
+  const selected = surfaceId !== null && context.openSurfaceIds.has(surfaceId);
   function open(intent: SideThreadOpenIntent) {
     if (dispatch.childThreadId !== null) context.onOpenSideThread(dispatch.childThreadId, intent);
     else linked?.open(intent);
@@ -375,7 +384,7 @@ function syncDiagram(svg: SVGSVGElement, layout: Layout, traced: string | null, 
       if (lead) setGradient(gradient, g.start, g.end, g.enter.start, g.exit?.end);
       if (beam && clip) {
         clip.setAttribute("y", String(g.enter.end));
-        clip.setAttribute("height", String(to - g.enter.end));
+        clip.setAttribute("height", String(Math.max(0, to - g.enter.end)));
         beam.style.setProperty("--from", `${g.enter.end - Number(beam.getAttribute("height"))}px`);
         beam.style.setProperty("--to", `${to}px`);
       }
@@ -420,10 +429,13 @@ function syncDiagram(svg: SVGSVGElement, layout: Layout, traced: string | null, 
 }
 
 function setGradient(el: Element, start: number, end: number, a: number, b?: number) {
+  const span = end - start;
+  if (!Number.isFinite(span) || span <= 0) return;
+  const clamp = (value: number) => Math.min(1, Math.max(0, value));
   el.setAttribute("y1", String(start));
   el.setAttribute("y2", String(end));
-  el.children[1]!.setAttribute("offset", String((a - start) / (end - start)));
-  if (b !== undefined) el.children[2]!.setAttribute("offset", String((b - start) / (end - start)));
+  el.children[1]!.setAttribute("offset", String(clamp((a - start) / span)));
+  if (b !== undefined) el.children[2]!.setAttribute("offset", String(clamp((b - start) / span)));
 }
 
 function Diagram({
@@ -574,7 +586,7 @@ export function SubagentsFlowTab(props: Props) {
     [hover, setHover] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const layout = flowLayout(props.flow, dispatches, step);
-  const { rows, tracks, laneX } = layout;
+  const { rows, tracks, laneX, peak } = layout;
   const active = new Set(rows.map((r) => r.dispatch.workerKey));
   const pinned = pin && active.has(pin) ? pin : null;
   const traced = rows.find((r) => r.dispatch.id === hover)?.dispatch.workerKey ?? pinned;
@@ -717,7 +729,10 @@ export function SubagentsFlowTab(props: Props) {
             min={1}
             max={n}
             value={current}
-            onChange={(e) => seek(e.currentTarget.valueAsNumber)}
+            onChange={(e) => {
+              const next = e.currentTarget.valueAsNumber;
+              seek(next >= n ? null : next);
+            }}
             className="min-w-0 flex-1 accent-primary"
           />
           <output>
@@ -759,7 +774,7 @@ export function SubagentsFlowTab(props: Props) {
               context={props}
               dispatch={dispatch}
               state={state}
-              offset={laneX(max) + 12}
+              offset={laneX(peak <= 4 ? peak : Math.max(max, 4)) + 12}
               expanded={hover === dispatch.id}
               dimmed={!!traced && traced !== dispatch.workerKey}
               replaying={step !== null}

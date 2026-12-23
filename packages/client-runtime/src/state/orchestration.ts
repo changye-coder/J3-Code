@@ -37,6 +37,29 @@ import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
 
+function isUnknownRpcRequestTag(value: unknown, depth = 0): boolean {
+  if (depth > 3) return false;
+  if (typeof value === "string") {
+    return value.includes("Unknown request tag");
+  }
+  if (typeof value === "object" && value !== null) {
+    if (
+      "message" in value &&
+      typeof value.message === "string" &&
+      value.message.includes("Unknown request tag")
+    ) {
+      return true;
+    }
+    if ("reason" in value && isUnknownRpcRequestTag(value.reason, depth + 1)) {
+      return true;
+    }
+    if ("cause" in value && isUnknownRpcRequestTag(value.cause, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function createOrchestrationEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
   options: {
@@ -95,6 +118,19 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
       refreshTrigger: ({ environmentId, input }) =>
         options.subagentDispatchRefresh?.(environmentId, input.threadId),
+      execute: (input) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getSubagentDispatchSummaries, input).pipe(
+          // Older servers do not expose dispatch history; degrade quietly to the live projection.
+          Effect.catchCauseIf(
+            (cause) =>
+              cause.reasons.some(
+                (reason) =>
+                  (reason._tag === "Die" && isUnknownRpcRequestTag(reason.defect)) ||
+                  (reason._tag === "Fail" && isUnknownRpcRequestTag(reason.error)),
+              ),
+            () => Effect.succeed([]),
+          ),
+        ),
     }),
     threadTitles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-titles",
