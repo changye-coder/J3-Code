@@ -3571,6 +3571,8 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.archive"),
     commandId: CommandId,
     threadId: ThreadId,
+    /** When set (auto-archive), reject if the thread changed since snapshotAt or is no longer idle-settled. */
+    autoArchiveSnapshotAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.close"),

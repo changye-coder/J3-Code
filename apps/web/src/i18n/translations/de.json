@@ -9410,6 +9410,7 @@
   "3b890173a6021412": "Aktualisiere den Server dieser Umgebung, um aktive Threads umzusortieren.",
   "705d2c620bd5c963": "Thread gelöscht, aber die Navigation ist fehlgeschlagen",
   "e7948a6f2bea1555": "Archivieren konnte nicht rückgängig gemacht werden",
+  "1b57a488be35689e": "Der Worktree dieses Threads konnte nicht auf nicht committete oder nicht gepushte Änderungen geprüft werden.",
   "a546f7410269553a": "Das Worktree dieses Threads hat ungespeicherte Änderungen und nicht gepushte Commits.",
   "fbb845897b1e18b6": "Das Worktree dieses Threads hat ungespeicherte Änderungen.",
   "d660301cb86e0439": "Das Worktree dieses Threads hat nicht gepushte Commits.",

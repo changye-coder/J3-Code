@@ -346,7 +346,10 @@ import {
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { FloatingMaximizedComposer } from "./chat/FloatingMaximizedComposer";
-import { requestFloatingComposerReveal } from "./chat/floatingComposerStore";
+import {
+  isFloatingComposerCollapsed,
+  requestFloatingComposerReveal,
+} from "./chat/floatingComposerStore";
 import { threadContextDropTargetProps, useThreadContextDrop } from "./chat/threadContextDrag";
 import type { ThreadContextDropRef } from "./chat/threadContextDrop.logic";
 import {
@@ -2288,6 +2291,7 @@ export default function ChatView(props: ChatViewProps) {
     useComposerFocus(composerRef);
   const onDropThreadContextsStable = useStableCallback(
     (refs: ReadonlyArray<ThreadContextDropRef>) => {
+      if (!composerMounted || !canOperateThread) return;
       composerRef.current?.addDroppedThreadContexts(refs);
     },
   );
@@ -3375,6 +3379,14 @@ export default function ChatView(props: ChatViewProps) {
     scriptKeybindings,
     getShortcutContext,
     threadFindActive: isThreadFindActive,
+    isComposerCollapsed: () =>
+      rightPanelMaximized &&
+      activeThreadKey !== null &&
+      isFloatingComposerCollapsed(activeThreadKey),
+    revealCollapsedComposer: () =>
+      rightPanelMaximized && activeThreadRef !== null
+        ? requestFloatingComposerReveal(activeThreadRef)
+        : false,
     composerRef,
     branchToolbarRef,
     closeThreadFind: () => {
@@ -4274,7 +4286,7 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         ref={chatColumnRef}
-        {...threadContextDropTargetProps()}
+        {...(composerMounted && canOperateThread ? threadContextDropTargetProps() : {})}
         className={cn(
           "group/chat-column relative flex min-h-0 min-w-0 flex-col overflow-x-hidden transition-shadow data-[thread-context-over=true]:ring-2 data-[thread-context-over=true]:ring-inset data-[thread-context-over=true]:ring-primary/60",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
@@ -4289,14 +4301,16 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-24 z-30 flex justify-center opacity-0 transition-opacity group-data-[thread-context-over=true]/chat-column:opacity-100"
-        >
-          <span className="rounded-full border border-primary/40 bg-background/95 px-3 py-1 text-xs font-medium text-primary shadow-md backdrop-blur-sm">
-            {gt`Drop to reference thread in chat`}
-          </span>
-        </div>
+        {composerMounted && canOperateThread ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-24 z-30 flex justify-center opacity-0 transition-opacity group-data-[thread-context-over=true]/chat-column:opacity-100"
+          >
+            <span className="rounded-full border border-primary/40 bg-background/95 px-3 py-1 text-xs font-medium text-primary shadow-md backdrop-blur-sm">
+              {gt`Drop to reference thread in chat`}
+            </span>
+          </div>
+        ) : null}
         {embedded ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
@@ -4939,17 +4953,21 @@ export default function ChatView(props: ChatViewProps) {
       chatComposerElement !== null &&
       !embedded ? (
         <FloatingMaximizedComposer
+          key={activeThreadKey}
           environmentId={environmentId}
           threadKey={activeThreadKey}
+          draftTargetKey={composerDraftTargetKey}
           threadTitle={activeThread.title}
           isWorking={phase === "running"}
           onExitMaximize={toggleRightPanelMaximizedStable}
           onFocusComposer={focusComposerStable}
           onDropThreadContexts={onDropThreadContextsStable}
         >
-          <ComposerSurface.Host inert={queuedRunEdit.isSaving} aria-busy={queuedRunEdit.isSaving}>
-            {chatComposerElement}
-          </ComposerSurface.Host>
+          <ComposerSurface.Shell>
+            <ComposerSurface.Host inert={queuedRunEdit.isSaving} aria-busy={queuedRunEdit.isSaving}>
+              {chatComposerElement}
+            </ComposerSurface.Host>
+          </ComposerSurface.Shell>
         </FloatingMaximizedComposer>
       ) : null}
 

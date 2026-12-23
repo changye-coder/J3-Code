@@ -1,34 +1,49 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
-type RevealListener = () => void;
+interface FloatingComposerRegistration {
+  readonly isCollapsed: () => boolean;
+  readonly reveal: () => boolean;
+}
 
-const listenersByThreadKey = new Map<string, Set<RevealListener>>();
+const registrationsByThreadKey = new Map<string, Set<FloatingComposerRegistration>>();
 
 export function subscribeFloatingComposerReveal(
   threadKey: string,
-  listener: RevealListener,
+  registration: FloatingComposerRegistration,
 ): () => void {
-  let set = listenersByThreadKey.get(threadKey);
+  let set = registrationsByThreadKey.get(threadKey);
   if (set === undefined) {
     set = new Set();
-    listenersByThreadKey.set(threadKey, set);
+    registrationsByThreadKey.set(threadKey, set);
   }
-  set.add(listener);
+  set.add(registration);
   return () => {
-    const current = listenersByThreadKey.get(threadKey);
+    const current = registrationsByThreadKey.get(threadKey);
     if (current === undefined) return;
-    current.delete(listener);
+    current.delete(registration);
     if (current.size === 0) {
-      listenersByThreadKey.delete(threadKey);
+      registrationsByThreadKey.delete(threadKey);
     }
   };
 }
 
-export function requestFloatingComposerReveal(threadRef: ScopedThreadRef): void {
-  const listeners = listenersByThreadKey.get(scopedThreadKey(threadRef));
-  if (listeners === undefined) return;
-  for (const listener of listeners) {
-    listener();
+export function isFloatingComposerCollapsed(threadKey: string): boolean {
+  const registrations = registrationsByThreadKey.get(threadKey);
+  if (registrations === undefined) return false;
+  for (const registration of registrations) {
+    if (registration.isCollapsed()) return true;
   }
+  return false;
+}
+
+/** Expands any mounted floating composer for `threadRef`; returns true if one was collapsed. */
+export function requestFloatingComposerReveal(threadRef: ScopedThreadRef): boolean {
+  const registrations = registrationsByThreadKey.get(scopedThreadKey(threadRef));
+  if (registrations === undefined) return false;
+  let revealedFromCollapsed = false;
+  for (const registration of registrations) {
+    if (registration.reveal()) revealedFromCollapsed = true;
+  }
+  return revealedFromCollapsed;
 }

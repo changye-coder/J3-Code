@@ -505,8 +505,19 @@ export function HtmlRenderDocument(props: {
     if (view.navigator.userActivation?.isActive === false) return;
     const addToChat = readHtmlRenderAddToChat(event.data);
     if (addToChat !== undefined) {
-      props.onPickModeChange?.(false);
-      addHtmlPayloadToChat(addToChat);
+      // Element picks require host-armed pick mode; selections only accept plain text.
+      if (addToChat.kind === "element") {
+        if (props.pickMode !== true) return;
+        props.onPickModeChange?.(false);
+        addHtmlPayloadToChat(addToChat);
+        return;
+      }
+      if (addToChat.text.trim().length === 0) return;
+      addHtmlPayloadToChat({
+        ...addToChat,
+        htmlPreview: "",
+        styles: "",
+      });
       return;
     }
     const linkRequest = readHtmlRenderLinkRequest(event.data);

@@ -306,6 +306,7 @@ export function AutoSettleSettingsRows(props: {
             </Text>
             <AutoSettleDaysField
               value={archiveAfterDays}
+              label={gt`Days settled`}
               disabled={disabledFor("sidebarAutoArchiveSettledAfterDays")}
               onValueChange={(value) => writeToAll({ sidebarAutoArchiveSettledAfterDays: value })}
             />

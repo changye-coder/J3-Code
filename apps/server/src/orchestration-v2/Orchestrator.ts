@@ -44,6 +44,7 @@ import {
   MessageId,
   type NodeId,
   type ModelSelection,
+  pendingGuestMessageCount,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
@@ -5463,6 +5464,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           )
         : undefined;
+    if (
+      archive &&
+      command.type === "thread.archive" &&
+      command.autoArchiveSnapshotAt !== undefined &&
+      origin !== "side-chat"
+    ) {
+      if (
+        thread.settledOverride !== "settled" ||
+        thread.settledAt === null ||
+        thread.pinnedAt != null ||
+        thread.botHomeChat === true ||
+        thread.autoSettleDisabledAt != null ||
+        pendingGuestMessageCount(thread.guestShare) > 0 ||
+        DateTime.toEpochMillis(thread.updatedAt) >
+          DateTime.toEpochMillis(command.autoArchiveSnapshotAt) ||
+        archive.runtimeRequests.length > 0 ||
+        archive.runs.some(
+          (run) =>
+            run.status === "queued" ||
+            run.status === "preparing" ||
+            run.status === "starting" ||
+            run.status === "running" ||
+            run.status === "waiting",
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} changed before automatic archive.`,
+        });
+      }
+    }
     if (archive && hasRunningDelegatedTasks(archive.subagents)) {
       if (origin === "side-chat") return;
       return yield* new OrchestratorDispatchError({
@@ -19064,6 +19097,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.archive":
       case "thread.unarchive": {
         const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
+        if (command.type === "thread.archive" && command.autoArchiveSnapshotAt !== undefined) {
+          // Never let an automatic archive cascade over an active or pinned side chat.
+          for (const sideChatId of cascadeIds) {
+            const sideChat = yield* findThread(sideChatId);
+            if (sideChat === null || sideChat.archivedAt !== null) continue;
+            if (sideChat.settledOverride !== "settled" || sideChat.pinnedAt != null) {
+              return yield* new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: `Thread ${command.threadId} has an active side chat.`,
+              });
+            }
+          }
+        }
         yield* dispatchThreadMutation(command, events, effects);
         // Unarchive restores the side chats this parent's archive took, not ones archived before it.
         for (const threadId of cascadeIds) {

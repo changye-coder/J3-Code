@@ -46,6 +46,13 @@ export function HtmlRenderDialog(props: {
         bottomStickOnMobile={false}
         className="row-start-1"
         initialFocus={previewRef}
+        onKeyDownCapture={(event) => {
+          if (pickMode && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setPickMode(false);
+          }
+        }}
       >
         <DialogTitle className="sr-only">{gt`Expanded ${{ title }} preview`}</DialogTitle>
         {/* 1144px is the widest the server measures a page; pages are written for the reply column and stretch badly beyond it. */}

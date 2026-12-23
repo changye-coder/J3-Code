@@ -10289,6 +10289,7 @@
   "3b890173a6021412": "Zaktualizuj serwer tego środowiska, aby zmieniać kolejność aktywnych wątków.",
   "705d2c620bd5c963": "Wątek usunięty, ale nawigacja nie powiodła się",
   "e7948a6f2bea1555": "Nie udało się cofnąć archiwizacji",
+  "1b57a488be35689e": "Nie udało się sprawdzić, czy worktree tego wątku ma niezatwierdzone lub niewypchnięte zmiany.",
   "a546f7410269553a": "Worktree tego wątku ma niezatwierdzone zmiany i niewypchnięte commity.",
   "fbb845897b1e18b6": "Worktree tego wątku ma niezatwierdzone zmiany.",
   "d660301cb86e0439": "Worktree tego wątku ma niewypchnięte commity.",

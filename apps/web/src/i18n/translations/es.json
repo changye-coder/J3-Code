@@ -9330,6 +9330,7 @@
   "3b890173a6021412": "Actualiza el servidor de este entorno para reordenar los hilos activos.",
   "705d2c620bd5c963": "Hilo eliminado, pero falló la navegación",
   "e7948a6f2bea1555": "No se pudo deshacer el archivado",
+  "1b57a488be35689e": "No se pudo comprobar si el worktree de este hilo tiene cambios sin confirmar o commits sin subir.",
   "a546f7410269553a": "El worktree de este hilo tiene cambios sin confirmar y commits sin subir.",
   "fbb845897b1e18b6": "El worktree de este hilo tiene cambios sin confirmar.",
   "d660301cb86e0439": "El worktree de este hilo tiene commits sin subir.",

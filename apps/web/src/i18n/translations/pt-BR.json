@@ -9355,6 +9355,7 @@
   "3b890173a6021412": "Atualize o servidor deste ambiente para reordenar as threads ativas.",
   "705d2c620bd5c963": "Thread excluída, mas a navegação falhou",
   "e7948a6f2bea1555": "Falha ao desfazer o arquivamento",
+  "1b57a488be35689e": "Não foi possível verificar se a worktree desta conversa tem alterações não confirmadas ou commits não enviados.",
   "a546f7410269553a": "O worktree deste tópico tem alterações não confirmadas e commits não enviados.",
   "fbb845897b1e18b6": "O worktree deste tópico tem alterações não confirmadas.",
   "d660301cb86e0439": "O worktree deste tópico tem commits não enviados.",

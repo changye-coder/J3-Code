@@ -9172,6 +9172,7 @@
   "3b890173a6021412": "Update this environment's server to reorder active threads.",
   "705d2c620bd5c963": "Thread deleted, but navigation failed",
   "e7948a6f2bea1555": "Failed to undo archive",
+  "1b57a488be35689e": "Could not check this thread's worktree for uncommitted or unpushed changes.",
   "a546f7410269553a": "This thread's worktree has uncommitted changes and unpushed commits.",
   "fbb845897b1e18b6": "This thread's worktree has uncommitted changes.",
   "d660301cb86e0439": "This thread's worktree has unpushed commits.",

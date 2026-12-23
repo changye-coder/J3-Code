@@ -263,6 +263,7 @@ export function isAutoArchiveCandidate(
 ): boolean {
   if (thread.archivedAt !== null || thread.settledOverride !== "settled") return false;
   if (thread.settledAt === null || thread.pinnedAt != null) return false;
+  if (thread.botHomeChat === true || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;
@@ -279,8 +280,11 @@ export function resolveAutoArchiveEligible(input: {
 }): boolean {
   if (input.autoArchiveSettledAfterDays === null) return false;
   if (!isAutoArchiveCandidate(input.thread, input.nowMs)) return false;
+  // Auto-settle backdates settledAt to the last activity timestamp while setting updatedAt to the
+  // settlement moment; anchoring on updatedAt too keeps threads settled for the full window.
   const anchorMs = latestMillis([
     toMillis(input.thread.settledAt),
+    toMillis(input.thread.updatedAt),
     threadActivityAtMs(input.thread as ProjectionStore.ProjectionSettlementCandidate),
   ]);
   if (anchorMs === null) return false;
@@ -306,15 +310,17 @@ function autoSettlementConfigured(settings: import("@t3tools/contracts").ServerS
   );
 }
 
-function autoArchiveConfigured(settings: import("@t3tools/contracts").ServerSettings): boolean {
-  if (settings.sidebarAutoArchiveSettledAfterDays !== null) {
-    return true;
+function minAutoArchiveSettledAfterDays(
+  settings: import("@t3tools/contracts").ServerSettings,
+): number | null {
+  let minDays = settings.sidebarAutoArchiveSettledAfterDays;
+  for (const entry of Object.values(settings.projectSettingsOverrides)) {
+    const days = entry.sidebarAutoArchiveSettledAfterDays;
+    if (days !== undefined && days !== null) {
+      minDays = minDays === null ? days : Math.min(minDays, days);
+    }
   }
-  return Object.values(settings.projectSettingsOverrides).some(
-    (entry) =>
-      entry.sidebarAutoArchiveSettledAfterDays !== undefined &&
-      entry.sidebarAutoArchiveSettledAfterDays !== null,
-  );
+  return minDays;
 }
 
 function autoSettlementSettingsKey(settings: import("@t3tools/contracts").ServerSettings): string {
@@ -378,6 +384,7 @@ export const make = Effect.gen(function* () {
   });
   const terminals = yield* TerminalManager.TerminalManager;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+  const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
   const noPullRequestRechecks = makeNoPullRequestRechecks();
@@ -399,14 +406,16 @@ export const make = Effect.gen(function* () {
     if (mergedPullRequest !== null) yield* pauseQuietReads();
     const settings = yield* settingsService.getSettings;
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
-    const automaticArchiveEnabled = autoArchiveConfigured(settings);
     const sweepAutoArchive = Effect.fn("ThreadSettlementServiceV2.sweepAutoArchive")(function* () {
-      if (!automaticArchiveEnabled) return;
-      const settledThreads = yield* projections.getAutoArchiveCandidates(threadId);
-      if (settledThreads.length === 0) return;
+      const minDays = minAutoArchiveSettledAfterDays(settings);
+      if (minDays === null) return;
       const archiveNowMs = DateTime.toEpochMillis(yield* DateTime.now);
-      const archiveCandidates = settledThreads.filter((thread) =>
-        isAutoArchiveCandidate(thread, archiveNowMs),
+      const updatedBefore = DateTime.makeUnsafe(archiveNowMs - minDays * DAY_MS);
+      const settledThreads = yield* projections.getAutoArchiveCandidates(threadId, updatedBefore);
+      if (settledThreads.length === 0) return;
+      const archiveCandidates = settledThreads.filter(
+        (thread) =>
+          !pendingSettleScripts.has(thread.id) && isAutoArchiveCandidate(thread, archiveNowMs),
       );
       yield* Effect.forEach(
         archiveCandidates,
@@ -426,12 +435,14 @@ export const make = Effect.gen(function* () {
             ) {
               return;
             }
+            if (pendingSettleScripts.has(thread.id)) return;
             if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return;
             const uuid = yield* random.uuidV4();
             yield* orchestrator.dispatch({
               type: "thread.archive",
               commandId: CommandId.make(`server:auto-archive:${thread.id}:${uuid}`),
               threadId: thread.id,
+              autoArchiveSnapshotAt: thread.updatedAt,
             });
           }).pipe(
             Effect.catchCauseIf(
@@ -887,7 +898,6 @@ export const make = Effect.gen(function* () {
   // settlements (a restart sweep, a bulk settle) would otherwise start one shell per thread at once.
   const settleScriptRuns = yield* FiberSet.make<void>();
   const settleScriptSlot = yield* Semaphore.make(1);
-  const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
 
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(

@@ -267,6 +267,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "settledOverride"
   | "settledAt"
   | "pinnedAt"
+  | "botHomeChat"
   | "autoSettleDisabledAt"
   | "snoozedUntil"
   | "snoozedAt"
@@ -889,6 +890,7 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
   readonly getAutoArchiveCandidates: (
     threadId?: ThreadId,
+    updatedBefore?: DateTime.Utc,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
   readonly getThreadsWithPullRequests: (
     threadId?: ThreadId,
@@ -11845,6 +11847,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getAutoArchiveCandidates: ProjectionStoreV2Shape["getAutoArchiveCandidates"] = (
       threadId,
+      updatedBefore,
     ) =>
       sql
         .withTransaction(
@@ -11875,14 +11878,58 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               LIMIT 1
             )
             WHERE t.deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}
-              AND json_extract(t.payload_json, '$.archivedAt') IS NULL
+              AND t.archived_at IS NULL${updatedBefore === undefined ? sql`` : sql` AND t.updated_at < ${DateTime.formatIso(updatedBefore)}`}
               AND json_extract(t.payload_json, '$.settledOverride') = 'settled'
               AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL
               AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
+              AND json_extract(t.payload_json, '$.botHomeChat') IS NOT 1
+              AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              AND (
+                json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                OR NOT EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_threads parent
+                  WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+                    AND parent.deleted_at IS NULL
+                    AND parent.archived_at IS NULL
+                )
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_subagents task
+                WHERE task.child_thread_id = t.thread_id
+                  AND (
+                    task.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted')
+                    OR task.completion_delivery_state IN ('pending', 'claimed')
+                  )
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM scheduled_tasks st
+                WHERE (st.thread_id = t.thread_id AND st.enabled = 1)
+                   OR st.pending_outcome_thread_id = t.thread_id
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_threads side
+                WHERE side.deleted_at IS NULL
+                  AND side.archived_at IS NULL
+                  AND json_extract(side.payload_json, '$.lineage.parentThreadId') = t.thread_id
+                  AND json_extract(side.payload_json, '$.lineage.sideChat') = 1
+                  AND (
+                    json_extract(side.payload_json, '$.settledOverride') IS NOT 'settled'
+                    OR json_extract(side.payload_json, '$.pinnedAt') IS NOT NULL
+                    OR EXISTS (
+                      SELECT 1 FROM orchestration_v2_projection_runs side_run
+                      WHERE side_run.thread_id = side.thread_id
+                        AND side_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+                    )
+                    OR EXISTS (
+                      SELECT 1 FROM orchestration_v2_projection_runtime_requests side_req
+                      WHERE side_req.thread_id = side.thread_id AND side_req.status = 'pending'
+                    )
+                  )
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs active
                 WHERE active.thread_id = t.thread_id
-                  AND active.status IN ('preparing', 'starting', 'running', 'waiting')
+                  AND active.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
               )
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request

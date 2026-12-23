@@ -862,9 +862,11 @@ const AUTO_ARCHIVE_SETTLED_DEFAULT_DAYS = 14;
 
 function AutoSettleDaysInput({
   value,
+  ariaLabel,
   onCommit,
 }: {
   value: number;
+  ariaLabel?: string;
   onCommit: (days: number, options: { onFailed: () => void }) => void;
 }) {
   const gt = useGT();
@@ -906,7 +908,7 @@ function AutoSettleDaysInput({
           setField(cancelAutoSettleDaysField(field));
         }
       }}
-      aria-label={gt`Days of inactivity before auto-settle`}
+      aria-label={ariaLabel ?? gt`Days of inactivity before auto-settle`}
     />
   );
 }
@@ -2486,6 +2488,7 @@ export function ThreadsSettingsPanel() {
               control={
                 <AutoSettleDaysInput
                   value={settings.sidebarAutoArchiveSettledAfterDays}
+                  ariaLabel={setting("days-before-auto-archive").title}
                   onCommit={(days, options) =>
                     updateSettings({ sidebarAutoArchiveSettledAfterDays: days }, options)
                   }

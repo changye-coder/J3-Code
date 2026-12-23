@@ -9384,6 +9384,7 @@
   "3b890173a6021412": "Mettez à jour le serveur de cet environnement pour réordonner les fils actifs.",
   "705d2c620bd5c963": "Fil supprimé, mais la navigation a échoué",
   "e7948a6f2bea1555": "Échec de l’annulation de l’archivage",
+  "1b57a488be35689e": "Impossible de vérifier si le worktree de ce fil contient des modifications non validées ou non poussées.",
   "a546f7410269553a": "Le worktree de ce fil contient des modifications non validées et des commits non poussés.",
   "fbb845897b1e18b6": "Le worktree de ce fil contient des modifications non validées.",
   "d660301cb86e0439": "Le worktree de ce fil contient des commits non poussés.",

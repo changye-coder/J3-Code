@@ -1855,7 +1855,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : (
               <span
                 className={cn(
-                  "relative ml-auto flex h-6 shrink-0 items-center justify-end",
+                  "group/sidebar-row-actions relative ml-auto flex h-6 shrink-0 items-center justify-end",
                   !outline && "min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
@@ -1864,14 +1864,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 <span
                   className={cn(
                     "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
-                    !isWoke && "group-any-hover/sidebar-row:opacity-0",
+                    !isWoke &&
+                      "group-any-hover/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row-actions:opacity-0",
                     // Snooze and Settle (or Un-settle and Archive) are wider than the time, so they
                     // take its place instead of covering the title. Hidden, it must not take their clicks.
                     ((variantAction === "settle" && showSnoozeButton) ||
                       showSettledArchiveButton ||
                       outline) &&
                       !isWoke &&
-                      "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
+                      "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-has-[:focus-visible]/sidebar-row-actions:pointer-events-none group-has-[:focus-visible]/sidebar-row-actions:absolute group-has-[:focus-visible]/sidebar-row-actions:right-0",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     // A Woke label stays in the layout, or the buttons slide from under the pointer.
                     snoozeMenuOpen && !isWoke && "pointer-events-none absolute right-0 opacity-0",

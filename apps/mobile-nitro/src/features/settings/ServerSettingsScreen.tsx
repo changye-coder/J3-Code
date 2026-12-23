@@ -189,6 +189,7 @@ type BooleanSettingKey = {
 function AutoSettleDaysField(props: {
   readonly value: number;
   readonly disabled: boolean;
+  readonly promptTitle?: string;
   readonly onValueChange: (value: number) => void;
 }) {
   const theme = useTheme();
@@ -207,12 +208,14 @@ function AutoSettleDaysField(props: {
   const enterDays = async () => {
     if (props.disabled) return;
     const raw = await prompt({
-      title: m(msg("Days before auto-settle")),
+      title: props.promptTitle ?? m(msg("Days before auto-settle")),
       initialValue: String(props.value),
       confirmText: m(msg("Save")),
     });
     if (raw === undefined) return;
-    const parsed = Number(raw.trim());
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return;
+    const parsed = Number(trimmed);
     if (!Number.isFinite(parsed)) return;
     const clamped = clampAutoSettleDays(parsed);
     if (clamped !== props.value) props.onValueChange(clamped);
@@ -810,6 +813,7 @@ export function ServerSettingsScreen() {
                     <AutoSettleDaysField
                       value={archiveAfterDays}
                       disabled={disabledFor("sidebarAutoArchiveSettledAfterDays")}
+                      promptTitle={m(msg("Days settled"))}
                       onValueChange={(value) =>
                         write({ sidebarAutoArchiveSettledAfterDays: value })
                       }

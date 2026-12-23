@@ -622,7 +622,10 @@ export function PreviewView({
         artifact.path,
       );
       if (!byPath) return wrongChat;
-      if (await byPath) return null;
+      if (await byPath) {
+        requestFloatingComposerReveal(captureThreadRef);
+        return null;
+      }
       // Any other agent gets an upload of the recorder's bytes, where the route takes the size.
       if (artifact.blob === undefined || artifact.sizeBytes > maxBytes) {
         return "error" in limit
@@ -635,7 +638,11 @@ export function PreviewView({
     const staging = composerRef?.current?.attachFilesToThread(captureThreadRef, [file]);
     if (!staging) return wrongChat;
     // The composer reports why its intake declined the file; this only keeps the toast honest.
-    return (await staging) ? null : gt`The chat isn't ready to accept input right now.`;
+    if (await staging) {
+      requestFloatingComposerReveal(captureThreadRef);
+      return null;
+    }
+    return gt`The chat isn't ready to accept input right now.`;
   };
 
   const showSavedCaptureToast = (

@@ -9,16 +9,18 @@ import { NumberField } from "../../../components/ui/NumberField";
 export type AutoSettleDaysFieldProps = Pick<
   ComponentProps<typeof NumberField>,
   "value" | "onValueChange" | "disabled"
->;
+> & {
+  readonly label?: string;
+};
 
-export function AutoSettleDaysField(props: AutoSettleDaysFieldProps) {
+export function AutoSettleDaysField({ label, ...props }: AutoSettleDaysFieldProps) {
   const gt = useGT();
   return (
     <NumberField
       {...props}
       min={MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
       max={MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS}
-      label={gt`Days before auto-settle`}
+      label={label ?? gt`Days before auto-settle`}
       formatValue={(value) =>
         gt`${plural(
           { count: value },

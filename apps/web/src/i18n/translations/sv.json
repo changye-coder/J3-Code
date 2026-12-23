@@ -9271,6 +9271,7 @@
   "3b890173a6021412": "Uppdatera den här miljöns server för att ändra ordning på aktiva trådar.",
   "705d2c620bd5c963": "Tråden togs bort, men navigeringen misslyckades",
   "e7948a6f2bea1555": "Det gick inte att ångra arkiveringen",
+  "1b57a488be35689e": "Det gick inte att kontrollera om den här trådens arbetsträd har ocommittade eller opushade ändringar.",
   "a546f7410269553a": "Den här trådens worktree har osparade ändringar och opushade commits.",
   "fbb845897b1e18b6": "Den här trådens worktree har osparade ändringar.",
   "d660301cb86e0439": "Den här trådens worktree har opushade commits.",

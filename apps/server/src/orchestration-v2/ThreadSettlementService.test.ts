@@ -385,6 +385,7 @@ describe("resolveAutoArchiveEligible", () => {
     const settledThread = shell({
       settledOverride: "settled",
       settledAt: at(-15 * DAY_MS),
+      updatedAt: at(-15 * DAY_MS),
       latestRunCompletedAt: at(-20 * DAY_MS),
     });
     expect(
@@ -410,10 +411,27 @@ describe("resolveAutoArchiveEligible", () => {
     ).toBe(false);
   });
 
-  it("anchors on the later of settledAt and latest activity and respects safety guards", () => {
+  it("holds off archiving auto-settled threads whose settledAt was backdated until updatedAt ages out", () => {
+    const freshlyAutoSettled = shell({
+      settledOverride: "settled",
+      settledAt: at(-15 * DAY_MS),
+      updatedAt: at(-2 * DAY_MS),
+      latestRunCompletedAt: at(-15 * DAY_MS),
+    });
+    expect(
+      ThreadSettlementService.resolveAutoArchiveEligible({
+        thread: freshlyAutoSettled,
+        nowMs: NOW_MS,
+        autoArchiveSettledAfterDays: 7,
+      }),
+    ).toBe(false);
+  });
+
+  it("anchors on the later of settledAt, updatedAt, and latest activity and respects safety guards", () => {
     const recentActivity = shell({
       settledOverride: "settled",
       settledAt: at(-20 * DAY_MS),
+      updatedAt: at(-20 * DAY_MS),
       latestRunCompletedAt: at(-5 * DAY_MS),
     });
     expect(
@@ -436,6 +454,7 @@ describe("resolveAutoArchiveEligible", () => {
     const pinnedSettled = shell({
       settledOverride: "settled",
       settledAt: at(-30 * DAY_MS),
+      updatedAt: at(-30 * DAY_MS),
       pinnedAt: at(-30 * DAY_MS),
     });
     expect(
@@ -446,9 +465,38 @@ describe("resolveAutoArchiveEligible", () => {
       }),
     ).toBe(false);
 
+    const botHomeSettled = shell({
+      settledOverride: "settled",
+      settledAt: at(-30 * DAY_MS),
+      updatedAt: at(-30 * DAY_MS),
+      botHomeChat: true,
+    });
+    expect(
+      ThreadSettlementService.resolveAutoArchiveEligible({
+        thread: botHomeSettled,
+        nowMs: NOW_MS,
+        autoArchiveSettledAfterDays: 1,
+      }),
+    ).toBe(false);
+
+    const optOutSettled = shell({
+      settledOverride: "settled",
+      settledAt: at(-30 * DAY_MS),
+      updatedAt: at(-30 * DAY_MS),
+      autoSettleDisabledAt: at(-30 * DAY_MS),
+    });
+    expect(
+      ThreadSettlementService.resolveAutoArchiveEligible({
+        thread: optOutSettled,
+        nowMs: NOW_MS,
+        autoArchiveSettledAfterDays: 1,
+      }),
+    ).toBe(false);
+
     const withPendingRequest = shell({
       settledOverride: "settled",
       settledAt: at(-30 * DAY_MS),
+      updatedAt: at(-30 * DAY_MS),
       pendingRuntimeRequest: {
         id: RuntimeRequestId.make("req-1"),
         kind: "command",
