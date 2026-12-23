@@ -30,15 +30,20 @@ import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RemoteTaskChild,
+  OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
   NodeId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import { remoteSubagentArchiveKey } from "@t3tools/client-runtime/state/subagent-archive";
+import { mergeCollaborationDispatches } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { Atom } from "effect/reactivity";
+import { partitionProjectionSubagents } from "@t3tools/client-runtime/state/thread-subagents";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { subagentDispatchTime } from "@t3tools/client-runtime/state/thread-relationships";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom } from "./server";
@@ -589,45 +594,98 @@ export function useDescendantSubagentShells(
 const EMPTY_NODE_ID_SET: ReadonlySet<NodeId> = new Set();
 const EMPTY_NODE_ID_SET_ATOM = Atom.make(EMPTY_NODE_ID_SET);
 
-const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
+type RemoteTask = Pick<
+  OrchestrationV2Subagent,
+  "id" | "remoteChild" | "completedAt" | "startedAt" | "updatedAt"
+> & { readonly createdAt?: DateTime.Utc };
+
+function remoteTaskAtom(key: string) {
+  const projection = environmentThreadDetails.quietThreadAtom(parseThreadKey(key));
+  return Atom.map(projection, (thread) => thread?.projection.subagents ?? []);
+}
+
+const mergedRemoteTaskAtomFamily = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
+  const projection = environmentThreadDetails.quietThreadAtom(ref);
+  const dispatchHistory = orchestrationEnvironment.subagentDispatchSummaries({
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId },
+  });
+  return Atom.make((get): ReadonlyArray<RemoteTask> => {
+    const thread = get(projection);
+    const history = AsyncResult.getOrElse(get(dispatchHistory), () => null);
+    const dispatches = mergeCollaborationDispatches(
+      ref.threadId,
+      thread?.projection.subagents ?? [],
+      history,
+    );
+    return partitionProjectionSubagents({
+      runs: thread?.projection.runs ?? [],
+      subagents: dispatches,
+    }).eligible;
+  }).pipe(Atom.withLabel(`web-merged-remote-tasks:${key}`));
+});
+
+function makeReopenedRemoteTasksAtom(tasksAtom: Atom.Atom<ReadonlyArray<RemoteTask>>) {
   return Atom.make((get) => {
-    const reopened = new Set<NodeId>();
-    const seen = new Set<string>();
-    const tasks = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.subagents ?? [];
-    // Follow-ups share a child thread, so only its newest task shows the live work.
-    for (const task of tasks.toReversed()) {
+    const latestByChild = new Map<
+      string,
+      RemoteTask & { remoteChild: OrchestrationV2RemoteTaskChild }
+    >();
+    for (const task of get(tasksAtom)) {
       const child = task.remoteChild;
-      if (child === undefined || seen.has(threadKey(child))) continue;
-      seen.add(threadKey(child));
-      const shell = get(environmentThreadShells.quietThreadShellAtom(child));
-      if (
-        task.completedAt !== null &&
-        shell?.connectionPhase === "connected" &&
-        delegatedChildIsWorking(shell.source)
-      ) {
+      if (child === undefined) continue;
+      const key = threadKey(child);
+      const latest = latestByChild.get(key);
+      if (latest === undefined || subagentDispatchTime(task) >= subagentDispatchTime(latest)) {
+        latestByChild.set(key, { ...task, remoteChild: child });
+      }
+    }
+    // Follow-ups share a child thread, so only its newest task shows the live work.
+    const reopened = new Set<NodeId>();
+    for (const task of latestByChild.values()) {
+      if (task.completedAt === null) continue;
+      const shell = get(environmentThreadShells.quietThreadShellAtom(task.remoteChild));
+      if (shell?.connectionPhase === "connected" && delegatedChildIsWorking(shell.source)) {
         reopened.add(task.id);
       }
     }
     return reopened.size === 0 ? EMPTY_NODE_ID_SET : reopened;
-  }).pipe(Atom.withLabel(`web-reopened-remote-tasks:${key}`));
-});
+  });
+}
+
+const reopenedRemoteTasksAtomFamily = Atom.family((key: string) =>
+  makeReopenedRemoteTasksAtom(remoteTaskAtom(key)).pipe(
+    Atom.withLabel(`web-reopened-remote-tasks:${key}`),
+  ),
+);
+const reopenedMergedTasksAtomFamily = Atom.family((key: string) =>
+  makeReopenedRemoteTasksAtom(mergedRemoteTaskAtomFamily(key)).pipe(
+    Atom.withLabel(`web-reopened-merged-tasks:${key}`),
+  ),
+);
 
 /** Remote tasks that finished but whose thread on a connected environment is at work again. */
-export function useReopenedRemoteTasks(ref: ScopedThreadRef | null): ReadonlySet<NodeId> {
+export function useReopenedRemoteTasks(
+  ref: ScopedThreadRef | null,
+  includeDispatchHistory = false,
+): ReadonlySet<NodeId> {
   return useAtomValue(
-    ref === null ? EMPTY_NODE_ID_SET_ATOM : reopenedRemoteTasksAtomFamily(threadKey(ref)),
+    ref === null
+      ? EMPTY_NODE_ID_SET_ATOM
+      : includeDispatchHistory
+        ? reopenedMergedTasksAtomFamily(threadKey(ref))
+        : reopenedRemoteTasksAtomFamily(threadKey(ref)),
   );
 }
 
 const EMPTY_REMOTE_SUBAGENT_SHELLS: ReadonlyMap<string, EnvironmentThreadShell> = new Map();
 const EMPTY_REMOTE_SUBAGENT_SHELLS_ATOM = Atom.make(EMPTY_REMOTE_SUBAGENT_SHELLS);
 
-const remoteSubagentShellsAtomFamily = Atom.family((key: string) => {
-  const ref = parseThreadKey(key);
+function makeRemoteSubagentShellsAtom(tasksAtom: Atom.Atom<ReadonlyArray<RemoteTask>>) {
   let previous = EMPTY_REMOTE_SUBAGENT_SHELLS;
   return Atom.make((get) => {
-    const tasks = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.subagents ?? [];
+    const tasks = get(tasksAtom);
     let next: Map<string, EnvironmentThreadShell> | null = null;
     for (const task of tasks) {
       const child = task.remoteChild;
@@ -655,17 +713,31 @@ const remoteSubagentShellsAtomFamily = Atom.family((key: string) => {
     }
     previous = next;
     return next;
-  }).pipe(Atom.withLabel(`web-remote-subagent-shells:${key}`));
-});
+  });
+}
+
+const remoteSubagentShellsAtomFamily = Atom.family((key: string) =>
+  makeRemoteSubagentShellsAtom(remoteTaskAtom(key)).pipe(
+    Atom.withLabel(`web-remote-subagent-shells:${key}`),
+  ),
+);
+const remoteMergedShellsAtomFamily = Atom.family((key: string) =>
+  makeRemoteSubagentShellsAtom(mergedRemoteTaskAtomFamily(key)).pipe(
+    Atom.withLabel(`web-remote-merged-shells:${key}`),
+  ),
+);
 
 /** Connected remote subagent thread shells keyed by `remote:<environmentId>:<threadId>`. */
 export function useRemoteSubagentShells(
   ref: ScopedThreadRef | null,
+  includeDispatchHistory = false,
 ): ReadonlyMap<string, EnvironmentThreadShell> {
   return useAtomValue(
     ref === null
       ? EMPTY_REMOTE_SUBAGENT_SHELLS_ATOM
-      : remoteSubagentShellsAtomFamily(threadKey(ref)),
+      : includeDispatchHistory
+        ? remoteMergedShellsAtomFamily(threadKey(ref))
+        : remoteSubagentShellsAtomFamily(threadKey(ref)),
   );
 }
 

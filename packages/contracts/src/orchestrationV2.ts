@@ -1196,6 +1196,39 @@ export const OrchestrationV2Subagent = Schema.Struct({
 });
 export type OrchestrationV2Subagent = typeof OrchestrationV2Subagent.Type;
 
+/** Panel-only history for dispatches outside the bounded thread projection. */
+export const OrchestrationV2SubagentDispatchSummary = Schema.Struct({
+  id: OrchestrationV2Subagent.fields.id,
+  childThreadId: OrchestrationV2Subagent.fields.childThreadId,
+  parentNodeId: OrchestrationV2Subagent.fields.parentNodeId,
+  runId: OrchestrationV2Subagent.fields.runId,
+  origin: OrchestrationV2Subagent.fields.origin,
+  createdBy: OrchestrationV2Subagent.fields.createdBy,
+  status: OrchestrationV2Subagent.fields.status,
+  createdAt: Schema.DateTimeUtc,
+  startedAt: OrchestrationV2Subagent.fields.startedAt,
+  completedAt: OrchestrationV2Subagent.fields.completedAt,
+  updatedAt: OrchestrationV2Subagent.fields.updatedAt,
+  title: OrchestrationV2Subagent.fields.title,
+  summary: Schema.NullOr(Schema.String),
+  summaryKind: Schema.optionalKey(Schema.Literals(["prompt", "progress", "result"])),
+  specialty: OrchestrationV2Subagent.fields.specialty,
+  botId: OrchestrationV2Subagent.fields.botId,
+  botSnapshot: OrchestrationV2Subagent.fields.botSnapshot,
+  coordinatorBotSnapshot: OrchestrationV2Subagent.fields.coordinatorBotSnapshot,
+  providerInstanceId: OrchestrationV2Subagent.fields.providerInstanceId,
+  driver: OrchestrationV2Subagent.fields.driver,
+  model: OrchestrationV2Subagent.fields.model,
+  effort: Schema.NullOr(Schema.String),
+  remoteChild: OrchestrationV2Subagent.fields.remoteChild,
+  // The waiting status also covers requests on provider-native children.
+  pendingAttention: Schema.optionalKey(Schema.Literals(["approval", "user_input"])),
+  workflowName: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  rolledBack: Schema.optionalKey(Schema.Literal(true)),
+});
+export type OrchestrationV2SubagentDispatchSummary =
+  typeof OrchestrationV2SubagentDispatchSummary.Type;
+
 export function isOrchestrationV2WorkActive(
   status: OrchestrationV2ExecutionNode["status"],
 ): boolean {
@@ -4483,6 +4516,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
+  getSubagentDispatchSummaries: "orchestration.getSubagentDispatchSummaries",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
@@ -5339,6 +5373,10 @@ export const OrchestrationV2RpcSchemas = {
   getThreadProjection: {
     input: OrchestrationV2GetThreadProjectionInput,
     output: OrchestrationV2ThreadProjection,
+  },
+  getSubagentDispatchSummaries: {
+    input: Schema.Struct({ threadId: ThreadId }),
+    output: Schema.Array(OrchestrationV2SubagentDispatchSummary),
   },
   stopWorkflow: {
     input: OrchestrationV2StopWorkflowInput,

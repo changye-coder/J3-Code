@@ -18,7 +18,6 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderGoal,
   type OrchestrationV2ProviderSession,
-  type ProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderModel,
   type OrchestrationV2ExecutionNode,
@@ -34,8 +33,8 @@ import {
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
-  DEFAULT_VARIANT_CHOICE_ID,
-  getModelSelectionStringOptionValue,
+  REASONING_EFFORT_OPTION_IDS,
+  readSelectedEffortValue,
   getProviderOptionCurrentLabel,
   getProviderOptionStatedValue,
   resolveSelectableModel,
@@ -330,16 +329,6 @@ export function deriveReportedModelSelection(projection: ThreadStructure): Model
   return providerThread?.nativeMetadata?.modelSelection ?? null;
 }
 
-export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
-  "reasoningEffort",
-  "effort",
-  "reasoning",
-  "variant",
-  "reasoning_effort",
-  "thinking_level",
-  "thought_level",
-];
-
 export function formatModelSelectionEffort(
   selection: ModelSelection,
   models: ReadonlyArray<ServerProviderModel> = [],
@@ -394,23 +383,7 @@ export function formatSubagentEffort(input: {
   return readSelectedEffortValue(selection);
 }
 
-/** The raw saved effort, preferring the option the model marks as its reasoning control. */
-export function readSelectedEffortValue(
-  selection: ModelSelection | undefined,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor> = [],
-): string | null {
-  const ids = [
-    ...descriptors.flatMap((descriptor) =>
-      descriptor.type === "select" && descriptor.role === "reasoning" ? [descriptor.id] : [],
-    ),
-    ...REASONING_EFFORT_OPTION_IDS,
-  ];
-  return (
-    ids
-      .map((id) => getModelSelectionStringOptionValue(selection, id))
-      .find((value) => value && value !== DEFAULT_VARIANT_CHOICE_ID) ?? null
-  );
-}
+export { REASONING_EFFORT_OPTION_IDS, readSelectedEffortValue } from "@t3tools/shared/model";
 
 const SUBAGENT_STATUS_LABELS: Record<OrchestrationV2ExecutionNode["status"], string> = {
   idle: msg("Idle"),

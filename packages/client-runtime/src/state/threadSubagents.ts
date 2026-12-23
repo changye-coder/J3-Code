@@ -20,7 +20,7 @@ import {
   projectedSubagentsToRuntime,
   type SubagentWorkflowGroup,
 } from "./subagentRuntime.ts";
-import { selectLatestSubagentsByChildThread } from "./threadRelationships.ts";
+import { selectLatestSubagentsByChildThread, subagentDispatchTime } from "./threadRelationships.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -355,8 +355,8 @@ function isPreferredRemoteSubagent(candidate: Subagent, current: Subagent): bool
   const currentRank = remoteSubagentRank(normalizeSubagentStatus(current.status));
   const candidateRank = remoteSubagentRank(normalizeSubagentStatus(candidate.status));
   if (currentRank !== candidateRank) return candidateRank > currentRank;
-  const candidateMs = dateTimeMillis(candidate.startedAt ?? candidate.updatedAt);
-  const currentMs = dateTimeMillis(current.startedAt ?? current.updatedAt);
+  const candidateMs = subagentDispatchTime(candidate);
+  const currentMs = subagentDispatchTime(current);
   if (candidateMs !== currentMs) return candidateMs > currentMs;
   const candidateUpdated = dateTimeMillis(candidate.updatedAt);
   const currentUpdated = dateTimeMillis(current.updatedAt);
@@ -466,20 +466,23 @@ function collectSubagentThreadIds(subagent: Subagent, target: Set<ThreadId>): vo
   }
 }
 
-export function partitionProjectionSubagents(
-  projection: Pick<Projection, "runs" | "subagents"> | null | undefined,
+export function partitionProjectionSubagents<T extends Subagent & { readonly rolledBack?: true }>(
+  projection:
+    | { readonly runs: Projection["runs"]; readonly subagents: ReadonlyArray<T> }
+    | null
+    | undefined,
 ) {
   if (projection == null) {
-    return { eligible: [] as Subagent[], rolledBackOnlyChildThreadIds: new Set<ThreadId>() };
+    return { eligible: [] as T[], rolledBackOnlyChildThreadIds: new Set<ThreadId>() };
   }
   const rolledBackRunIds = new Set(
     projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
   );
-  const eligible: Subagent[] = [];
+  const eligible: T[] = [];
   const kept = new Set<ThreadId>();
   const rolledBackOnly = new Set<ThreadId>();
   for (const subagent of projection.subagents) {
-    if (subagent.runId !== null && rolledBackRunIds.has(subagent.runId)) {
+    if (subagent.rolledBack || (subagent.runId !== null && rolledBackRunIds.has(subagent.runId))) {
       collectSubagentThreadIds(subagent, rolledBackOnly);
       continue;
     }

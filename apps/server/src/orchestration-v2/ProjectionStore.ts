@@ -5,6 +5,7 @@ import {
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
   ProviderRequestKind,
+  type BotDisplaySnapshot,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -14,6 +15,9 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
+import { readSelectedEffortValue } from "@t3tools/shared/model";
+import { truncate } from "@t3tools/shared/String";
+import { isBotAvatarServerPath } from "@t3tools/shared/botAvatars";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
@@ -54,6 +58,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
+  OrchestrationV2SubagentDispatchSummary,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ShellThreadStatus,
   OrchestrationV2ThreadShell,
@@ -897,6 +902,9 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
+  readonly getSubagentDispatchSummaries: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2SubagentDispatchSummary>, ProjectionStoreV2Error>;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
   }) => Effect.Effect<
@@ -1765,6 +1773,13 @@ const decodeNodePayload = Schema.decodeUnknownEffect(
 const decodeSubagentPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2SubagentJsonSchema),
 );
+
+function compactBotDisplaySnapshot(snapshot: BotDisplaySnapshot): BotDisplaySnapshot {
+  const { customAvatarUrl, ...display } = snapshot;
+  return customAvatarUrl !== undefined && isBotAvatarServerPath(customAvatarUrl)
+    ? snapshot
+    : display;
+}
 const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderSessionJsonSchema),
 );
@@ -8666,6 +8681,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.map((rows) => rows[0]?.count ?? 0),
         Effect.mapError(controlReadError(threadId)),
       );
+    const getSubagentDispatchSummaries: ProjectionStoreV2Shape["getSubagentDispatchSummaries"] =
+      Effect.fn("ProjectionStore.getSubagentDispatchSummaries")(function* (threadId) {
+        yield* requireThread(threadId).pipe(Effect.mapError(controlReadError(threadId)));
+        const rows = yield* sql<
+          PayloadRow & {
+            readonly created_at: string;
+            readonly rolled_back: number;
+            readonly request_kind: string | null;
+          }
+        >`
+          WITH dispatch_creation AS (
+            SELECT json_extract(payload_json, '$.id') AS id, MIN(occurred_at) AS created_at
+            FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+            WHERE stream_id = ${threadId} AND aggregate_kind = 'thread'
+              AND application_event_version = 2 AND event_type = 'subagent.updated'
+            GROUP BY id
+          )
+          SELECT task.payload_json,
+            COALESCE(creation.created_at, task.started_at, task.updated_at) AS created_at,
+            COALESCE(run.status = 'rolled_back', 0) AS rolled_back,
+            CASE WHEN task.status IN ('pending', 'running', 'waiting') THEN (
+              SELECT json_extract(request.payload_json, '$.kind')
+              FROM orchestration_v2_projection_runtime_requests AS request
+              WHERE request.thread_id = COALESCE(task.child_thread_id, task.thread_id)
+                AND request.status IN ('pending', 'waiting')
+                AND (task.child_thread_id IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_provider_turns AS provider_turn
+                  WHERE provider_turn.provider_turn_id = request.provider_turn_id
+                    AND provider_turn.provider_thread_id = task.provider_thread_id
+                ))
+                AND json_extract(request.payload_json, '$.kind') NOT IN ('auth_refresh', 'dynamic_tool_call')
+              ORDER BY request.created_at DESC, request.runtime_request_id DESC
+              LIMIT 1
+            ) END AS request_kind
+          FROM orchestration_v2_projection_subagents AS task
+          LEFT JOIN dispatch_creation AS creation ON creation.id = task.subagent_id
+          LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = task.run_id
+          WHERE task.thread_id = ${threadId}
+          ORDER BY COALESCE(task.started_at, creation.created_at, task.updated_at), task.subagent_id
+        `.pipe(Effect.mapError(controlReadError(threadId)));
+        return yield* Effect.forEach(rows, (row) =>
+          decodeSubagentPayload(row.payload_json).pipe(
+            Effect.map((task): OrchestrationV2SubagentDispatchSummary => {
+              const summaryKind = task.result?.trim()
+                ? "result"
+                : task.progress?.trim()
+                  ? "progress"
+                  : "prompt";
+              const body = task[summaryKind];
+              return {
+                id: task.id,
+                childThreadId: task.childThreadId,
+                parentNodeId: task.parentNodeId,
+                runId: task.runId,
+                origin: task.origin,
+                createdBy: task.createdBy,
+                status: task.status,
+                createdAt: DateTime.makeUnsafe(row.created_at),
+                startedAt: task.startedAt,
+                completedAt: task.completedAt,
+                updatedAt: task.updatedAt,
+                title: task.title === null ? null : truncate(task.title, 117),
+                summary: body?.trim() ? truncate(body, 217) : null,
+                summaryKind,
+                providerInstanceId: task.modelSelection?.instanceId ?? task.providerInstanceId,
+                driver: task.driver,
+                model: task.executedModel ?? task.model ?? task.modelSelection?.model ?? null,
+                effort: readSelectedEffortValue(task.modelSelection),
+                ...(task.specialty === undefined ? {} : { specialty: task.specialty }),
+                ...(task.botId === undefined ? {} : { botId: task.botId }),
+                ...(task.botSnapshot === undefined
+                  ? {}
+                  : { botSnapshot: compactBotDisplaySnapshot(task.botSnapshot) }),
+                ...(task.coordinatorBotSnapshot === undefined
+                  ? {}
+                  : {
+                      coordinatorBotSnapshot: compactBotDisplaySnapshot(
+                        task.coordinatorBotSnapshot,
+                      ),
+                    }),
+                ...(task.remoteChild === undefined
+                  ? {}
+                  : {
+                      remoteChild: {
+                        ...task.remoteChild,
+                        label: truncate(task.remoteChild.label, 117),
+                        ...(task.remoteChild.title === undefined
+                          ? {}
+                          : { title: truncate(task.remoteChild.title, 117) }),
+                      },
+                    }),
+                ...(row.request_kind === null
+                  ? {}
+                  : {
+                      pendingAttention:
+                        row.request_kind === "user_input" ? "user_input" : "approval",
+                    }),
+                ...(task.workflow === undefined
+                  ? {}
+                  : {
+                      workflowName:
+                        task.workflow.name === undefined ? null : truncate(task.workflow.name, 117),
+                    }),
+                ...(row.rolled_back === 1 ? { rolledBack: true as const } : {}),
+              };
+            }),
+          ),
+        ).pipe(Effect.mapError(controlReadError(threadId)));
+      });
     const listAppOwnedChildThreadIds: ProjectionStoreV2Shape["listAppOwnedChildThreadIds"] = (
       threadId,
     ) =>
@@ -12892,6 +13016,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getMessageCount: readOnReader(getMessageCount),
       getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
       getSubagentCount: readOnReader(getSubagentCount),
+      getSubagentDispatchSummaries: readOnReader(getSubagentDispatchSummaries),
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),

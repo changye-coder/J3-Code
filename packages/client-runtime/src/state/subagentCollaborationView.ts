@@ -8,10 +8,11 @@ import {
   type CollaborationBotProfile,
   type CollaborationBots,
   type ModelSelection,
-  type NodeId,
+  NodeId,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentDispatchSummary,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItemStatus,
@@ -40,6 +41,7 @@ import {
   type RemoteSubagentShellState,
 } from "./subagentArchive.ts";
 import { readSelectedEffortValue } from "./threadExecution.ts";
+import { subagentDispatchTime } from "./threadRelationships.ts";
 import {
   deriveThreadSubagentsOverview,
   isSubagentShellActive,
@@ -80,12 +82,13 @@ export interface CollaborationProjectionInput {
     "id" | "title" | "providerInstanceId" | "modelSelection" | "botId" | "botSnapshot"
   >;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
+  readonly subagents: ReadonlyArray<CollaborationDispatch>;
   readonly messages: ReadonlyArray<CollaborationMessageInput>;
 }
 
 export interface CollaborationViewInput {
   readonly projection: CollaborationProjectionInput;
+  readonly coordinatorDriverKind?: ProviderDriverKind | null | undefined;
   readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell> | undefined;
   readonly remoteShellsByKey?: ReadonlyMap<string, RemoteSubagentShellState> | undefined;
   readonly archivedByItemKey?: ArchivedSubagentsByItemKey | undefined;
@@ -272,6 +275,35 @@ export interface CollaborationFlowEdge {
 export interface CollaborationFlow {
   readonly nodes: ReadonlyArray<CollaborationFlowNode>;
   readonly edges: ReadonlyArray<CollaborationFlowEdge>;
+  readonly timeline: CollaborationFlowTimeline;
+}
+
+type CollaborationFlowIdentity = CollaboratorIdentity & { readonly isBot: boolean };
+
+export interface CollaborationFlowDispatch {
+  readonly id: NodeId;
+  readonly workerKey: string;
+  readonly childThreadId: ThreadId | null;
+  readonly parentWorkerKey: string;
+  readonly turnIndex: number;
+  readonly totalWorkerTurns: number;
+  readonly title: string;
+  readonly summary: string | null;
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly createdAt: string;
+  readonly startedAt: string | null;
+  readonly completedAt: string | null;
+  readonly elapsedMs: number | null;
+  readonly isRemote: boolean;
+  readonly remote: OrchestrationV2RemoteTaskChild | null;
+  readonly identity: CollaborationFlowIdentity;
+}
+
+export interface CollaborationFlowTimeline {
+  readonly coordinator: Omit<CollaborationCoordinator, "identity"> & {
+    readonly identity: CollaborationFlowIdentity;
+  };
+  readonly dispatches: ReadonlyArray<CollaborationFlowDispatch>;
 }
 
 const COORDINATOR_NODE_ID = "coordinator";
@@ -511,12 +543,13 @@ function buildCoordinator(input: CollaborationViewInput): CollaborationCoordinat
   const model = nonEmpty(selection.model);
   const botId = thread.botId ?? null;
   const snapshot = thread.botSnapshot ?? null;
+  const driverKind = input.coordinatorDriverKind ?? null;
   const bot = resolveBotIdentityDisplay({
     botId,
     snapshot,
     bot: lookupBot(input.bots, botId),
     model,
-    driver: null,
+    driver: driverKind,
   });
   return {
     id: "coordinator",
@@ -526,7 +559,7 @@ function buildCoordinator(input: CollaborationViewInput): CollaborationCoordinat
       label: bot?.label ?? mFallback(msg("Coordinator")),
       role: bot?.role ?? "coordinator",
       providerInstanceId: selection.instanceId ?? thread.providerInstanceId ?? null,
-      driverKind: null,
+      driverKind,
       model,
       effort: readSelectedEffortValue(selection),
       avatarUrl: bot?.avatarUrl ?? null,
@@ -541,9 +574,58 @@ function buildCoordinator(input: CollaborationViewInput): CollaborationCoordinat
   };
 }
 
+type CollaborationDispatch = OrchestrationV2Subagent & {
+  readonly createdAt?: DateTime.Utc;
+  readonly effort?: string | null;
+  readonly pendingAttention?: CollaborationAttentionKind;
+  readonly rolledBack?: true;
+};
+
+/** Keep history metadata and prefer the live body's fields at the same or newer revision. */
+export function mergeCollaborationDispatches(
+  threadId: ThreadId,
+  live: ReadonlyArray<OrchestrationV2Subagent>,
+  summaries: ReadonlyArray<OrchestrationV2SubagentDispatchSummary> | null,
+): ReadonlyArray<CollaborationDispatch> {
+  if (summaries === null || summaries.length === 0) return live;
+  const byId = new Map<NodeId, CollaborationDispatch>();
+  for (const { summary, summaryKind, workflowName, ...record } of summaries) {
+    byId.set(record.id, {
+      ...record,
+      threadId,
+      providerThreadId: null,
+      nativeTaskRef: null,
+      prompt: summaryKind === "prompt" ? (summary ?? "") : "",
+      result: summaryKind === "result" ? summary : null,
+      promptOmitted: true,
+      resultOmitted: true,
+      ...(summaryKind === "progress" && summary !== null ? { progress: summary } : {}),
+      ...(workflowName === undefined
+        ? {}
+        : {
+            workflow: { ...(workflowName ? { name: workflowName } : {}), phases: [], agents: [] },
+          }),
+    });
+  }
+  for (const record of live) {
+    const older = byId.get(record.id);
+    if (older === undefined) {
+      byId.set(record.id, record);
+    } else if (
+      DateTime.toEpochMillis(record.updatedAt) >= DateTime.toEpochMillis(older.updatedAt)
+    ) {
+      byId.set(record.id, {
+        ...record,
+        ...(older.createdAt === undefined ? {} : { createdAt: older.createdAt }),
+        ...(older.rolledBack ? { rolledBack: true } : {}),
+      });
+    }
+  }
+  return [...byId.values()];
+}
+
 interface GroupedTurn {
-  readonly record: OrchestrationV2Subagent;
-  readonly index: number;
+  readonly record: CollaborationDispatch;
   readonly turnIndex: number;
   readonly dispatchKind: "new" | "resume";
 }
@@ -553,7 +635,7 @@ interface SubagentGroup {
   readonly childThreadId: ThreadId | null;
   readonly remoteChild: OrchestrationV2RemoteTaskChild | null;
   readonly turns: ReadonlyArray<GroupedTurn>;
-  readonly latest: OrchestrationV2Subagent;
+  readonly latest: CollaborationDispatch;
 }
 
 function subagentGroupKey(subagent: OrchestrationV2Subagent): string {
@@ -564,35 +646,30 @@ function subagentGroupKey(subagent: OrchestrationV2Subagent): string {
   return `subagent:${subagent.id}`;
 }
 
-function subagentOrderMs(subagent: OrchestrationV2Subagent): number {
-  return DateTime.toEpochMillis(subagent.startedAt ?? subagent.updatedAt);
+function compareDispatches(left: CollaborationDispatch, right: CollaborationDispatch): number {
+  return (
+    subagentDispatchTime(left) - subagentDispatchTime(right) || left.id.localeCompare(right.id)
+  );
 }
 
 function groupSubagents(
-  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+  subagents: ReadonlyArray<CollaborationDispatch>,
 ): ReadonlyArray<SubagentGroup> {
-  const buckets = new Map<
-    string,
-    Array<{ readonly record: OrchestrationV2Subagent; readonly index: number }>
-  >();
-  subagents.forEach((record, index) => {
+  const buckets = new Map<string, CollaborationDispatch[]>();
+  for (const record of subagents) {
     const key = subagentGroupKey(record);
     const entries = buckets.get(key);
-    if (entries === undefined) buckets.set(key, [{ record, index }]);
-    else entries.push({ record, index });
-  });
+    if (entries === undefined) buckets.set(key, [record]);
+    else entries.push(record);
+  }
   return [...buckets.entries()].map(([key, entries]) => {
-    const sorted = [...entries].sort(
-      (left, right) =>
-        subagentOrderMs(left.record) - subagentOrderMs(right.record) || left.index - right.index,
-    );
-    const turns: GroupedTurn[] = sorted.map((entry, position) => ({
-      record: entry.record,
-      index: entry.index,
+    const sorted = entries.sort(compareDispatches);
+    const turns: GroupedTurn[] = sorted.map((record, position) => ({
+      record,
       turnIndex: position + 1,
       dispatchKind: position === 0 ? "new" : "resume",
     }));
-    const last = sorted.at(-1)!.record;
+    const last = sorted.at(-1)!;
     return {
       key,
       childThreadId: last.childThreadId,
@@ -767,7 +844,7 @@ function resolveMemberSelection(input: {
 }
 
 function buildSubagentIdentity(input: {
-  readonly record: OrchestrationV2Subagent | null;
+  readonly record: CollaborationDispatch | null;
   readonly shell: OrchestrationV2ThreadShell | null;
   readonly row: ThreadSubagentOverviewRow | undefined;
   readonly selectionShell?: OrchestrationV2ThreadShell | null;
@@ -781,7 +858,7 @@ function buildSubagentIdentity(input: {
     nonEmpty(record?.model) ??
     nonEmpty(selection?.model) ??
     null;
-  const effort = readSelectedEffortValue(selection ?? undefined);
+  const effort = record?.effort ?? readSelectedEffortValue(selection ?? undefined);
   const driverKind = record?.driver ?? null;
   const botId = record?.botId ?? shell?.botId ?? null;
   const snapshot = record?.botSnapshot ?? shell?.botSnapshot ?? null;
@@ -815,7 +892,7 @@ function buildSubagentIdentity(input: {
 }
 
 function turnModelAndEffort(input: {
-  readonly record: OrchestrationV2Subagent;
+  readonly record: CollaborationDispatch;
   readonly selectionShell: OrchestrationV2ThreadShell | null;
   readonly fallbackIdentity: CollaboratorIdentity;
 }): {
@@ -830,7 +907,10 @@ function turnModelAndEffort(input: {
     nonEmpty(input.record.model) ??
     nonEmpty(selection?.model) ??
     input.fallbackIdentity.model;
-  const effort = readSelectedEffortValue(selection ?? undefined) ?? input.fallbackIdentity.effort;
+  const effort =
+    input.record.effort ??
+    readSelectedEffortValue(selection ?? undefined) ??
+    input.fallbackIdentity.effort;
   return {
     model,
     effort,
@@ -874,7 +954,7 @@ function resolveMemberTurns(input: {
         nonEmpty(record.model) ??
         nonEmpty(selection?.model) ??
         null,
-      effort: readSelectedEffortValue(selection ?? undefined),
+      effort: record.effort ?? readSelectedEffortValue(selection ?? undefined),
       startedAt: isoOrNull(record.startedAt),
       completedAt: isoOrNull(record.completedAt),
       updatedAt: isoOrNull(record.updatedAt),
@@ -1019,9 +1099,8 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
     const latestRecord =
       group === undefined
         ? null
-        : recordFromRow !== null && group.turns.some((turn) => turn.record.id === recordFromRow.id)
-          ? recordFromRow
-          : group.latest;
+        : (group.turns.find((turn) => turn.record.id === recordFromRow?.id)?.record ??
+          group.latest);
     const reconciledLatest =
       latestRecord === null
         ? null
@@ -1035,9 +1114,12 @@ function buildCollaborationState(input: CollaborationViewInput): CollaborationSt
       row?.subagent?.remoteChild ??
       null;
     const attention =
-      remoteEntry !== undefined
+      (remoteEntry !== undefined
         ? remoteEntryAttention(remoteEntry)
-        : shellAttention(localShell ?? remoteShell);
+        : shellAttention(localShell)) ??
+      (remoteEntry === undefined && localShell === null
+        ? (latestRecord?.pendingAttention ?? null)
+        : null);
     const status = resolveEffectiveStatus({
       row,
       latestRecord,
@@ -1398,15 +1480,14 @@ function runStartMs(run: OrchestrationV2Run): number {
 }
 
 function resolveRunForRecord(
-  record: OrchestrationV2Subagent,
+  record: CollaborationDispatch,
   runsById: ReadonlyMap<RunId, OrchestrationV2Run>,
   sortedRuns: ReadonlyArray<OrchestrationV2Run>,
 ): OrchestrationV2Run | null {
   if (record.runId !== null) {
-    const direct = runsById.get(record.runId);
-    if (direct !== undefined) return direct;
+    return runsById.get(record.runId) ?? null;
   }
-  const recordMs = subagentOrderMs(record);
+  const recordMs = subagentDispatchTime(record);
   let candidate: OrchestrationV2Run | null = null;
   for (const run of sortedRuns) {
     if (runStartMs(run) > recordMs) continue;
@@ -1481,6 +1562,7 @@ export function deriveCollaborationFeed(
     string,
     {
       readonly run: OrchestrationV2Run | null;
+      readonly runId: RunId | null;
       readonly items: CollaborationFeedItem[];
     }
   >();
@@ -1493,18 +1575,19 @@ export function deriveCollaborationFeed(
     for (const turn of group.turns) {
       const { record } = turn;
       const run = resolveRunForRecord(record, runsById, sortedRuns);
-      const groupKey = run === null ? "unassigned" : `run:${run.id}`;
+      const resolvedRunId = run?.id ?? record.runId;
+      const groupKey = resolvedRunId === null ? "unassigned" : `run:${resolvedRunId}`;
       const bucket =
         turnBuckets.get(groupKey) ??
         (() => {
           const created = {
             run,
+            runId: resolvedRunId,
             items: [] as CollaborationFeedItem[],
           };
           turnBuckets.set(groupKey, created);
           return created;
         })();
-      const resolvedRunId = run?.id ?? record.runId;
       const isRepresentative = representativeId !== null && record.id === representativeId;
       const recordStatus = normalizeSubagentStatus(record.status);
       const effectiveStatus = isRepresentative ? member.status : recordStatus;
@@ -1527,7 +1610,9 @@ export function deriveCollaborationFeed(
         run,
         runsById,
       });
-      const directiveTimestamp = DateTime.formatIso(record.startedAt ?? record.updatedAt);
+      const directiveTimestamp = DateTime.formatIso(
+        record.startedAt ?? record.createdAt ?? record.updatedAt,
+      );
       const cleanedPrompt = cleanCollaborationText(record.prompt);
       const directivePreview =
         buildTextPreview(cleanedPrompt, 3) || cleanCollaborationText(nonEmpty(record.title) ?? "");
@@ -1644,20 +1729,27 @@ export function deriveCollaborationFeed(
       turn: {
         id: `turn:${key}`,
         turnOrdinal: bucket.run?.ordinal ?? null,
-        runId: bucket.run?.id ?? null,
+        runId: bucket.runId,
         startedAt,
         dispatchCount: items.filter((item) => item.kind === "directive").length,
         items,
       },
     });
   }
+  const hasMissingRuns = drafts.some(({ run, turn }) => run === null && turn.runId !== null);
   drafts.sort((left, right) => {
     const leftOrdinal = left.run?.ordinal ?? null;
     const rightOrdinal = right.run?.ordinal ?? null;
-    if (leftOrdinal !== rightOrdinal) {
-      if (leftOrdinal === null) return 1;
-      if (rightOrdinal === null) return -1;
+    if (
+      !hasMissingRuns &&
+      leftOrdinal !== null &&
+      rightOrdinal !== null &&
+      leftOrdinal !== rightOrdinal
+    ) {
       return leftOrdinal - rightOrdinal;
+    }
+    if ((left.turn.runId === null) !== (right.turn.runId === null)) {
+      return left.turn.runId === null ? 1 : -1;
     }
     return (
       (left.turn.startedAt === null ? 0 : Date.parse(left.turn.startedAt)) -
@@ -1668,8 +1760,8 @@ export function deriveCollaborationFeed(
   // Runs without dispatches are omitted from Feed, so raw run ordinals jump; number the visible
   // turns 1..N instead while keeping runId.
   let nextOrdinal = 1;
-  return drafts.map(({ run, turn }) => {
-    const turnOrdinal = run === null ? null : nextOrdinal++;
+  return drafts.map(({ turn }) => {
+    const turnOrdinal = turn.runId === null ? null : nextOrdinal++;
     return {
       ...turn,
       turnOrdinal,
@@ -1709,6 +1801,129 @@ export function filterCollaborationFeed(
 
 function isFlowEdgeActive(status: OrchestrationV2TurnItemStatus): boolean {
   return status === "running" || status === "waiting";
+}
+
+function flowIdentity(identity: CollaboratorIdentity): CollaborationFlowIdentity {
+  return { ...identity, isBot: hasCollaboratorBotIdentity(identity) };
+}
+
+function buildFlowTimeline(
+  state: CollaborationState,
+  memberNodes: ReadonlyArray<CollaborationFlowNode>,
+  parentOf: ReadonlyMap<string, string>,
+  subagentAlias: ReadonlyMap<string, string>,
+  input: CollaborationViewInput,
+): CollaborationFlowTimeline {
+  const entries = state.groups.flatMap((group) => {
+    const member = state.memberByKey.get(group.key);
+    return member === undefined || member.archived
+      ? []
+      : group.turns.map((turn) => ({ turn, member }));
+  });
+  const dispatchTimeByWorker = new Map<string, string>();
+  const dispatchTimes = new Map<NodeId, number>();
+  const dispatches = entries.map(({ turn, member }): CollaborationFlowDispatch => {
+    const { record } = turn;
+    const isLatest = record.id === member.subagentId;
+    const status = isLatest ? member.status : normalizeSubagentStatus(record.status);
+    const startedAt = isLatest ? member.latest.startedAt : isoOrNull(record.startedAt);
+    const completedAt = isLatest ? member.latest.completedAt : isoOrNull(record.completedAt);
+    const updatedAt = isLatest ? member.latest.updatedAt : isoOrNull(record.updatedAt);
+    const fromNode = subagentAlias.get(record.parentNodeId);
+    const parentWorkerKey =
+      fromNode !== undefined && fromNode !== member.key
+        ? fromNode
+        : (parentOf.get(member.key) ?? COORDINATOR_NODE_ID);
+    const remote = record.remoteChild ?? null;
+    const identity = isLatest
+      ? member.identity
+      : buildSubagentIdentity({ record, shell: null, row: undefined, bots: input.bots });
+    const modelFields = turnModelAndEffort({
+      record,
+      selectionShell: null,
+      fallbackIdentity: identity,
+    });
+    const dispatchAt = record.startedAt ?? record.createdAt ?? record.updatedAt;
+    dispatchTimes.set(record.id, DateTime.toEpochMillis(dispatchAt));
+    if (turn.turnIndex === 1) dispatchTimeByWorker.set(member.key, DateTime.formatIso(dispatchAt));
+    return {
+      id: record.id,
+      workerKey: member.key,
+      childThreadId: record.childThreadId,
+      parentWorkerKey,
+      turnIndex: turn.turnIndex,
+      totalWorkerTurns: member.turnCount,
+      title: formatSubagentDisplayTitle(nonEmpty(record.title) ?? identity.label),
+      summary:
+        buildTextPreview(
+          cleanCollaborationText(
+            nonEmpty(record.result) ?? nonEmpty(record.progress) ?? record.prompt,
+          ),
+          3,
+          220,
+        ) || null,
+      status,
+      createdAt: DateTime.formatIso(record.createdAt ?? record.startedAt ?? record.updatedAt),
+      startedAt,
+      completedAt,
+      elapsedMs: elapsedMsFor({ status, startedAt, completedAt, updatedAt, nowMs: input.nowMs }),
+      isRemote: remote !== null,
+      remote,
+      identity: flowIdentity({
+        ...identity,
+        ...modelFields,
+        badgeText:
+          identity.badgeText ??
+          (hasCollaboratorBotIdentity(identity) &&
+          identity.botId === member.identity.botId &&
+          identity.label === member.identity.label
+            ? (member.identity.badgeText ?? null)
+            : null),
+      }),
+    };
+  });
+  for (const node of memberNodes) {
+    if (dispatchTimeByWorker.has(node.id)) continue;
+    const member = state.memberByKey.get(node.id)!;
+    const shell = state.localShellByKey.get(node.id);
+    const parentWorkerKey = node.parentId ?? COORDINATOR_NODE_ID;
+    const { startedAt, completedAt, updatedAt, elapsedMs, preview } = member.latest;
+    const createdAt =
+      isoOrNull(shell?.createdAt) ??
+      startedAt ??
+      updatedAt ??
+      dispatchTimeByWorker.get(parentWorkerKey) ??
+      DateTime.formatIso(DateTime.makeUnsafe(0));
+    const id = node.subagentId ?? NodeId.make(node.id);
+    dispatchTimeByWorker.set(node.id, startedAt ?? createdAt);
+    dispatchTimes.set(id, Date.parse(startedAt ?? createdAt));
+    dispatches.push({
+      id,
+      workerKey: node.id,
+      childThreadId: node.childThreadId,
+      parentWorkerKey,
+      turnIndex: 1,
+      totalWorkerTurns: node.turnCount,
+      title: node.identity.label,
+      summary: preview,
+      status: node.status,
+      createdAt,
+      startedAt,
+      completedAt,
+      elapsedMs,
+      isRemote: node.remoteChild !== null,
+      remote: node.remoteChild,
+      identity: flowIdentity(node.identity),
+    });
+  }
+  dispatches.sort(
+    (left, right) =>
+      dispatchTimes.get(left.id)! - dispatchTimes.get(right.id)! || left.id.localeCompare(right.id),
+  );
+  return {
+    coordinator: { ...state.coordinator, identity: flowIdentity(state.coordinator.identity) },
+    dispatches,
+  };
 }
 
 export function deriveCollaborationFlow(input: CollaborationViewInput): CollaborationFlow {
@@ -1792,9 +2007,20 @@ export function deriveCollaborationFlow(input: CollaborationViewInput): Collabor
     turnCount: member.turnCount,
     needsAttention: member.needsAttention,
   }));
+  const firstDispatchByKey = new Map(
+    state.groups.map((group) => [group.key, group.turns[0]!.record]),
+  );
+  const firstDispatchTime = (key: string) => {
+    const first = firstDispatchByKey.get(key);
+    if (first !== undefined) return subagentDispatchTime(first);
+    const shell = state.localShellByKey.get(key);
+    return shell == null ? Infinity : DateTime.toEpochMillis(shell.createdAt);
+  };
   memberNodes.sort((left, right) => {
     if (left.depth !== right.depth) return left.depth - right.depth;
-    return left.id.localeCompare(right.id);
+    return (
+      firstDispatchTime(left.id) - firstDispatchTime(right.id) || left.id.localeCompare(right.id)
+    );
   });
   const coordinatorNode: CollaborationFlowNode = {
     id: COORDINATOR_NODE_ID,
@@ -1822,5 +2048,9 @@ export function deriveCollaborationFlow(input: CollaborationViewInput): Collabor
       needsAttention: member.needsAttention,
     };
   });
-  return { nodes: [coordinatorNode, ...memberNodes], edges };
+  return {
+    nodes: [coordinatorNode, ...memberNodes],
+    edges,
+    timeline: buildFlowTimeline(state, memberNodes, parentOf, subagentAlias, input),
+  };
 }

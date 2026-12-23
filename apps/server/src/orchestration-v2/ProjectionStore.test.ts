@@ -4976,11 +4976,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           providerThreadId: null,
           childThreadId: null,
           nativeTaskRef: null,
-          prompt: "Look",
+          prompt: "Look ".repeat(800),
           title: "Old child",
           model: "claude-haiku-4-5-20251001",
           status: "completed",
-          result: "Done",
+          result: "Done ".repeat(800),
           startedAt: now,
           completedAt: now,
           updatedAt: now,
@@ -4991,6 +4991,28 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           .subagents,
         [],
       );
+      const createdAt = DateTime.subtract(now, { minutes: 1 });
+      yield* sql`INSERT INTO orchestration_events (
+        event_id, aggregate_kind, stream_id, stream_version, event_type,
+        occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+      ) VALUES (
+        'event:bounded-sql-history:dispatch-created', 'thread', ${threadId}, ${++revision},
+        'subagent.updated', ${DateTime.formatIso(createdAt)}, 'agent', json_object('id', ${subagentId}), '{}', 2
+      )`;
+      const summaries = yield* projectionStore.getSubagentDispatchSummaries(threadId);
+      assert.lengthOf(summaries, 1);
+      assert.include(summaries[0], {
+        id: subagentId,
+        status: "completed",
+        title: "Old child",
+        model: "claude-haiku-4-5-20251001",
+        summaryKind: "result",
+      });
+      assert.equal(DateTime.formatIso(summaries[0]!.createdAt), DateTime.formatIso(createdAt));
+      assert.isAtMost(summaries[0]!.summary!.length, 220);
+      assert.match(summaries[0]!.summary!, /^Done .*\.\.\.$/);
+      assert.notProperty(summaries[0], "prompt");
+      assert.notProperty(summaries[0], "result");
       const subagentPage = yield* historyPage(
         threadId,
         encodeThreadHistoryCursor({

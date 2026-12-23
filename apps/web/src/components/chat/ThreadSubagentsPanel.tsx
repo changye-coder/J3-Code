@@ -10,6 +10,7 @@ import {
   deriveCollaborationFeed,
   deriveCollaborationFlow,
   deriveCollaborationOverview,
+  mergeCollaborationDispatches,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
 import { partitionThreadSubagentsOverview } from "@t3tools/client-runtime/state/subagent-archive";
 import { summarizeSubagentStatuses } from "@t3tools/client-runtime/state/subagent-display";
@@ -140,14 +141,27 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
   );
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
+  const dispatchHistory = useEnvironmentQuery(
+    orchestrationEnvironment.subagentDispatchSummaries({ environmentId, input: { threadId } }),
+  );
   const currentShell = useQuietThreadShell(threadRef);
+  const collaborationProjection = toCollaborationProjectionInput({
+    threadId,
+    projection,
+    currentShell,
+  });
+  const dispatches = mergeCollaborationDispatches(
+    threadId,
+    collaborationProjection.subagents,
+    dispatchHistory.data,
+  );
   const descendantShells = useDescendantSubagentShells(threadRef);
-  const remoteSubagentShells = useRemoteSubagentShells(threadRef);
+  const remoteSubagentShells = useRemoteSubagentShells(threadRef, true);
   const providersByEnvironment = useEnvironmentProviders();
   const serverConfig = useServerConfigs().get(environmentId);
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
-  const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef);
+  const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef, true);
   const openSurfaces = useRightPanelStore(
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );
@@ -174,7 +188,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
   const overview = deriveThreadSubagentsOverview({
     currentThreadId: threadId,
-    projection,
+    projection: { runs: collaborationProjection.runs, subagents: dispatches },
     shells: descendantShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden,
@@ -280,6 +294,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
   if (overview.rows.length === 0) {
     const loadingEmpty =
+      dispatchHistory.isPending ||
       familyReadState === "pending" ||
       (familyReadState !== "failed" &&
         ((currentShell?.runningSubagentCount ?? 0) > 0 ||
@@ -302,17 +317,22 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           <>
             <BotIcon aria-hidden className="size-6 text-muted-foreground/60" />
             <p className="text-sm font-medium">
-              {familyReadState === "failed" ? (
+              {familyReadState === "failed" || dispatchHistory.error !== null ? (
                 <T>Could not load subagents</T>
               ) : (
                 <T>No subagents yet</T>
               )}
             </p>
-            {familyReadState === "failed" ? (
+            {familyReadState === "failed" || dispatchHistory.error !== null ? (
               <Button
                 size="xs"
                 variant="outline"
-                onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
+                onClick={() => {
+                  if (familyReadState === "failed") {
+                    threadFamilies.refresh(appAtomRegistry, environmentId, threadId);
+                  }
+                  if (dispatchHistory.error !== null) dispatchHistory.refresh();
+                }}
               >
                 <T>Retry</T>
               </Button>
@@ -323,8 +343,12 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     );
   }
 
+  const providers = providersByEnvironment.get(environmentId);
   const collaborationInput = {
-    projection: toCollaborationProjectionInput({ threadId, projection, currentShell }),
+    projection: { ...collaborationProjection, subagents: dispatches },
+    coordinatorDriverKind: providers?.find(
+      ({ instanceId }) => instanceId === collaborationProjection.thread.modelSelection.instanceId,
+    )?.driver,
     shells: descendantShells,
     remoteShellsByKey: remoteSubagentShells,
     archivedByItemKey,
@@ -344,7 +368,6 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     activeTab === "overview" ? deriveCollaborationOverview(collaborationInput) : null;
   const collabFeed = activeTab === "feed" ? deriveCollaborationFeed(collaborationInput) : null;
   const collabFlow = activeTab === "flow" ? deriveCollaborationFlow(collaborationInput) : null;
-  const providers = providersByEnvironment.get(environmentId);
   const modelProfiles = serverConfig?.settings?.collaboration?.modelProfiles;
   const openSurfaceIds = new Set(openSurfaces.map((surface) => surface.id));
 
@@ -456,6 +479,22 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             </Toggle>
           </ToggleGroup>
         </div>
+
+        {dispatchHistory.error !== null ? (
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+            <span role="status">
+              <T>Could not load subagents</T>
+            </span>
+            <Button
+              size="micro"
+              variant="ghost-muted"
+              onClick={dispatchHistory.refresh}
+              disabled={dispatchHistory.isPending}
+            >
+              <T>Retry</T>
+            </Button>
+          </div>
+        ) : null}
 
         <ScrollArea scrollFade className="min-h-0 flex-1">
           {remoteTitleBatches.map((batch) => (
