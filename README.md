@@ -12,11 +12,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.16-j3-r2)</strong></a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe">Windows 安装包</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-x86_64.AppImage">Linux AppImage</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-amd64.deb">Linux .deb</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-Clean-0.1.16-arm64-v8a.apk">Android 干净版 APK</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.16-j3-r3)</strong></a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-0.1.16-x64.exe">Windows 安装包</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-x86_64.AppImage">Linux AppImage</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-0.1.16-amd64.deb">Linux .deb</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-Clean-0.1.16-arm64-v8a.apk">Android 干净版 APK</a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
 </p>
@@ -43,15 +43,15 @@
 
 - **智能调度与模型能力画像**：在 **设置 → 协作** 中可配置默认主协调模型、默认执行模型、最大并发 Worker 数、默认工作区隔离方式（共享 / 独立 worktree）与确认策略；内置 `/sync-model-profiles` 命令与可视化**模型能力画像编辑器**，按实测强项、耗时与成本自动辅助派单。
 - **多账号配额摘要与同池均衡**：统一归一化各提供方配额窗口，在多账号同模型池下自动负载均衡，单号耗尽时自动故障转移到健康同池账号（严格保持续聊 Worker 不改道）。
-- **3 标签协作面板 & 真实提供方图标**：右侧子代理面板升级为 **总览（Overview）/ 流向图（Flow）/ 动态（Feed）** 三标签视图，流向图默认展示各提供方的真实图标与层级连线。
-- **可续聊子代理与工作树治理**：支持通过 `workerThreadId` 续聊既有空闲子代理与按轮次取消任务；内置跨提供方 `t3_ask_user` 确认与原生审批卡片；支持归档已完成子代理、默认折叠子代理工作树并在删除主线程时联动回收独占 worktree。
+- **3 标签协作面板 & 地铁线 Flow 时间轴**：右侧子智能体面板升级为 **概览（Overview）/ 动态（Feed）/ 流程（Flow）** 三标签视图，流程页采用单 SVG 多轨地铁线时间轴，支持完整历史派发计数、时序回放、按 Worker 追踪高亮与深浅主题自适应。
+- **可续聊子智能体与工作树治理**：支持通过 `workerThreadId` 续聊既有空闲子智能体与按轮次取消任务；内置跨提供方 `t3_ask_user` 确认与原生审批卡片；支持归档已完成子智能体、默认折叠子智能体工作树并在删除主线程时联动回收独占 worktree。
 
-### 2. Labs Bot 模式：可复用 AI 队友与双层持久化记忆
+### 2. Labs Bot 模式：可复用 AI 队友、Bot 主对话与双层持久化记忆
 
 > 可在 **设置 → Labs** 开启（**默认关闭**，关闭时不向普通线程注入任何额外工具或上下文，保持零开销）。
 
-- **自定义 AI 队友体系**：支持按角色模板（Lead / Engineer / Reviewer / Helper）或从零创建 Bot，独立配置角色定位（主管 / 队员 / 通用）、模型绑定（固定模型锁定或自动调度）、推理强度、专长标签与挂载技能；内置 **10 套预设 WebP 头像**并支持上传自定义头像与聊天头像尺寸调节（`sm / md / lg / xl`）。
-- **SOUL 与双层持久化记忆**：在本地 `stateDir/bots/` 以 Markdown 持久化存储 **SOUL（人设准则）**、**个人跨项目记忆（`bot_global`）**、**个人项目记忆（`bot_project`）** 与 **项目共享记忆（`project_shared`）**；支持在 Web / 桌面端 / 移动端设置中随时查看编辑，Bot 运行时也可通过 `t3_bot_memory_read` / `t3_bot_memory_update` 自主读写（`plan` / `approval-required` 与只读连接自动拦截写入）。
+- **自定义 AI 队友与 Bot Home Chat**：支持按角色模板（Lead / Engineer / Reviewer / Helper）或从零创建 Bot，独立配置角色定位、模型绑定（固定模型或自动调度）、推理强度与专长标签；每个 Bot 拥有常驻 **Bot Home Chat** 与跨项目工作面板（含 Mobile Nitro Bots 主页分区），内置 **10 套预设 WebP 头像**并支持自定义头像落盘静态持久化。
+- **SOUL 与双层持久化记忆**：在本地 `stateDir/bots/` 以 Markdown 持久化存储 **SOUL（人设准则）**、**个人跨项目记忆（`bot_global`）**、**个人项目记忆（`bot_project`，支持 `projectId` 精细隔离）** 与 **项目共享记忆（`project_shared`）**；支持在 Web / 桌面端 / 移动端设置中随时查看编辑，Bot 运行时也可通过 `t3_bot_memory_read` / `t3_bot_memory_update` 自主读写（`plan` / `approval-required` 与只读连接自动拦截写入）。
 - **无缝融入日常交互**：模型选择器新增 **Bots** 分类与星标收藏，支持 Bot ↔ 普通模型原子双向切换；聊天时间线按当轮快照展示对应 Bot 头像与名称，不会改写历史普通对话。
 
 ### 3. 多提供方对话历史导入
@@ -64,11 +64,12 @@
 - 在 **设置 → 提供方 → 添加提供方** 内置 **DeepSeek、智谱 GLM、Kimi、MiniMax、阿里云百炼 Qwen、硅基流动 SiliconFlow、OpenRouter 与自定义兼容接口** 一键向导。
 - 同时支持 **Anthropic 兼容（Claude 引擎）** 与 **OpenAI 兼容（Codex 引擎）**；填写 API Key 后可实时检测连通性并拉取远端可用模型，自由勾选导入与设为默认。
 
-### 5. 桌面体验、用量统计与稳定性增强
+### 5. 日常工作流、桌面体验、用量统计与稳定性增强
 
-- **效率与聊天体验**：支持系统托盘后台常驻（含 Windows 托盘恢复白屏与后台 GPU 重置自动恢复保护）、`Ctrl+Tab` 最近会话切换、默认侧聊模型、增强的文件引用与行内自定义斜杠命令、干净清爽的提问确认卡样式。
-- **实时测速与全量 Token 用量**：聊天详情栏展示实时输出速率（tok/s）与提示词缓存命中率；全局用量页完整覆盖各提供方及 Codex 归档子代理（`archived_sessions`）的 Token 消耗。
-- **多端互联与可靠性**：支持 Tailscale（`*.ts.net`）与私网局域网免 HTTPS 直连、Windows GBK/CSV 预览不乱码、Antigravity 冷启动模型缓存与断网登录态保护；配套剔除遥测与 OTA 端点的 **Android 干净直连版 APK**（`J3 Code Clean`）。
+- **日常工作流与沉浸式交互**：已收尾（Settled）对话支持悬停一键快捷归档（仅在存在未提交或未推送改动的活跃 worktree 时弹出确认）与按项目可覆盖的闲置自动归档；全聊天区任意位置与最大化面板悬浮胶囊支持拖放线程生成引用；最大化 Diff / Preview / Files / Terminal / 协作面板时常驻毛玻璃悬浮输入框；浏览器预览元素拾取与 HTML 产物均支持一键「添加到聊天（Add to Chat）」。
+- **性能与效率打磨**：热路径全面优化（行内技能零订阅快路径、自定义命令与 `@` 提及懒扫描、重型弹窗按需懒加载、Antigravity 异步限流扫描）；支持系统托盘后台常驻（含 Windows 托盘恢复白屏保护与 Windows Job Object 孤儿进程清理）、`Ctrl+Tab` 最近会话切换、默认侧聊模型、增强的文件引用与行内自定义斜杠命令、干净清爽的提问确认卡样式。
+- **实时测速与全量 Token 用量**：聊天详情栏展示 100ms 节流实时输出速率（tok/s）与提示词缓存命中率（含 ACP 迟到用量回填与估算兜底）；全局用量页完整覆盖各提供方及 Codex 归档子智能体（`archived_sessions`）的 Token 消耗。
+- **多端互联与可靠性**：支持 Tailscale（`*.ts.net`）与私网局域网免 HTTPS 直连、Windows GBK/CSV 预览不乱码、Codex 结构化输出容错重试、Antigravity 冷启动模型缓存与断网登录态保护；配套剔除遥测与 OTA 端点的 **Android 干净直连版 APK**（`J3 Code Clean`）。
 
 ---
 
@@ -78,19 +79,19 @@
 
 ### Windows 桌面端（推荐）
 
-前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装自动保留历史会话、提供方与配对配置；安装前请先从系统托盘彻底退出正在运行的 J3 Code）：
+前往 **[Releases · `0.1.16-j3-r3`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r3)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装自动保留历史会话、提供方与配对配置；安装前请先从系统托盘彻底退出正在运行的 J3 Code）：
 
-- 直链下载：[`J3-Code-0.1.16-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-x64.exe)
+- 直链下载：[`J3-Code-0.1.16-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-0.1.16-x64.exe)
 
 ### Linux 桌面端（x64，AppImage / `.deb`）
 
-前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)** 下载 Linux x64 安装包（基于 `ubuntu-24.04` / glibc 2.39 兼容构建，默认关闭遥测）：
+前往 **[Releases · `0.1.16-j3-r3`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r3)** 下载 Linux x64 安装包（基于 `ubuntu-24.04` / glibc 2.39 兼容构建，默认关闭遥测）：
 
-- **通用 AppImage（推荐，跨发行版免安装，静态 runtime 无需 `libfuse2`）**：[`J3-Code-x86_64.AppImage`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-x86_64.AppImage)
+- **通用 AppImage（推荐，跨发行版免安装，静态 runtime 无需 `libfuse2`）**：[`J3-Code-x86_64.AppImage`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-x86_64.AppImage)
   ```bash
   chmod +x J3-Code-x86_64.AppImage && ./J3-Code-x86_64.AppImage
   ```
-- **Ubuntu / Debian `.deb`**：[`J3-Code-0.1.16-amd64.deb`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-0.1.16-amd64.deb)
+- **Ubuntu / Debian `.deb`**：[`J3-Code-0.1.16-amd64.deb`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-0.1.16-amd64.deb)
   ```bash
   sudo apt install ./J3-Code-0.1.16-amd64.deb
   ```
@@ -98,9 +99,9 @@
 
 ### Android 手机端（干净直连版）
 
-前往 **[Releases · `0.1.16-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r2)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，已同步包含协作设置、Labs Bot 双层记忆与 Flow 图标升级，可直接覆盖升级并保留 Tailscale 配对）：
+前往 **[Releases · `0.1.16-j3-r3`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r3)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，已同步包含 Bot Home、已收尾自动归档设置与多端体验升级，可直接覆盖升级并保留 Tailscale 配对）：
 
-- 直链下载：[`J3-Code-Clean-0.1.16-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r2/J3-Code-Clean-0.1.16-arm64-v8a.apk)
+- 直链下载：[`J3-Code-Clean-0.1.16-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.16-j3-r3/J3-Code-Clean-0.1.16-arm64-v8a.apk)
 - 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或处于同局域网）→ 电脑端 **设置 → 共享与访问 → 创建链接** → 手机端扫码直连。
 
 ### 从源码自行构建
