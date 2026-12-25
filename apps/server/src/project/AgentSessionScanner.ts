@@ -1784,7 +1784,8 @@ export const make = Effect.gen(function* () {
       const archivedSessionsDir = path.join(homePath, "archived_sessions");
 
       const transcripts: Array<TranscriptCandidate> = [];
-      const seenRolloutIds = new Set<string>();
+      const seenRolloutKeys = new Set<string>();
+      const seenSessionThreadIds = new Set<string>();
       let operationsRemaining = operationBudget;
       let truncated = false;
       const readDirectory = (directory: string) => {
@@ -1795,7 +1796,11 @@ export const make = Effect.gen(function* () {
         operationsRemaining -= 1;
         return listDirectory(directory);
       };
-      const collectRolloutFile = Effect.fnUntraced(function* (directory: string, entry: string) {
+      const collectRolloutFile = Effect.fnUntraced(function* (
+        directory: string,
+        entry: string,
+        fromArchived: boolean,
+      ) {
         if (
           !entry.startsWith("rollout-") ||
           !(entry.endsWith(".jsonl") || isCompressedTranscript(entry))
@@ -1803,8 +1808,13 @@ export const make = Effect.gen(function* () {
           return;
         }
         const filePath = path.join(directory, entry);
-        const rolloutId = CODEX_ROLLOUT_ID_PATTERN.exec(filePath)?.[1];
-        if (rolloutId !== undefined && seenRolloutIds.has(rolloutId)) {
+        const match = CODEX_ROLLOUT_ID_PATTERN.exec(filePath);
+        const threadId = match?.[1];
+        const rolloutKey = threadId === undefined ? undefined : `${threadId}_${match?.[2] ?? ""}`;
+        if (rolloutKey !== undefined && seenRolloutKeys.has(rolloutKey)) {
+          return;
+        }
+        if (fromArchived && threadId !== undefined && seenSessionThreadIds.has(threadId)) {
           return;
         }
         if (operationsRemaining <= 0) {
@@ -1818,7 +1828,8 @@ export const make = Effect.gen(function* () {
           stats.value.type === "File" &&
           Option.isSome(stats.value.mtime)
         ) {
-          if (rolloutId !== undefined) seenRolloutIds.add(rolloutId);
+          if (rolloutKey !== undefined) seenRolloutKeys.add(rolloutKey);
+          if (!fromArchived && threadId !== undefined) seenSessionThreadIds.add(threadId);
           transcripts.push({
             filePath,
             mtimeMs: stats.value.mtime.value.getTime(),
@@ -1853,7 +1864,7 @@ export const make = Effect.gen(function* () {
                 truncated = true;
                 break;
               }
-              yield* collectRolloutFile(directory, entry);
+              yield* collectRolloutFile(directory, entry, false);
             }
           }
         }
@@ -1864,7 +1875,7 @@ export const make = Effect.gen(function* () {
             truncated = true;
             break;
           }
-          yield* collectRolloutFile(archivedSessionsDir, entry);
+          yield* collectRolloutFile(archivedSessionsDir, entry, true);
         }
       }
       const projectRoots = yield* readCodexProjectRoots(homePath);

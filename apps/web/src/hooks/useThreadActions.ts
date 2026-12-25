@@ -405,7 +405,6 @@ export function useThreadActions() {
   const clearProjectDraftThreadById = useComposerDraftStore(
     (store) => store.clearProjectDraftThreadById,
   );
-  const clearTerminalUiState = useTerminalUiStateStore((state) => state.clearTerminalUiState);
   const markThreadVisited = useUiStateStore((state) => state.markThreadVisited);
   const router = useRouter();
   const handleNewThread = useNewThreadHandler();
@@ -843,8 +842,6 @@ export function useThreadActions() {
       expireThreadUndos(ref, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
       releaseComposerDraftUploads(ref);
       clearComposerDraftForThread(ref);
-      removeThreadDetailsExpanded(ref);
-      clearTerminalUiState(ref);
       clearDeletedThreadPanelState(ref);
     }
     refreshArchivedThreadsForEnvironment(environmentId);

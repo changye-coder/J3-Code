@@ -722,6 +722,11 @@ function BotEditorDialog(props: {
     setSavingState(next);
     props.onSavingChange?.(next);
   };
+  const resetSavingOnUnmount = useEffectEvent(() => {
+    props.onSavingChange?.(false);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears parent dialog saving lock if editor unmounts mid-save
+  useEffect(() => () => resetSavingOnUnmount(), []);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -1794,7 +1799,7 @@ function BotEditorDialog(props: {
         </form>
       </DialogPanel>
       <DialogFooter variant="bare">
-        <Button variant="outline" onClick={props.onClose}>
+        <Button variant="outline" disabled={saving} onClick={props.onClose}>
           <T>Cancel</T>
         </Button>
         <Button type="submit" form={formId} disabled={saveDisabled}>

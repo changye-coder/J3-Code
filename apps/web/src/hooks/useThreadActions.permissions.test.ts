@@ -206,18 +206,31 @@ vi.mock("../composerDraftStore", () => ({
       clearProjectDraftThreadById: () => state.localEffects.push("clear-project-draft"),
     }),
 }));
-vi.mock("../terminalUiStateStore", () => ({
-  useTerminalUiStateStore: (select: (store: unknown) => unknown) =>
-    select({
-      clearTerminalUiState: () => state.localEffects.push("clear-terminal-ui"),
+vi.mock("../terminalUiStateStore", () => {
+  const store = {
+    clearTerminalUiState: () => state.localEffects.push("clear-terminal-ui"),
+    removeTerminalUiState: () => state.localEffects.push("clear-terminal-ui"),
+  };
+  return {
+    useTerminalUiStateStore: Object.assign(
+      (select: (value: typeof store) => unknown) => select(store),
+      {
+        getState: () => store,
+      },
+    ),
+  };
+});
+vi.mock("../uiStateStore", () => {
+  const store = {
+    markThreadVisited: () => state.localEffects.push("mark-visited"),
+    removeThreadVisited: () => {},
+  };
+  return {
+    useUiStateStore: Object.assign((select: (value: typeof store) => unknown) => select(store), {
+      getState: () => store,
     }),
-}));
-vi.mock("../uiStateStore", () => ({
-  useUiStateStore: (select: (store: unknown) => unknown) =>
-    select({
-      markThreadVisited: () => state.localEffects.push("mark-visited"),
-    }),
-}));
+  };
+});
 vi.mock("../lib/archivedThreadsState", () => ({
   refreshArchivedThreadsForEnvironment: () => state.localEffects.push("refresh-archive"),
   readArchivedThreadShell: (ref: ScopedThreadRef) =>

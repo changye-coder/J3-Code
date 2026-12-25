@@ -17,7 +17,7 @@ import {
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { msg, part, plural, type Msg } from "gt-i18n";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
@@ -467,18 +467,25 @@ export function ServerSettingsScreen() {
     );
   const pending = pendingWrites > 0;
 
+  const writeContextRef = useRef({ targets, projectSelected, targetsKey });
+  useEffect(() => {
+    writeContextRef.current = { targets, projectSelected, targetsKey };
+  });
+
   const executeWrites = (
     writes: ReadonlyArray<{
       readonly environmentId: EnvironmentId;
       readonly patch: ServerSettingsPatch;
     }>,
-    after?: () => void,
+    targetsSnapshot: readonly ScopedMobileSettingsTarget<SettingsTarget>[],
+    after?: (succeeded: boolean) => void,
   ) => {
     if (writes.length === 0) return;
     writeInFlight.current = true;
-    setPendingTargets(targets);
+    setPendingTargets(targetsSnapshot);
     setPendingWrites((count) => count + 1);
     setError(null);
+    let succeeded = false;
     void Promise.all(
       writes.map((entry) =>
         runAtomCommand(
@@ -494,20 +501,20 @@ export function ServerSettingsScreen() {
         if (failed?._tag === "Failure") {
           const cause = squashAtomCommandFailure(failed);
           setError(cause instanceof Error ? cause.message : mNow(msg("Could not save settings")));
+        } else {
+          succeeded = true;
         }
       })
       .finally(() => {
         writeInFlight.current = false;
         setPendingTargets(null);
         setPendingWrites((count) => count - 1);
-        after?.();
+        after?.(succeeded);
       });
   };
 
-  const readWriteContext = useEffectEvent(() => ({ targets, projectSelected, targetsKey }));
-
   function write(patch: ServerSettingsPatch) {
-    const current = readWriteContext();
+    const current = writeContextRef.current;
     if (writeInFlight.current) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
@@ -525,18 +532,23 @@ export function ServerSettingsScreen() {
       return;
     }
     const writes = planServerSettingsWrites(current.targets, current.projectSelected, patch);
-    executeWrites(writes, () => {
+    executeWrites(writes, current.targets, (succeeded) => {
       const queued = queuedPatch.current;
       queuedPatch.current = null;
-      const latest = readWriteContext();
-      if (queued?.key === latest.targetsKey) write(queued.patch);
+      const latest = writeContextRef.current;
+      if (queued?.key !== latest.targetsKey) return;
+      // Project-scoped updates replace the full override object; carry the just-saved keys forward
+      // in case the WebSocket snapshot has not reflected the first write yet.
+      const nextPatch =
+        latest.projectSelected && succeeded ? { ...patch, ...queued.patch } : queued.patch;
+      write(nextPatch);
     });
   }
 
   const clearProjectOverrides = () => {
     if (writeInFlight.current || !canWrite) return;
     const writes = planMobileScopedSettingsClear(targets, PAGE_PROJECT_KEYS[page]);
-    executeWrites(writes, () => {
+    executeWrites(writes, targets, () => {
       queuedPatch.current = null;
     });
   };

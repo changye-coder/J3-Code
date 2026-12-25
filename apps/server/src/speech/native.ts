@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- native inference and IPC cleanup need killable Promise boundaries outside the Effect runtime.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@t3tools/contracts";
@@ -255,6 +256,10 @@ const discoveryEntry = `
       name: device.description || device.name,
     })));
 `;
+
+export function isNativeSpeechRuntimeInstalled(): boolean {
+  return NodeModule.findPackageJSON("transcribe-cpp", import.meta.url) !== undefined;
+}
 
 export async function runNativeSpeechWorker(mode: "discover" | "model", moduleUrl?: string) {
   if (!process.send) throw new Error("Speech workers require an IPC channel.");

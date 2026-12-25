@@ -538,26 +538,28 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
   },
 );
 
-const verifiedBrowserHelpers = new Set<string>();
-const cachedCaBundles = new Map<string, string | undefined>();
+const verifiedBrowserHelpersBySpawner = new WeakMap<object, Set<string>>();
+const cachedCaBundlesByFs = new WeakMap<object, Map<string, string | undefined>>();
 
-const resolveCachedAntigravityCaBundle = (
+const resolveCachedAntigravityCaBundle = Effect.fn("resolveCachedAntigravityCaBundle")(function* (
   platform: NodeJS.Platform,
   baseEnv: NodeJS.ProcessEnv,
-) => {
-  const key = `${platform}\0${baseEnv.NODE_EXTRA_CA_CERTS ?? ""}\0${baseEnv.SSL_CERT_FILE ?? ""}`;
-  if (cachedCaBundles.has(key)) {
-    return Effect.succeed(cachedCaBundles.get(key));
+) {
+  const fs = yield* FileSystem.FileSystem;
+  let cache = cachedCaBundlesByFs.get(fs);
+  if (cache === undefined) {
+    cache = new Map();
+    cachedCaBundlesByFs.set(fs, cache);
   }
-  return resolveAntigravityCaBundle(platform, baseEnv).pipe(
-    Effect.tap((resolved) =>
-      Effect.sync(() => {
-        if (cachedCaBundles.size > 32) cachedCaBundles.clear();
-        cachedCaBundles.set(key, resolved);
-      }),
-    ),
-  );
-};
+  const key = `${platform}\0${baseEnv.NODE_EXTRA_CA_CERTS ?? ""}\0${baseEnv.SSL_CERT_FILE ?? ""}\0${baseEnv.NIX_SSL_CERT_FILE ?? ""}`;
+  if (cache.has(key)) {
+    return cache.get(key);
+  }
+  const resolved = yield* resolveAntigravityCaBundle(platform, baseEnv);
+  if (cache.size > 32) cache.clear();
+  cache.set(key, resolved);
+  return resolved;
+});
 
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
@@ -620,6 +622,11 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     browserCommand,
     ...(caBundlePath === undefined ? {} : { caBundlePath }),
   };
+  let verifiedBrowserHelpers = verifiedBrowserHelpersBySpawner.get(spawner);
+  if (verifiedBrowserHelpers === undefined) {
+    verifiedBrowserHelpers = new Set();
+    verifiedBrowserHelpersBySpawner.set(spawner, verifiedBrowserHelpers);
+  }
   const helperCacheKey = `${platform}\0${helperExecutable}\0${browserCommand}`;
   if (!verifiedBrowserHelpers.has(helperCacheKey)) {
     const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);

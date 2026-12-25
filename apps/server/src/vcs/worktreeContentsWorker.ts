@@ -14,18 +14,11 @@ export function removeWorktreeContents(worktreePath: string) {
     (process.getBuiltinModule("original-fs") as typeof NodeFS | undefined) ??
     process.getBuiltinModule("node:fs");
   // Links move as links, so nothing outside the tree is followed. `from` goes only once empty.
+  const originalModes = new Map<string, number>();
   const moveTree = (from: string, to: string, restoreOriginalMode: boolean) => {
     const { mode } = fs.statSync(from);
     // Moving back, a directory that was never removed is already there and keeps its mode.
     const created = fs.mkdirSync(to, { recursive: true }) !== undefined;
-    // Read-only directories (e.g. 0o555 Go mod cache) block unlinking and rollback unless owner-writable.
-    if ((mode & 0o700) !== 0o700) {
-      try {
-        fs.chmodSync(from, mode | 0o700);
-      } catch {
-        // Proceed; unlink/rename below will report the real error if permissions prevent moving.
-      }
-    }
     const entries = fs.readdirSync(from, { withFileTypes: true });
     // `.git` moves last, so a worktree whose move was killed is still one.
     entries.sort((a, b) => Number(a.name === ".git") - Number(b.name === ".git"));
@@ -35,7 +28,13 @@ export function removeWorktreeContents(worktreePath: string) {
       if (entry.isDirectory()) moveTree(source, target, restoreOriginalMode);
       else fs.renameSync(source, target);
     }
-    if (created) fs.chmodSync(to, restoreOriginalMode ? mode : mode | 0o700);
+    if (!restoreOriginalMode) {
+      originalModes.set(to, mode);
+      // Keep moved-aside directories owner-writable so rollback and final rmSync never stall.
+      if (created) fs.chmodSync(to, mode | 0o700);
+    } else if (created) {
+      fs.chmodSync(to, originalModes.get(from) ?? mode);
+    }
     fs.rmdirSync(from);
   };
   // Beside the worktree, so the moves stay on its filesystem.

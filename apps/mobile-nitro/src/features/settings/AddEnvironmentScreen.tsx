@@ -8,6 +8,7 @@ import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
+import { CLOUD_ACCOUNT_ENABLED } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
@@ -61,7 +62,7 @@ export function AddEnvironmentScreen() {
   const [cameraGranted, setCameraGranted] = useState(() => cameraPermission() === "granted");
   const signedIn = useAtomValue(cloudAccountAtom) !== null;
   const loaded = useAtomValue(cloudAccountLoadedAtom);
-  const showSignIn = !signedIn && params?.mode !== "direct";
+  const showSignIn = CLOUD_ACCOUNT_ENABLED && !signedIn && params?.mode !== "direct";
   const signInFirst = showSignIn && !linkedPairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);

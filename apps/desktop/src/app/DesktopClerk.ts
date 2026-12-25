@@ -125,7 +125,9 @@ function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean
 const DEV_SUPERVISED_LAUNCH_FLAG = "--t3code-dev-supervised";
 
 /** @public */
-export const make = Effect.gen(function* () {
+export const makeWithClerkFrontendApiHostname = Effect.fn("DesktopClerk.make")(function* (
+  clerkFrontendApiHostname: string | undefined,
+) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
@@ -171,7 +173,7 @@ export const make = Effect.gen(function* () {
     if (handleOpenUrl(url)) event.preventDefault();
   });
 
-  if (desktopClerkFrontendApiHostname !== undefined) {
+  if (clerkFrontendApiHostname !== undefined) {
     yield* Effect.acquireRelease(
       Effect.try({
         try: () =>
@@ -196,6 +198,11 @@ export const make = Effect.gen(function* () {
               cause,
             }),
         }).pipe(Effect.orDie),
+    );
+  } else {
+    // @clerk/electron normally registers the OS protocol handler inside createClerkBridge.
+    yield* electronApp.setAsDefaultProtocolClient(
+      ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     );
   }
 
@@ -379,5 +386,7 @@ export const make = Effect.gen(function* () {
     }),
   });
 });
+
+export const make = makeWithClerkFrontendApiHostname(desktopClerkFrontendApiHostname);
 
 export const layer = Layer.effect(DesktopClerk, make);

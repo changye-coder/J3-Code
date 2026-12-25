@@ -17,6 +17,7 @@ import type { Asr } from "./config.ts";
 import { parseConfig } from "./config.ts";
 import {
   type CleanupTagger,
+  isCleanupRuntimeInstalled,
   LOADING_BUDGET_MS,
   loadCleanupTagger,
   MODEL,
@@ -261,6 +262,7 @@ const make = Effect.gen(function* () {
 
   const clean: SpeechCleanupTagger["Service"]["clean"] = Effect.fn("SpeechCleanupTagger.clean")(
     function* ({ text, asr, terms }) {
+      if (!isCleanupRuntimeInstalled()) return undefined;
       if (!(yield* isInstalled)) {
         yield* startInstall;
         return undefined;

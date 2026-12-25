@@ -1488,6 +1488,10 @@ it.effect(
               Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
               Layer.mock(Orchestrator.OrchestratorV2)({}),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                findThread: (threadId) =>
+                  Effect.succeed({
+                    projectId: ProjectId.make(threadId.replace("thread-", "project-")),
+                  } as never),
                 getThreadShell: (threadId) =>
                   Effect.succeed({
                     projectId: ProjectId.make(threadId.replace("thread-", "project-")),
@@ -1605,6 +1609,7 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
             Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
             Layer.mock(Orchestrator.OrchestratorV2)({}),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              findThread: () => Effect.succeed({ projectId: ProjectId.make("project-1") } as never),
               getThreadShell: () =>
                 Effect.succeed({ projectId: ProjectId.make("project-1") } as never),
             }),

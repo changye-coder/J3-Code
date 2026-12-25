@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- the ONNX worker thread and its deadlines live outside the Effect runtime, like native.ts.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
 
@@ -9,6 +10,10 @@ import { type Asr, type Config, OUTPUTS, parseConfig, WIDTHS } from "./config.ts
 import { decodeLine, type Logits } from "./decode.ts";
 import { ProtectedTerms } from "./safety.ts";
 import { splitWhitespace } from "./text.ts";
+
+export function isCleanupRuntimeInstalled(): boolean {
+  return NodeModule.findPackageJSON("onnxruntime-node", import.meta.url) !== undefined;
+}
 
 export const TOKENIZER = "tokenizer.json";
 export const RUNTIME = "runtime.json";

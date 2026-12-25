@@ -73,6 +73,7 @@ const layerDesktopClerk = (
   listeners = new Map<string, (...args: unknown[]) => void>(),
   stateDir = clerkStateDir,
   pathLayer = NodePathLayer.layerPosix,
+  clerkFrontendApiHostname?: string,
 ) => {
   const branding = DesktopEnvironment.resolveDesktopAppBranding({
     isDevelopment,
@@ -101,6 +102,11 @@ const layerDesktopClerk = (
     quit: Effect.sync(() => {
       events.push("quit");
     }),
+    setAsDefaultProtocolClient: (protocol: string) =>
+      Effect.sync(() => {
+        events.push(`setAsDefaultProtocolClient:${protocol}`);
+        return true;
+      }),
     on: (name: string, listener: (...args: unknown[]) => void) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -114,7 +120,10 @@ const layerDesktopClerk = (
       ).pipe(Effect.asVoid),
   } as unknown as ElectronApp.ElectronApp["Service"];
 
-  return DesktopClerk.layer.pipe(
+  return Layer.effect(
+    DesktopClerk.DesktopClerk,
+    DesktopClerk.makeWithClerkFrontendApiHostname(clerkFrontendApiHostname),
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         pathLayer,
@@ -167,7 +176,17 @@ describe("DesktopClerk", () => {
       Effect.runSync(
         Effect.scoped(
           Layer.build(
-            layerDesktopClerk(isDevelopment, events, platform, DesktopPreReadyFileSystem.layer),
+            layerDesktopClerk(
+              isDevelopment,
+              events,
+              platform,
+              DesktopPreReadyFileSystem.layer,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              "clerk.example.com",
+            ),
           ),
         ),
       );
@@ -185,6 +204,25 @@ describe("DesktopClerk", () => {
       assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
     },
   );
+
+  it("registers the OS protocol scheme synchronously when Clerk is disabled", () => {
+    const events: string[] = [];
+    // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The assertion IS that protocol registration runs synchronously before startup yields.
+    Effect.runSync(
+      Effect.scoped(
+        Layer.build(layerDesktopClerk(false, events, "win32", DesktopPreReadyFileSystem.layer)),
+      ),
+    );
+
+    assert.deepEqual(events, [
+      "setPath:userData:/tmp/app-data/t3code-v2",
+      "requestSingleInstanceLock",
+      "on:second-instance",
+      "on:open-url",
+      "setAsDefaultProtocolClient:t3code",
+    ]);
+    assert.strictEqual(createClerkBridgeMock.mock.calls.length, 0);
+  });
 
   it.effect.each(["before configure", "after configure"] as const)(
     "reveals the running window when a second instance launches %s",

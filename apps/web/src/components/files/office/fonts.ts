@@ -10,7 +10,21 @@ import {
 } from "@betteroffice/fonts";
 
 // Latin and Intl faces stay bundled locally while CJK faces (~27 MB) download on demand via
-// @betteroffice/fonts' built-in CDN loader and are cached by the browser once fetched.
+// @betteroffice/fonts' implicit jsDelivr CDN loader. @betteroffice/fonts only enables its implicit
+// fallback when `window.document` exists, so opt Dedicated Web Worker scopes into the same config.
+const BETTEROFFICE_FONT_CDN_CONFIG = Symbol.for("betteroffice.fonts.cdn");
+const fontGlobal = globalThis as Record<PropertyKey, unknown>;
+if (
+  typeof window === "undefined" &&
+  typeof self !== "undefined" &&
+  fontGlobal[BETTEROFFICE_FONT_CDN_CONFIG] === undefined
+) {
+  fontGlobal[BETTEROFFICE_FONT_CDN_CONFIG] = {
+    baseUrl: "https://cdn.jsdelivr.net/npm/",
+    timeoutMs: 10_000,
+    implicit: true,
+  };
+}
 
 /** The faces Word substitutes for a document's fonts: metric-compatible ones first, then Word's own fallbacks. */
 export function wordFonts(): BundledFontProvider {

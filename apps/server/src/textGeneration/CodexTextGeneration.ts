@@ -345,7 +345,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           : {}),
       };
       const mcpLaunchArgs = codexMcpListLaunchArgs(launchArgs);
-      const mcpCacheKey = `${binary}\0${cwd}\0${env.CODEX_HOME ?? ""}\0${mcpLaunchArgs.join("\0")}`;
+      const homeKey = effectiveEnvironment.HOME ?? effectiveEnvironment.USERPROFILE ?? "";
+      const pathKey = effectiveEnvironment.PATH ?? "";
+      const mcpCacheKey = `${binary}\0${cwd}\0${env.CODEX_HOME ?? ""}\0${homeKey}\0${pathKey}\0${mcpLaunchArgs.join("\0")}`;
       const nowMs = yield* Clock.currentTimeMillis;
       const cachedMcp = codexMcpListCache.get(mcpCacheKey);
       const enabledMcpServers =
@@ -378,7 +380,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
       const strictConfig = execLaunchArgs.includes("--strict-config");
-      const versionCacheKey = `${binary}\0${env.CODEX_HOME ?? ""}`;
+      const versionCacheKey = `${binary}\0${env.CODEX_HOME ?? ""}\0${homeKey}\0${pathKey}`;
       const cachedVersion = strictConfig ? codexVersionProbeCache.get(versionCacheKey) : undefined;
       const strictConfigVersion = !strictConfig
         ? null
@@ -387,10 +389,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           : yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env }).pipe(
               Effect.tap((version) =>
                 Effect.sync(() => {
+                  if (version == null) return;
                   codexVersionProbeCache.delete(versionCacheKey);
                   codexVersionProbeCache.set(versionCacheKey, {
                     expiresAt: nowMs + 30_000,
-                    version: version ?? null,
+                    version,
                   });
                   if (codexVersionProbeCache.size > 32) {
                     const oldest = codexVersionProbeCache.keys().next().value;

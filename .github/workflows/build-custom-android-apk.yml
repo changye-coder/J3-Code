@@ -93,7 +93,7 @@ jobs:
             pkg.expo.autolinking = pkg.expo.autolinking ?? {};
             pkg.expo.autolinking.android = pkg.expo.autolinking.android ?? {};
             const exclude = new Set(pkg.expo.autolinking.android.exclude ?? []);
-            for (const mod of ["expo-observe", "@clerk/expo", "expo-updates", "expo-dev-client"]) {
+            for (const mod of ["expo-observe", "@clerk/expo-native-components", "expo-dev-launcher", "expo-dev-menu"]) {
               exclude.add(mod);
             }
             pkg.expo.autolinking.android.exclude = [...exclude];

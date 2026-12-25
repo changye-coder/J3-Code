@@ -4,15 +4,16 @@ import { ChevronDownIcon, MessageSquareIcon, Minimize2Icon } from "lucide-react"
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { subscribeFloatingComposerReveal } from "./floatingComposerStore";
 import { threadContextDropTargetProps, useThreadContextDrop } from "./threadContextDrag";
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
 
-const OPEN_FLOATING_LAYER =
-  '[role="listbox"], [role="menu"], [data-slot="popover-popup"], [data-slot="select-popup"], [data-slot="dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="combobox-popup"]';
+const FLOATING_ESCAPE_LAYER = `${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}, [data-composer-stash-drawer="true"], [data-mcp-app-fullscreen]`;
 
 function selectDraftContextCount(draftTargetKey: string) {
   return (state: ReturnType<typeof useComposerDraftStore.getState>): number => {
@@ -153,7 +154,7 @@ export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps)
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
         const doc = event.currentTarget.ownerDocument;
-        if (doc.querySelector(OPEN_FLOATING_LAYER) !== null) return;
+        if (doc.querySelector(FLOATING_ESCAPE_LAYER) !== null) return;
         event.preventDefault();
         event.stopPropagation();
         setExpandedState(false);
@@ -166,6 +167,8 @@ export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps)
     >
       {/* Keep children in one stable wrapper tree across maximize and expand/collapse so ChatComposer never unmounts. */}
       <div
+        {...(props.maximized ? workspaceAreaProps("composer", 2) : {})}
+        data-workspace-unavailable={props.maximized && !isExpanded ? "true" : undefined}
         aria-hidden={props.maximized && !isExpanded ? true : undefined}
         className={
           props.maximized
