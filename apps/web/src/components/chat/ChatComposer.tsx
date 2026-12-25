@@ -178,6 +178,7 @@ import {
 } from "./composerAttachmentFiles";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
 import { prepareImageForAttachment } from "../../lib/imageCompression";
+import { useShallow } from "zustand/react/shallow";
 import {
   releaseAttachmentUpload,
   releaseDraftAttachment,
@@ -1011,7 +1012,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   );
   const nonPersistedComposerImageIds = attachmentDraft.nonPersistedImageIds;
-  const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
+  const activeAttachmentIds = [...composerImages, ...composerFiles].map((item) => item.id);
+  const uploadsByImageId = useAttachmentUploadStore(
+    useShallow((state) => {
+      if (activeAttachmentIds.length === 0) return {};
+      const scoped: Record<string, (typeof state.uploadsByImageId)[string]> = {};
+      for (const id of activeAttachmentIds) {
+        const entry = state.uploadsByImageId[id];
+        if (entry !== undefined) scoped[id] = entry;
+      }
+      return scoped;
+    }),
+  );
   const openPrLink = useOpenPrLink(routeThreadRef);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const previewFile = composerFiles.find((file) => file.id === previewFileId);

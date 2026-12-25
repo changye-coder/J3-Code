@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { lazy, memo, Suspense, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
 import {
@@ -28,11 +28,13 @@ import {
   snapShotAccessibilityDetails,
 } from "./SnapShotAttachmentDetails";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
-import {
-  type EditedImage,
-  ImageAnnotationOverlay,
-  type ImageAnnotationStatus,
-} from "./ImageAnnotationOverlay";
+import type { EditedImage, ImageAnnotationStatus } from "./ImageAnnotationOverlay";
+
+const LazyImageAnnotationOverlay = lazy(() =>
+  import("./ImageAnnotationOverlay").then((module) => ({
+    default: module.ImageAnnotationOverlay,
+  })),
+);
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
@@ -446,15 +448,17 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 }}
                 overlay={
                   editTarget ? (
-                    <ImageAnnotationOverlay
-                      target={editTarget}
-                      onStatusChange={setEditStatus}
-                      onSaved={(edited) => {
-                        setEditedImages((current) => ({ ...current, [index]: edited }));
-                        exitEdit();
-                      }}
-                      onExit={exitEdit}
-                    />
+                    <Suspense fallback={null}>
+                      <LazyImageAnnotationOverlay
+                        target={editTarget}
+                        onStatusChange={setEditStatus}
+                        onSaved={(edited) => {
+                          setEditedImages((current) => ({ ...current, [index]: edited }));
+                          exitEdit();
+                        }}
+                        onExit={exitEdit}
+                      />
+                    </Suspense>
                   ) : undefined
                 }
               />

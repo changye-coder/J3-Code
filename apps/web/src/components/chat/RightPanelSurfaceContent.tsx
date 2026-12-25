@@ -13,7 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense } from "react";
-import { useServerConfigs } from "../../state/entities";
+import { useServerConfig } from "../../state/entities";
 import { CustomCommandDetailPanel } from "./CustomCommandDetailPanel";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -116,9 +116,8 @@ export function RightPanelSurfaceContent(props: {
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
-  const serverConfigs = useServerConfigs();
   const botModeEnabled =
-    serverConfigs.get(threadRef.environmentId)?.settings?.botModeEnabled === true;
+    useServerConfig(threadRef.environmentId)?.settings?.botModeEnabled === true;
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":

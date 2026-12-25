@@ -114,6 +114,13 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
             ]
           : [],
       )) as never,
+    useServerConfig: ((envId: EnvironmentId | null | undefined) =>
+      state.configLoaded && envId === EnvironmentId.make("environment")
+        ? {
+            scratchWorkspaceRoot: SCRATCH_ROOT,
+            environment: { capabilities: { pullRequests: true } },
+          }
+        : undefined) as never,
   };
 });
 vi.mock(import("~/state/session"), async (importOriginal) => {

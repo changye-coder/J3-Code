@@ -136,6 +136,12 @@ vi.mock(import("../../state/entities"), () => ({
       [EnvironmentId.make("local"), config],
     ]);
   }) as never,
+  useServerConfig: ((envId: EnvironmentId | null | undefined) => {
+    if (envId !== EnvironmentId.make("environment") && envId !== EnvironmentId.make("local")) {
+      return undefined;
+    }
+    return state.serverSettings === null ? {} : { settings: state.serverSettings };
+  }) as never,
   readThreadShell: (() => null) as never,
   useProjects: (() => []) as never,
   useHiddenThreadKeys: (() => new Set()) as never,

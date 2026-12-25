@@ -11,11 +11,33 @@ export interface PreviewPanelInlineSize {
 }
 
 const PREVIEW_PANEL_WIDTH_STORAGE_KEY = "t3code:preview-panel-width";
+const LEGACY_PER_THREAD_PREVIEW_WIDTH_PREFIX = "t3code:preview-panel-width:";
 const PREVIEW_PANEL_MIN_WIDTH = 360;
 const PREVIEW_PANEL_MAX_WIDTH_FRACTION = 0.7;
 /** Below this, the sibling chat column's composer overflows. */
 const SIBLING_COLUMN_MIN_WIDTH = 360;
 const PREVIEW_PANEL_DEFAULT_WIDTH = 540;
+
+let legacyPerThreadPreviewWidthsCleaned = false;
+
+function cleanupLegacyPerThreadPreviewWidths(): void {
+  if (legacyPerThreadPreviewWidthsCleaned || typeof localStorage === "undefined") return;
+  legacyPerThreadPreviewWidthsCleaned = true;
+  try {
+    const keysToRemove: string[] = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (key !== null && key.startsWith(LEGACY_PER_THREAD_PREVIEW_WIDTH_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsing contexts.
+  }
+}
 
 export function usePreviewPanelInlineSize(
   options: {
@@ -25,6 +47,7 @@ export function usePreviewPanelInlineSize(
     readonly container?: HTMLElement | null | undefined;
   } = {},
 ): PreviewPanelInlineSize {
+  cleanupLegacyPerThreadPreviewWidths();
   const enabled = options.enabled ?? true;
   const container = options.container;
   const [maxWidth, setMaxWidth] = useState(() =>

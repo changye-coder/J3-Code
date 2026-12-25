@@ -8,7 +8,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon, MousePointerClickIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
@@ -16,9 +16,12 @@ import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { HtmlRenderDialog } from "./HtmlRenderDialog";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const LazyHtmlRenderDialog = lazy(() =>
+  import("./HtmlRenderDialog").then((module) => ({ default: module.HtmlRenderDialog })),
+);
 
 const MIN_URL_LIFE_MS = 5 * 60_000;
 const MAX_MEASURED_CONTENT_HEIGHTS = 200;
@@ -138,6 +141,7 @@ export function HtmlRenderFrame(props: {
                         ? src
                         : await refresh().catch(() => null);
                     if (url !== null) {
+                      setPickMode(false);
                       const fullscreenUrl = new URL(url, window.location.href);
                       fullscreenUrl.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
                       setExpandedSrc(fullscreenUrl.href);
@@ -161,12 +165,14 @@ export function HtmlRenderFrame(props: {
             </SharedTooltipTrigger>
           </div>
           {expandedSrc !== null ? (
-            <HtmlRenderDialog
-              src={expandedSrc}
-              htmlRender={props.htmlRender}
-              threadRef={props.threadRef}
-              onClose={() => setExpandedSrc(null)}
-            />
+            <Suspense fallback={null}>
+              <LazyHtmlRenderDialog
+                src={expandedSrc}
+                htmlRender={props.htmlRender}
+                threadRef={props.threadRef}
+                onClose={() => setExpandedSrc(null)}
+              />
+            </Suspense>
           ) : null}
         </>
       ) : failed ? (

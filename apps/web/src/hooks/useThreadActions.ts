@@ -283,6 +283,8 @@ function clearDeletedThreadPanelState(ref: ScopedThreadRef) {
   useRightPanelStore.getState().removeThread(ref);
   useDiffPanelStore.getState().removeThread(ref);
   usePreviewMiniPlayerStore.getState().removeThread(ref);
+  useTerminalUiStateStore.getState().removeTerminalUiState(ref);
+  useUiStateStore.getState().removeThreadVisited(scopedThreadKey(ref));
   removeThreadDetailsExpanded(ref);
 }
 

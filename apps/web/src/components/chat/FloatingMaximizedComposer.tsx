@@ -11,7 +11,51 @@ import { subscribeFloatingComposerReveal } from "./floatingComposerStore";
 import { threadContextDropTargetProps, useThreadContextDrop } from "./threadContextDrag";
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
 
+const OPEN_FLOATING_LAYER =
+  '[role="listbox"], [role="menu"], [data-slot="popover-popup"], [data-slot="select-popup"], [data-slot="dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="combobox-popup"]';
+
+function selectDraftContextCount(draftTargetKey: string) {
+  return (state: ReturnType<typeof useComposerDraftStore.getState>): number => {
+    const draft = state.draftsByThreadKey[draftTargetKey];
+    if (!draft) return 0;
+    return (
+      draft.images.length +
+      draft.files.length +
+      draft.persistedAttachments.length +
+      draft.previewAnnotations.length +
+      draft.threadContexts.length +
+      draft.terminalContexts.length +
+      draft.reviewComments.length +
+      draft.environmentContexts.length +
+      (draft.replyTo !== null ? 1 : 0)
+    );
+  };
+}
+
+function FloatingComposerContextBadge(props: { readonly draftTargetKey: string }) {
+  const contextCount = useComposerDraftStore(selectDraftContextCount(props.draftTargetKey));
+  if (contextCount <= 0) return null;
+  return (
+    <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary">
+      +{contextCount}
+    </span>
+  );
+}
+
+function CollapsedComposerPromptPreview(props: { readonly draftTargetKey: string }) {
+  const gt = useGT();
+  const promptPreview = useComposerDraftStore(
+    (state) => state.draftsByThreadKey[props.draftTargetKey]?.prompt.trim() ?? "",
+  );
+  return (
+    <span className="min-w-0 truncate">
+      {promptPreview.length > 0 ? promptPreview : gt`Ask anything…`}
+    </span>
+  );
+}
+
 interface FloatingMaximizedComposerProps {
+  readonly maximized: boolean;
   readonly environmentId: EnvironmentId;
   readonly threadKey: string;
   readonly draftTargetKey: string;
@@ -26,20 +70,51 @@ interface FloatingMaximizedComposerProps {
 export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const expandedRef = useRef(expanded);
+  const [trackedScope, setTrackedScope] = useState(() => ({
+    maximized: props.maximized,
+    threadKey: props.threadKey,
+  }));
+  const expandedRef = useRef(false);
   const pillRef = useRef<HTMLButtonElement | null>(null);
-  const draft = useComposerDraftStore(
-    (state) => state.draftsByThreadKey[props.draftTargetKey] ?? null,
+  const pendingFocusRafRef = useRef<{ readonly view: Window; readonly id: number } | null>(null);
+
+  if (trackedScope.maximized !== props.maximized || trackedScope.threadKey !== props.threadKey) {
+    setTrackedScope({ maximized: props.maximized, threadKey: props.threadKey });
+    if (expanded) {
+      setExpanded(false);
+    }
+  }
+  const isExpanded = props.maximized && expanded;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors expansion state into a ref read by the external reveal subscription and cancels pending focus rAF on unmount
+  useEffect(() => {
+    expandedRef.current = isExpanded;
+  }, [isExpanded]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any queued focus requestAnimationFrame on unmount
+  useEffect(
+    () => () => {
+      const pending = pendingFocusRafRef.current;
+      if (pending !== null) {
+        pending.view.cancelAnimationFrame(pending.id);
+        pendingFocusRafRef.current = null;
+      }
+    },
+    [],
   );
-  const promptPreview = draft?.prompt.trim() ?? "";
-  const contextCount =
-    (draft?.images.length ?? 0) +
-    (draft?.files.length ?? 0) +
-    (draft?.previewAnnotations.length ?? 0) +
-    (draft?.threadContexts.length ?? 0) +
-    (draft?.terminalContexts.length ?? 0) +
-    (draft?.reviewComments.length ?? 0) +
-    (draft?.environmentContexts.length ?? 0);
+
+  const scheduleFocusComposer = useEffectEvent(() => {
+    const view = pillRef.current?.ownerDocument.defaultView ?? window;
+    const previous = pendingFocusRafRef.current;
+    if (previous !== null) {
+      previous.view.cancelAnimationFrame(previous.id);
+    }
+    const id = view.requestAnimationFrame(() => {
+      pendingFocusRafRef.current = null;
+      props.onFocusComposer();
+    });
+    pendingFocusRafRef.current = { view, id };
+  });
 
   const setExpandedState = (next: boolean) => {
     expandedRef.current = next;
@@ -47,110 +122,122 @@ export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps)
   };
 
   const reveal = useEffectEvent((): boolean => {
+    if (!props.maximized) return false;
     const wasCollapsed = !expandedRef.current;
     setExpandedState(true);
-    requestAnimationFrame(() => props.onFocusComposer());
+    scheduleFocusComposer();
     return wasCollapsed;
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to external Add-to-Chat and focus-composer reveal requests while maximized
-  useEffect(
-    () =>
-      subscribeFloatingComposerReveal(props.threadKey, {
-        isCollapsed: () => !expandedRef.current,
-        reveal: () => reveal(),
-      }),
-    [props.threadKey],
-  );
+  useEffect(() => {
+    if (!props.maximized) return;
+    return subscribeFloatingComposerReveal(props.threadKey, {
+      isCollapsed: () => !expandedRef.current,
+      reveal: () => reveal(),
+    });
+  }, [props.maximized, props.threadKey]);
 
   useThreadContextDrop(pillRef, props.environmentId, props.threadKey, (refs) => {
+    if (!props.maximized) return;
     setExpandedState(true);
     props.onDropThreadContexts(refs);
-    requestAnimationFrame(() => props.onFocusComposer());
+    scheduleFocusComposer();
   });
 
   return (
     <div
-      data-floating-maximized-composer="true"
+      data-floating-maximized-composer={props.maximized ? "true" : undefined}
       onKeyDown={(event) => {
-        if (expanded && event.key === "Escape" && !event.defaultPrevented) {
-          event.preventDefault();
-          event.stopPropagation();
-          setExpandedState(false);
-        }
+        if (!isExpanded || event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
+        const doc = event.currentTarget.ownerDocument;
+        if (doc.querySelector(OPEN_FLOATING_LAYER) !== null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setExpandedState(false);
       }}
-      className="pointer-events-none absolute inset-x-0 bottom-3 z-40 flex flex-col items-center px-3 sm:px-6"
+      className={
+        props.maximized
+          ? "pointer-events-none flex w-full flex-col items-center px-3 sm:px-6"
+          : "contents"
+      }
     >
-      {/* Keep children and pillRef mounted across expand/collapse so ChatComposer state and drop listeners persist. */}
+      {/* Keep children in one stable wrapper tree across maximize and expand/collapse so ChatComposer never unmounts. */}
       <div
-        aria-hidden={!expanded || undefined}
-        className={cn(
-          expanded
-            ? "pointer-events-auto flex max-h-[min(70vh,calc(100vh-5rem))] w-full max-w-3xl flex-col rounded-2xl border border-border/80 bg-background/95 shadow-2xl ring-1 ring-black/5 backdrop-blur-md dark:ring-white/10"
-            : "hidden",
-        )}
+        aria-hidden={props.maximized && !isExpanded ? true : undefined}
+        className={
+          props.maximized
+            ? cn(
+                isExpanded
+                  ? "pointer-events-auto flex max-h-[min(70vh,calc(100vh-5rem))] w-full max-w-3xl flex-col rounded-2xl border border-border/80 bg-background/95 shadow-2xl ring-1 ring-black/5 backdrop-blur-md dark:ring-white/10"
+                  : "hidden",
+              )
+            : "contents"
+        }
       >
-        <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl border-b border-border/60 bg-muted/35 px-3 py-1.5">
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-2 shrink-0 rounded-full",
-                props.isWorking ? "bg-primary" : "bg-muted-foreground/40",
-              )}
-            />
-            <span className="truncate font-medium text-foreground">
-              {props.threadTitle || gt`Floating composer`}
-            </span>
-            {contextCount > 0 ? (
-              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary">
-                +{contextCount}
+        {props.maximized ? (
+          <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl border-b border-border/60 bg-muted/35 px-3 py-1.5">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  props.isWorking ? "bg-primary" : "bg-muted-foreground/40",
+                )}
+              />
+              <span className="truncate font-medium text-foreground">
+                {props.threadTitle || gt`Floating composer`}
               </span>
-            ) : null}
+              <FloatingComposerContextBadge draftTargetKey={props.draftTargetKey} />
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={props.onExitMaximize}
+                    aria-label={gt`Restore split view`}
+                  />
+                }
+                label={<T>Restore split view</T>}
+              >
+                <Minimize2Icon className="size-3.5" />
+                <span className="hidden sm:inline">
+                  <T>Split</T>
+                </span>
+              </SharedTooltipTrigger>
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    onClick={() => setExpandedState(false)}
+                    aria-label={gt`Collapse floating composer`}
+                  />
+                }
+                label={<T>Collapse</T>}
+              >
+                <ChevronDownIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={props.onExitMaximize}
-                  aria-label={gt`Restore split view`}
-                />
-              }
-              label={<T>Restore split view</T>}
-            >
-              <Minimize2Icon className="size-3.5" />
-              <span className="hidden sm:inline">
-                <T>Split</T>
-              </span>
-            </SharedTooltipTrigger>
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  onClick={() => setExpandedState(false)}
-                  aria-label={gt`Collapse floating composer`}
-                />
-              }
-              label={<T>Collapse</T>}
-            >
-              <ChevronDownIcon className="size-3.5" />
-            </SharedTooltipTrigger>
-          </div>
+        ) : null}
+        <div className={props.maximized ? "min-h-0 px-2 pb-2 pt-1.5" : "contents"}>
+          {props.children}
         </div>
-        <div className="min-h-0 px-2 pb-2 pt-1.5">{props.children}</div>
       </div>
       <button
         ref={pillRef}
         type="button"
         onClick={reveal}
-        {...threadContextDropTargetProps()}
+        {...(props.maximized ? threadContextDropTargetProps() : {})}
         className={cn(
-          expanded
+          !props.maximized || isExpanded
             ? "hidden"
             : "pointer-events-auto flex max-w-[min(calc(100vw-2rem),28rem)] cursor-pointer items-center gap-2.5 rounded-full border border-border/80 bg-background/95 px-4 py-2 text-sm text-muted-foreground shadow-xl ring-1 ring-inset ring-black/5 backdrop-blur-md transition-[border-color,background-color,box-shadow,color] hover:border-border hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:ring-white/10",
           "data-[thread-context-over=true]:border-primary data-[thread-context-over=true]:bg-accent/60 data-[thread-context-over=true]:text-foreground data-[thread-context-over=true]:ring-2 data-[thread-context-over=true]:ring-inset data-[thread-context-over=true]:ring-primary/50",
@@ -167,13 +254,11 @@ export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps)
             />
           ) : null}
         </span>
-        <span className="min-w-0 truncate">
-          {promptPreview.length > 0 ? promptPreview : gt`Ask anything…`}
-        </span>
-        {contextCount > 0 ? (
-          <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary">
-            +{contextCount}
-          </span>
+        {props.maximized && !isExpanded ? (
+          <>
+            <CollapsedComposerPromptPreview draftTargetKey={props.draftTargetKey} />
+            <FloatingComposerContextBadge draftTargetKey={props.draftTargetKey} />
+          </>
         ) : null}
       </button>
     </div>

@@ -153,7 +153,12 @@ export function useComposerMenuItems({
   });
   const hiddenSkillKeys = new Set(hiddenSkillKeyList);
   const localizedSkillOverrides = useSkillLocalizedOverrides();
-  const customCommandsState = useComposerCustomCommandsStore();
+  const composerTriggerKind = composerTrigger?.kind ?? null;
+  const isSlashTrigger = composerTriggerKind === "slash-command";
+  const isPathTrigger = composerTriggerKind === "path";
+  const customCommandsState = useComposerCustomCommandsStore((state) =>
+    isSlashTrigger ? state : null,
+  );
   const invocableProviderSkills = selectedProviderSkills.filter(isProviderSkillUserInvocable);
   const skillTargetKeyFor = (skill: ServerProvider["skills"][number]) =>
     composerSkillTargetKey({
@@ -175,7 +180,6 @@ export function useComposerMenuItems({
     });
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
-  const composerTriggerKind = composerTrigger?.kind ?? null;
   const pathTriggerQuery = composerTrigger?.kind === "path" ? composerTrigger.query : "";
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
@@ -188,9 +192,8 @@ export function useComposerMenuItems({
   const debouncedPullRequestTextQuery = useDebouncedValue(pullRequestTextQuery, 180);
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
-  const isPathTrigger = composerTriggerKind === "path";
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
-  const projects = useProjects();
+  const projects = useProjects(isPathTrigger);
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
@@ -499,23 +502,25 @@ export function useComposerMenuItems({
       const reservedSlashNames = collectReservedSlashCommandNames(rawProviderSlashCommands);
       const customWorkspaceScope = gitCwd !== null ? { environmentId, cwd: gitCwd } : null;
       const customCommandItems: Array<Extract<ComposerCommandItem, { type: "custom-command" }>> =
-        selectEffectiveCustomCommands(
-          customCommandsState,
-          customWorkspaceScope,
-          reservedSlashNames,
-          messages,
-        ).map((command) => ({
-          id: `custom-command:${command.scope}:${command.id}`,
-          type: "custom-command",
-          command,
-          sourceKind: command.scope === "project" ? "custom-project" : "custom-personal",
-          label: `/${command.name}`,
-          parameterHint:
-            command.parameters.length > 0
-              ? `(${command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`
-              : undefined,
-          description: command.description || gt`Custom prompt command`,
-        }));
+        customCommandsState === null
+          ? []
+          : selectEffectiveCustomCommands(
+              customCommandsState,
+              customWorkspaceScope,
+              reservedSlashNames,
+              messages,
+            ).map((command) => ({
+              id: `custom-command:${command.scope}:${command.id}`,
+              type: "custom-command",
+              command,
+              sourceKind: command.scope === "project" ? "custom-project" : "custom-personal",
+              label: `/${command.name}`,
+              parameterHint:
+                command.parameters.length > 0
+                  ? `(${command.parameters.map(formatCustomCommandParameterLabel).join(", ")})`
+                  : undefined,
+              description: command.description || gt`Custom prompt command`,
+            }));
       const query = composerTrigger.query.trim().toLowerCase();
       const skillItems = slashMenuSkills.map((skill) => {
         const presentation = presentSkill(skill);

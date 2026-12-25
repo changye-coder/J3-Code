@@ -47,7 +47,7 @@ import {
   useQuietThreadShell,
   useRemoteSubagentShells,
   useReopenedRemoteTasks,
-  useServerConfigs,
+  useServerConfig,
 } from "~/state/entities";
 import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
 import { orchestrationEnvironment } from "~/state/orchestration";
@@ -125,8 +125,7 @@ function RemoteEnvironmentTitleBatchLoader({
 }
 
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const configs = useServerConfigs();
-  if (configs.get(threadRef.environmentId) === undefined) return null;
+  if (useServerConfig(threadRef.environmentId) === undefined) return null;
   return <EnabledThreadSubagentsPanel threadRef={threadRef} />;
 }
 
@@ -158,7 +157,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const descendantShells = useDescendantSubagentShells(threadRef);
   const remoteSubagentShells = useRemoteSubagentShells(threadRef, true);
   const providersByEnvironment = useEnvironmentProviders();
-  const serverConfig = useServerConfigs().get(environmentId);
+  const serverConfig = useServerConfig(environmentId);
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
   const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef, true);

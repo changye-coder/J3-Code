@@ -139,7 +139,7 @@ export function ChatComposerJ3Dialogs(props: {
 }) {
   return (
     <>
-      {props.skillManagerState.hasOpened ? (
+      {props.skillManagerState.open ? (
         <Suspense fallback={null}>
           <LazySkillManagerDialog
             open={props.skillManagerState.open}
@@ -156,7 +156,7 @@ export function ChatComposerJ3Dialogs(props: {
           />
         </Suspense>
       ) : null}
-      {props.customCommandManagerState.hasOpened ? (
+      {props.customCommandManagerState.open ? (
         <Suspense fallback={null}>
           <LazyCustomCommandManagerDialog
             open={props.customCommandManagerState.open}
