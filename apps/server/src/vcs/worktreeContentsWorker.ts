@@ -14,29 +14,37 @@ export function removeWorktreeContents(worktreePath: string) {
     (process.getBuiltinModule("original-fs") as typeof NodeFS | undefined) ??
     process.getBuiltinModule("node:fs");
   // Links move as links, so nothing outside the tree is followed. `from` goes only once empty.
-  const moveTree = (from: string, to: string) => {
+  const moveTree = (from: string, to: string, restoreOriginalMode: boolean) => {
     const { mode } = fs.statSync(from);
     // Moving back, a directory that was never removed is already there and keeps its mode.
     const created = fs.mkdirSync(to, { recursive: true }) !== undefined;
+    // Read-only directories (e.g. 0o555 Go mod cache) block unlinking and rollback unless owner-writable.
+    if ((mode & 0o700) !== 0o700) {
+      try {
+        fs.chmodSync(from, mode | 0o700);
+      } catch {
+        // Proceed; unlink/rename below will report the real error if permissions prevent moving.
+      }
+    }
     const entries = fs.readdirSync(from, { withFileTypes: true });
     // `.git` moves last, so a worktree whose move was killed is still one.
     entries.sort((a, b) => Number(a.name === ".git") - Number(b.name === ".git"));
     for (const entry of entries) {
       const source = NodePath.join(from, entry.name);
       const target = NodePath.join(to, entry.name);
-      if (entry.isDirectory()) moveTree(source, target);
+      if (entry.isDirectory()) moveTree(source, target, restoreOriginalMode);
       else fs.renameSync(source, target);
     }
-    if (created) fs.chmodSync(to, mode);
+    if (created) fs.chmodSync(to, restoreOriginalMode ? mode : mode | 0o700);
     fs.rmdirSync(from);
   };
   // Beside the worktree, so the moves stay on its filesystem.
   const aside = fs.mkdtempSync(`${worktreePath}.removing-`);
   try {
-    moveTree(worktreePath, aside);
+    moveTree(worktreePath, aside, false);
   } catch (cause) {
     try {
-      moveTree(aside, worktreePath);
+      moveTree(aside, worktreePath, true);
     } catch (restoreCause) {
       // oxlint-disable-next-line eslint/preserve-caught-error -- the AggregateError below carries both this error and the original
       throw new Error(`could not put back the files moved to '${aside}'`, {
