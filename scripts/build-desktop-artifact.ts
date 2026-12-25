@@ -1642,7 +1642,7 @@ const stageClerkPasskeyNativeBinaries = Effect.fn("stageClerkPasskeyNativeBinari
   }
 });
 
-const LOCAL_SPEECH_RUNTIME_PACKAGES = new Set(["onnxruntime-node"]);
+const LOCAL_SPEECH_RUNTIME_PACKAGES = new Set(["onnxruntime-node", "transcribe-cpp"]);
 
 function stripExcludedLocalSpeechDependencies(
   dependencies: Record<string, string>,
