@@ -695,9 +695,12 @@ function OpenCommandPaletteDialog(props: {
         ? undefined
         : useComposerDraftStore.subscribe((state) => {
             const draft = state.getDraftSession(draftId);
-            draftProjectChanged ||=
+            if (
               draft?.environmentId !== assignment?.environmentId ||
-              draft?.projectId !== assignment?.projectId;
+              draft?.projectId !== assignment?.projectId
+            ) {
+              draftProjectChanged = true;
+            }
           });
     return {
       pathname: router.latestLocation.pathname,
@@ -2357,22 +2360,20 @@ function OpenCommandPaletteDialog(props: {
     pendingAddProjects.current.set(key, submission);
     addProjectSubmission.current = submission;
     const isLatest = () => addProjectSubmission.current === submission;
-    try {
-      await addProjectForEnvironment(
-        input,
-        () => {
-          if (isLatest()) closeProjectView();
-        },
-        (claimOpen) => {
-          submission.claimOpen = claimOpen;
-        },
-      );
-    } finally {
+    await addProjectForEnvironment(
+      input,
+      () => {
+        if (isLatest()) closeProjectView();
+      },
+      (claimOpen) => {
+        submission.claimOpen = claimOpen;
+      },
+    ).finally(() => {
       if (pendingAddProjects.current.get(key) === submission) {
         pendingAddProjects.current.delete(key);
       }
       if (isLatest()) addProjectSubmission.current = null;
-    }
+    });
   };
   const addProjectForEnvironment = async (
     input: AddProjectInput,

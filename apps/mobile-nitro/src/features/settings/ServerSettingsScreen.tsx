@@ -17,7 +17,7 @@ import {
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { msg, part, plural, type Msg } from "gt-i18n";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
@@ -504,30 +504,34 @@ export function ServerSettingsScreen() {
       });
   };
 
-  const write = (patch: ServerSettingsPatch) => {
+  const readWriteContext = useEffectEvent(() => ({ targets, projectSelected, targetsKey }));
+
+  function write(patch: ServerSettingsPatch) {
+    const current = readWriteContext();
     if (writeInFlight.current) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
-        key: targetsKey,
-        patch: queued?.key === targetsKey ? { ...queued.patch, ...patch } : patch,
+        key: current.targetsKey,
+        patch: queued?.key === current.targetsKey ? { ...queued.patch, ...patch } : patch,
       };
       return;
     }
     if (
-      targets.length === 0 ||
-      !targets.every((target) =>
+      current.targets.length === 0 ||
+      !current.targets.every((target) =>
         readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
       )
     ) {
       return;
     }
-    const writes = planServerSettingsWrites(targets, projectSelected, patch);
+    const writes = planServerSettingsWrites(current.targets, current.projectSelected, patch);
     executeWrites(writes, () => {
       const queued = queuedPatch.current;
       queuedPatch.current = null;
-      if (queued?.key === targetsKey) write({ ...patch, ...queued.patch });
+      const latest = readWriteContext();
+      if (queued?.key === latest.targetsKey) write(queued.patch);
     });
-  };
+  }
 
   const clearProjectOverrides = () => {
     if (writeInFlight.current || !canWrite) return;

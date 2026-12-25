@@ -77,11 +77,19 @@ export const makeWindowsFolderOpener = (
     started.stdin?.on("error", () => {});
     if (started.stdout !== null) {
       NodeReadline.createInterface({ input: started.stdout }).on("line", (line) => {
-        const reply = JSON.parse(line) as WindowsShellOpenReply;
+        let reply: WindowsShellOpenReply;
+        try {
+          reply = JSON.parse(line) as WindowsShellOpenReply;
+        } catch {
+          return;
+        }
+        if (typeof reply !== "object" || reply === null) return;
         if ("ready" in reply) {
           state.ready = true;
           settleReady(true);
-        } else finish(reply.id, reply.opened ? "opened" : "failed");
+        } else if (typeof reply.id === "number") {
+          finish(reply.id, reply.opened ? "opened" : "failed");
+        }
       });
     }
     return state;

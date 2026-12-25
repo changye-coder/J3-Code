@@ -1026,6 +1026,8 @@ const make = Effect.gen(function* () {
     return Exit.isSuccess(parsed) ? parsed.value : undefined;
   });
 
+  let lastWrittenSettingsContents: string | null = null;
+
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
       const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
@@ -1036,14 +1038,16 @@ const make = Effect.gen(function* () {
               ATOMIC_SETTINGS_KEYS.has(key),
             ),
       );
+      const contents = `${sparseSettingsJson}\n`;
 
-      return yield* writeFileStringAtomically({
+      yield* writeFileStringAtomically({
         filePath: settingsPath,
-        contents: `${sparseSettingsJson}\n`,
+        contents,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),
       );
+      lastWrittenSettingsContents = contents;
     },
     Effect.mapError(
       (cause) =>
@@ -1701,6 +1705,16 @@ const make = Effect.gen(function* () {
   // Changes carry secrets read under the lock, so a late consumer can't pair them with a later save.
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
+      if (lastWrittenSettingsContents !== null) {
+        const exists = yield* readConfigExists.pipe(Effect.orElseSucceed(() => false));
+        if (exists) {
+          const raw = yield* readRawConfig.pipe(Effect.orElseSucceed(() => null));
+          if (raw === lastWrittenSettingsContents) {
+            return;
+          }
+        }
+        lastWrittenSettingsContents = null;
+      }
       const { settings, parseFailure } = yield* reloadSettings;
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>

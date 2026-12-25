@@ -1586,7 +1586,7 @@ export const make = Effect.gen(function* () {
       input.sinceTime ?? null,
       input.untilTime ?? null,
       input.modelFilter ?? null,
-      settings,
+      persistedSummarySettings(settings),
       ratesVer,
       cacheVer,
     ]);
@@ -2339,7 +2339,7 @@ export const make = Effect.gen(function* () {
       input.resolution ?? "day",
       input.sinceTime ?? null,
       input.untilTime ?? null,
-      settings,
+      persistedSummarySettings(settings),
       input.awaitRefresh === true,
       provisional,
       input.modelFilter ?? null,

@@ -15,7 +15,7 @@ import {
 
 export { modelQuotaOverride, summarizeProviderQuota };
 
-const STATUS_RANK: Readonly<Record<OrchestratorMcpQuotaStatus, number>> = {
+export const QUOTA_STATUS_RANK: Readonly<Record<OrchestratorMcpQuotaStatus, number>> = {
   healthy: 0,
   payg: 1,
   busy: 2,
@@ -28,8 +28,8 @@ type RoutingQuota = ReturnType<typeof evaluateProviderQuota>;
 
 function compareQuota(left: RoutingQuota, right: RoutingQuota) {
   return (
-    STATUS_RANK[left.summary?.status ?? "unknown"] -
-      STATUS_RANK[right.summary?.status ?? "unknown"] ||
+    QUOTA_STATUS_RANK[left.summary?.status ?? "unknown"] -
+      QUOTA_STATUS_RANK[right.summary?.status ?? "unknown"] ||
     (left.summary?.maxUsedPercent ?? 100) - (right.summary?.maxUsedPercent ?? 100) ||
     (left.resetsAt === right.resetsAt ? 0 : left.resetsAt - right.resetsAt)
   );

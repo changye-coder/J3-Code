@@ -217,10 +217,10 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         const title = titles[remoteThreadId]?.trim() ?? "";
         if (title) {
           if (current.get(key) === title) continue;
-          next ??= new Map(current);
+          if (next === null) next = new Map(current);
           next.set(key, title);
         } else if (current.has(key)) {
-          next ??= new Map(current);
+          if (next === null) next = new Map(current);
           next.delete(key);
         }
       }

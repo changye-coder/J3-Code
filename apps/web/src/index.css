@@ -708,7 +708,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   .metro-flow[data-live="true"] .metro-beam {
     display: block;
     animation-name: metro-travel;
-    animation-timing-function: linear;
+    animation-timing-function: steps(14, end);
     animation-iteration-count: infinite;
     animation-play-state: var(--visible-animation-state, paused);
     will-change: var(--visible-animation-will-change, auto);

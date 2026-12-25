@@ -456,7 +456,10 @@ export function HtmlRenderDocument(props: {
         pageTitle: clampPageTitle(props.title),
         tagName: payload.tagName,
         selector: clampOptionalShortString(payload.selector),
-        htmlPreview: truncateString(payload.htmlPreview || payload.text, 4000),
+        htmlPreview:
+          payload.kind === "selection"
+            ? ""
+            : truncateString(payload.htmlPreview || payload.text, 4000),
         componentName: null,
         source: null,
         styles: truncateString(payload.styles, 4000),
@@ -491,7 +494,10 @@ export function HtmlRenderDocument(props: {
     }
     const pickModeChanged = readHtmlRenderPickModeChanged(event.data);
     if (pickModeChanged !== undefined) {
-      props.onPickModeChange?.(pickModeChanged);
+      // Only the host can arm pick mode; the sandboxed frame may only exit it (e.g. via Escape).
+      if (pickModeChanged === false) {
+        props.onPickModeChange?.(false);
+      }
       return;
     }
     if (frame.ownerDocument.activeElement !== frame) return;
