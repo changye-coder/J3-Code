@@ -335,17 +335,16 @@ function dropUnreferencedAssetsPlugin(): Plugin {
   };
 }
 
-// @betteroffice/fonts-cjk lists each CJK face twice: whole (`<Face>.otf.zst`) and as progressive
-// slices (`<Face>/...`), 27 MB each. Our Office previews hand the engines whole faces through
-// `loadBundledFontBytes` and never a sliced provider, so only the whole files are ever fetched.
-const CJK_SLICE_ENTRY = /^[ \t]*"[^"\n/]+\/[^"\n]*": \(\) => new URL\([^\n]*\),?[ \t]*$/gm;
+// Strip static @betteroffice/fonts-cjk asset URLs (~27 MB) so CJK Office fonts download on demand
+// via @betteroffice/fonts' CDN fallback instead of bloating every desktop installer.
+const CJK_FONT_ASSET_ENTRY = /^[ \t]*"[^"\n]+": \(\) => new URL\([^\n]*\),?[ \t]*$/gm;
 function wholeCjkFontsOnlyPlugin(): Plugin {
   return {
-    name: "t3code:whole-cjk-fonts-only",
+    name: "t3code:on-demand-cjk-fonts",
     transform(code, id) {
       if (!/[/\\]@betteroffice[/\\]fonts-cjk[/\\]dist[/\\]index\.js$/.test(id)) return;
-      const stripped = code.replace(CJK_SLICE_ENTRY, "");
-      if (stripped === code) this.warn("found no CJK font slice entries to drop");
+      const stripped = code.replace(CJK_FONT_ASSET_ENTRY, "");
+      if (stripped === code) this.warn("found no CJK font asset entries to strip");
       return { code: stripped, map: null };
     },
   };

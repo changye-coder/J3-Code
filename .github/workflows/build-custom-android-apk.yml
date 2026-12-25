@@ -17,9 +17,9 @@ on:
         default: com.t3tools.t3code.custom
         type: string
       minify_release:
-        description: Run R8 code shrinking/obfuscation (smaller APK, adds ~13 min)
+        description: Run R8 code shrinking/obfuscation (smaller APK, recommended for release)
         required: false
-        default: false
+        default: true
         type: boolean
       create_release:
         description: Also attach the APK to a new GitHub Release
@@ -83,7 +83,7 @@ jobs:
           mkdir -p "$HOME/.gradle"
           printf 'org.gradle.caching=true\norg.gradle.vfs.watch=false\norg.gradle.daemon=false\norg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m\n' > "$HOME/.gradle/gradle.properties"
 
-      - name: Exclude expo-observe from Android autolinking (direct-only build)
+      - name: Exclude unused cloud/OTA/dev modules from Android autolinking (direct-only build)
         working-directory: apps/mobile
         run: |
           node --input-type=commonjs -e '
@@ -93,7 +93,9 @@ jobs:
             pkg.expo.autolinking = pkg.expo.autolinking ?? {};
             pkg.expo.autolinking.android = pkg.expo.autolinking.android ?? {};
             const exclude = new Set(pkg.expo.autolinking.android.exclude ?? []);
-            exclude.add("expo-observe");
+            for (const mod of ["expo-observe", "@clerk/expo", "expo-updates", "expo-dev-client"]) {
+              exclude.add(mod);
+            }
             pkg.expo.autolinking.android.exclude = [...exclude];
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
           '
@@ -189,7 +191,31 @@ jobs:
         working-directory: apps/mobile/android
         env:
           MINIFY_RELEASE: ${{ inputs.minify_release }}
+          TARGET_ABIS: ${{ inputs.abi }}
         run: |
+          # Compress native .so libraries and Hermes bytecode inside APK (~40-50% smaller APK).
+          sed -i -E '/^(expo\.useLegacyPackaging|android\.enableBundleCompression)=/d' gradle.properties
+          {
+            echo "expo.useLegacyPackaging=true"
+            echo "android.enableBundleCompression=true"
+          } >> gradle.properties
+
+          # Strip non-target ABI native libraries from third-party .aar dependencies (e.g. libpdfn.so).
+          node --input-type=commonjs -e '
+            const fs = require("fs");
+            const allAbis = ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"];
+            const targetAbis = new Set((process.env.TARGET_ABIS || "arm64-v8a").split(",").map((s) => s.trim()).filter(Boolean));
+            const excluded = allAbis.filter((abi) => !targetAbis.has(abi));
+            if (excluded.length === 0) process.exit(0);
+            const file = "app/build.gradle";
+            let src = fs.readFileSync(file, "utf8");
+            const rules = excluded.map((abi) => `            excludes += "**/lib/${abi}/**/*.so"`).join("\n");
+            const snippet = `\n    packagingOptions {\n        jniLibs {\n${rules}\n        }\n    }\n`;
+            if (!src.includes("android {")) throw new Error("Expected android { block in app/build.gradle");
+            src = src.replace("android {", "android {" + snippet);
+            fs.writeFileSync(file, src);
+          '
+
           if [ "$MINIFY_RELEASE" != "true" ]; then
             sed -i -E '/^android\.enable(Minify|ShrinkResources)InReleaseBuilds=/d' gradle.properties
             {
