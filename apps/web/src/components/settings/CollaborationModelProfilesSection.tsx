@@ -920,9 +920,9 @@ function ProfileEditor({
                 </Label>
                 <Select
                   value={keyMode}
-                  disabled={controlsDisabled}
+                  disabled={!canWrite || isSaving}
                   onValueChange={(next) => {
-                    if (next === null || controlsDisabled) return;
+                    if (next === null || !canWrite || isSaving) return;
                     setKeyMode(next);
                     setScope(GLOBAL_SCOPE);
                   }}
@@ -957,9 +957,9 @@ function ProfileEditor({
                   </Label>
                   <Select
                     value={scope}
-                    disabled={controlsDisabled}
+                    disabled={!canWrite || isSaving}
                     onValueChange={(next) => {
-                      if (next !== null && !controlsDisabled) setScope(next);
+                      if (next !== null && canWrite && !isSaving) setScope(next);
                     }}
                   >
                     <SelectTrigger id={scopeSelectId} size="sm" aria-label={gt`Applies to`}>
@@ -990,10 +990,10 @@ function ProfileEditor({
                     aria-label={gt`Profile key`}
                     value={customKey}
                     maxLength={MAX_PROFILE_KEY_LENGTH}
-                    disabled={controlsDisabled}
+                    disabled={!canWrite || isSaving}
                     placeholder={gt`gpt-6.3-astra or codex:gpt-6.3-astra`}
                     onChange={(event) => {
-                      if (!controlsDisabled) setCustomKey(event.target.value);
+                      if (canWrite && !isSaving) setCustomKey(event.target.value);
                     }}
                   />
                   <p className="text-xs text-muted-foreground">
@@ -1232,7 +1232,11 @@ function ProfileEditor({
                         if (!controlsDisabled) setStrengthInput(event.target.value);
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter") {
+                        if (
+                          event.key === "Enter" &&
+                          !event.nativeEvent.isComposing &&
+                          event.keyCode !== 229
+                        ) {
                           event.preventDefault();
                           addStrength(strengthInput);
                         }
@@ -1305,7 +1309,11 @@ function ProfileEditor({
                         if (!controlsDisabled) setAvoidInput(event.target.value);
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter") {
+                        if (
+                          event.key === "Enter" &&
+                          !event.nativeEvent.isComposing &&
+                          event.keyCode !== 229
+                        ) {
                           event.preventDefault();
                           addAvoid(avoidInput);
                         }
