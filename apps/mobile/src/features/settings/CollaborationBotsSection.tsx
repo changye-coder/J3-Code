@@ -1,23 +1,9 @@
-import {
-  AuthSettingsWriteScope,
-  BOT_MEMORY_MAX_CHARS,
-  BOT_PROJECT_MEMORY_MAX_CHARS,
-  BOT_SOUL_MAX_CHARS,
-  isManagedSettingPath,
-  isValidBotBadgeText,
-  MAX_COLLABORATION_BOTS,
-  type BotAvatarConfig,
-  type BotChatAvatarSize,
-  type BotId,
-  type BotMemoryMode,
-  type BotModelBinding,
-  type BotRoleKind,
-  type CollaborationBotProfile,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { BOT_MEMORY_MAX_CHARS, BOT_PROJECT_MEMORY_MAX_CHARS, BOT_SOUL_MAX_CHARS, isValidBotBadgeText, MAX_COLLABORATION_BOTS, type BotAvatarConfig, type BotChatAvatarSize, type BotId, type BotMemoryMode, type BotModelBinding, type BotRoleKind, type CollaborationBotProfile } from "@t3tools/contracts/bot";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { resolveBotAutoBadges } from "@t3tools/shared/botAvatars";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

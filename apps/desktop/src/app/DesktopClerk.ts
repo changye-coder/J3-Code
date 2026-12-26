@@ -76,8 +76,8 @@ export class DesktopClerk extends Context.Service<
       | ElectronApp.ElectronApp
       | ElectronDialog.ElectronDialog
       | ElectronWindow.ElectronWindow
-      | DesktopWebLinks.DesktopWebLinks
       | DesktopState.DesktopState
+      | DesktopWebLinks.DesktopWebLinks
       | Scope.Scope
     >;
   }
@@ -172,6 +172,16 @@ export const makeWithClerkFrontendApiHostname = Effect.fn("DesktopClerk.make")(f
   yield* electronApp.on("open-url", (event: { preventDefault: () => void }, url: string) => {
     if (handleOpenUrl(url)) event.preventDefault();
   });
+  // open-file can too, and a remote managed policy can hold configure back for seconds.
+  const pendingOpenFiles: Array<string> = [];
+  let handleOpenFile = (file: string): void => {
+    pendingOpenFiles.push(file);
+  };
+  yield* electronApp.on("open-file", (event: { preventDefault: () => void }, file: string) => {
+    if (!DesktopWebLinks.isWebPageFile(file)) return;
+    event.preventDefault();
+    handleOpenFile(file);
+  });
 
   if (clerkFrontendApiHostname !== undefined) {
     yield* Effect.acquireRelease(
@@ -199,7 +209,7 @@ export const makeWithClerkFrontendApiHostname = Effect.fn("DesktopClerk.make")(f
             }),
         }).pipe(Effect.orDie),
     );
-  } else {
+  } else if (electronApp.setAsDefaultProtocolClient) {
     // @clerk/electron normally registers the OS protocol handler inside createClerkBridge.
     yield* electronApp.setAsDefaultProtocolClient(
       ElectronProtocol.getDesktopScheme(environment.isDevelopment),
@@ -212,7 +222,7 @@ export const makeWithClerkFrontendApiHostname = Effect.fn("DesktopClerk.make")(f
       const electronDialog = yield* ElectronDialog.ElectronDialog;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
-      const desktopState = yield* DesktopState.DesktopState;
+      const { quitClosedWindows } = yield* DesktopState.DesktopState;
       const context = yield* Effect.context<ElectronWindow.ElectronWindow>();
       const runPromise = Effect.runPromiseWith(context);
       const revealMainWindow = (window: Electron.BrowserWindow) =>
@@ -349,16 +359,33 @@ export const makeWithClerkFrontendApiHostname = Effect.fn("DesktopClerk.make")(f
         openWebLink(url) ||
         openAppLink(url);
       for (const url of pendingOpenUrls.splice(0)) handleOpenUrl(url);
-      yield* electronApp.on("open-file", (event: { preventDefault: () => void }, path: string) => {
-        if (!DesktopWebLinks.isWebPageFile(path)) return;
-        event.preventDefault();
-        void runPromise(webLinks.receive(NodeURL.pathToFileURL(path).href));
-      });
+      handleOpenFile = (file) => {
+        void runPromise(webLinks.receive(NodeURL.pathToFileURL(file).href));
+      };
+      for (const file of pendingOpenFiles.splice(0)) handleOpenFile(file);
       const appSchemePrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://`;
+      let relaunchAfterQuit = false;
       handleSecondInstance = (argv, additionalData) => {
         // dev-electron.mjs tags its launches. One that lost the single-instance lock to a
         // window still running must not pull that window forward.
         if (argv?.includes(DEV_SUPERVISED_LAUNCH_FLAG)) return;
+        // Quit has closed every window but still holds the lock, so this launch already quit.
+        // Electron starts it again once this process exits.
+        if (Ref.getUnsafe(quitClosedWindows)) {
+          if (relaunchAfterQuit) return;
+          relaunchAfterQuit = true;
+          const incoming = decodeLaunchInstanceMetadata(additionalData);
+          void runPromise(
+            electronApp.relaunch({
+              execPath:
+                Option.isSome(incoming) && path.isAbsolute(incoming.value.execPath)
+                  ? incoming.value.execPath
+                  : execPath,
+              args: argv?.slice(1) ?? [],
+            }),
+          );
+          return;
+        }
         if (
           argv?.some(
             (value) =>
@@ -373,8 +400,6 @@ export const makeWithClerkFrontendApiHostname = Effect.fn("DesktopClerk.make")(f
         if (!hasAppSchemeUrl && promptChannelSwitch(additionalData)) return;
         void runPromise(
           Effect.gen(function* () {
-            // A relaunch must not reshow a window that quit is closing.
-            if (yield* Ref.get(desktopState.quitting)) return;
             const mainWindow = yield* electronWindow.currentMainOrFirst;
             if (Option.isSome(mainWindow)) yield* revealMainWindow(mainWindow.value);
           }),

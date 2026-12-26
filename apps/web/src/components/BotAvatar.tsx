@@ -1,11 +1,6 @@
-import type {
-  BotAvatarConfig,
-  BotAvatarPresetId,
-  BotChatAvatarSize,
-  BotDisplaySnapshot,
-  EnvironmentId,
-  ProviderDriverKind,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotAvatarConfig, BotAvatarPresetId, BotChatAvatarSize, BotDisplaySnapshot } from "@t3tools/contracts/bot";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { BotIcon } from "lucide-react";

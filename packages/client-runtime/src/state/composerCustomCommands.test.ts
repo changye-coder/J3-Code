@@ -1,11 +1,5 @@
-import {
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_NAME_MAX_CHARS,
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAMS_MAX,
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_RAW_MAX_CHARS,
-  COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX,
-  EnvironmentId,
-  OrchestrationMessageContext,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_NAME_MAX_CHARS, COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAMS_MAX, COMPOSER_CONTEXT_CUSTOM_COMMAND_RAW_MAX_CHARS, COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX, OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,

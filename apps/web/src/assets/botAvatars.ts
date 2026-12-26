@@ -1,4 +1,4 @@
-import type { BotAvatarPresetId } from "@t3tools/contracts";
+import type { BotAvatarPresetId } from "@t3tools/contracts/bot";
 
 import chatgpt from "./bot-avatars/chatgpt.webp";
 import claude from "./bot-avatars/claude.webp";

@@ -57,8 +57,12 @@ function Surface({
         surfaceColors,
         "relative isolate rounded-2xl border-0 bg-transparent shadow-none [--chat-composer-attached-tint:transparent]",
         variantColors[variant],
-        "before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:border before:border-(--chat-composer-attached-outline)",
-        "before:bg-(--chat-composer-attached-surface)/(--glass-opacity) before:bg-linear-to-b before:from-(--chat-composer-attached-tint) before:to-(--chat-composer-attached-tint) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
+        detached
+          ? "[--chat-composer-attachment-overlap:0px] before:rounded-2xl"
+          : // Bleed the mask 1px past the seam to cover Chromium's fractional-pixel backdrop loss.
+            "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-2xl before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-black before:mask-t-to-4",
+        "before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:border before:border-(--chat-composer-attached-outline)",
+        "before:bg-(--chat-composer-attached-surface)/(--glass-opacity) before:bg-linear-to-b before:from-(--chat-composer-attached-tint) before:to-(--chat-composer-attached-tint) before:glass-backdrop",
         "before:shadow-composer dark:before:shadow-composer-dark",
         "not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:before:bg-(--chat-composer-attached-surface)",
         className,
@@ -236,11 +240,13 @@ function Scroll({ className, children, ...props }: ComponentProps<typeof ScrollA
     <ScrollArea
       radius="none"
       scrollFade
+      overflowEdgeThreshold={1}
       className={cn("h-auto max-h-[min(24rem,40dvh)]", className)}
       {...props}
     >
-      {}
-      <div className="[[data-has-overflow-y]>&]:pe-2">{children}</div>
+      {/* WebKit can round a fitting card's scrollHeight 1px up. Padding for that rewraps text, which
+          clears the overflow and the padding again, forever. */}
+      <div className="[:is([data-overflow-y-start],[data-overflow-y-end])>&]:pe-2">{children}</div>
     </ScrollArea>
   );
 }

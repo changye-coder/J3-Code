@@ -9,7 +9,7 @@ import {
   upsertCustomCommandInState,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";

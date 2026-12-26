@@ -1,54 +1,66 @@
 import "~/index.css";
-import {
-  EnvironmentId,
-  NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadFamily,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId, NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadFamily } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-const state = vi.hoisted(() => ({
-  projection: null as unknown,
-  commandSucceeds: false,
-  relatedShells: [] as unknown[],
-  remoteShells: new Map<
-    string,
-    {
-      title: string;
-      source?: unknown;
-      pendingSubagentRequest?: string | null;
-      remoteWorking?: boolean;
-    }
-  >(),
-  connectedEnvironment: null as EnvironmentId | null,
-  family: null as OrchestrationV2ThreadFamily | null,
-  familyQuery: {},
-  dispatchHistoryQuery: {},
-  dispatchHistoryError: null as string | null,
-  dispatchHistoryRetries: 0,
-  familyRequests: 0,
-  familyAtom: {},
-  descendantShells: [] as unknown[],
-  reopenedRemoteTasks: new Set<NodeId>(),
-  providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
-  threadTitles: {} as Record<string, string>,
-  threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
-  archivedThreads: [] as unknown[],
-  serverSettings: null as {
-    readonly botModeEnabled?: boolean;
-    readonly collaboration?: { readonly bots?: Record<string, unknown> };
-  } | null,
-}));
+const state = vi.hoisted(() => {
+  let revision = 0;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const snapshot = () => revision;
+  const bump = () => {
+    revision += 1;
+    for (const listener of listeners) listener();
+  };
+  return {
+    subscribe,
+    snapshot,
+    bump,
+    projection: null as unknown,
+    commandSucceeds: false,
+    relatedShells: [] as unknown[],
+    remoteShells: new Map<
+      string,
+      {
+        title: string;
+        source?: unknown;
+        pendingSubagentRequest?: string | null;
+        remoteWorking?: boolean;
+      }
+    >(),
+    connectedEnvironment: null as EnvironmentId | null,
+    family: null as OrchestrationV2ThreadFamily | null,
+    familyQuery: {},
+    dispatchHistoryQuery: {},
+    dispatchHistoryError: null as string | null,
+    dispatchHistoryRetries: 0,
+    familyRequests: 0,
+    familyAtom: {},
+    descendantShells: [] as unknown[],
+    reopenedRemoteTasks: new Set<NodeId>(),
+    providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
+    threadTitles: {} as Record<string, string>,
+    threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
+    archivedThreads: [] as unknown[],
+    serverSettings: null as {
+      readonly botModeEnabled?: boolean;
+      readonly collaboration?: { readonly bots?: Record<string, unknown> };
+    } | null,
+  };
+});
 
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
@@ -100,53 +112,85 @@ vi.mock(import("../../state/orchestration"), async (original) => {
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
   useAtomValue: ((atom: unknown) =>
-    atom === state.familyAtom ? AsyncResult.success({ threads: [] }) : false) as never,
+    atom === state.familyAtom
+      ? state.family !== null
+        ? AsyncResult.success(state.family)
+        : state.descendantShells.length > 0
+          ? AsyncResult.success({ threads: state.descendantShells })
+          : AsyncResult.initial()
+      : false) as never,
 }));
 
-vi.mock(import("../../state/entities"), () => ({
-  useReopenedRemoteTasks: () => state.reopenedRemoteTasks,
-  useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
-    ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null) as never,
-  useQuietThreadProjection: ((ref: unknown) =>
-    ref === null ? null : { projection: state.projection }) as never,
-  useThreadRelationshipShells: (() =>
-    state.projection === null
-      ? []
-      : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
-  useDescendantSubagentShells: (() => state.descendantShells) as never,
-  useRemoteSubagentShells: (() => {
-    const map = new Map<string, unknown>();
-    for (const [key, shell] of state.remoteShells.entries()) {
-      const [remoteEnvId, remoteThreadId] = key.split("/");
-      if (
-        remoteEnvId &&
-        remoteThreadId &&
-        remoteEnvId === state.connectedEnvironment &&
-        shell.source !== undefined
-      ) {
-        map.set(`remote:${remoteEnvId}:${remoteThreadId}`, shell);
+vi.mock(import("../../state/entities"), async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useReopenedRemoteTasks: () => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      return state.reopenedRemoteTasks;
+    },
+    useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      return ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null;
+    }) as never,
+    useQuietThreadShellSelector: ((
+      ref: { environmentId: EnvironmentId; threadId: ThreadId } | null,
+      select: (shell: { title: string } | null) => unknown,
+    ) => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      return select(
+        ref ? (state.remoteShells.get(`${ref.environmentId}/${ref.threadId}`) ?? null) : null,
+      );
+    }) as never,
+    useQuietThreadProjection: ((ref: unknown) => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      return ref === null ? null : { projection: state.projection };
+    }) as never,
+    useThreadRelationshipShells: (() => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      return state.projection === null
+        ? []
+        : [(state.projection as { thread: unknown }).thread, ...state.relatedShells];
+    }) as never,
+    useDescendantSubagentShells: (() => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      return state.descendantShells;
+    }) as never,
+    useRemoteSubagentShells: (() => {
+      useSyncExternalStore(state.subscribe, state.snapshot);
+      const map = new Map<string, unknown>();
+      for (const [key, shell] of state.remoteShells.entries()) {
+        const [remoteEnvId, remoteThreadId] = key.split("/");
+        if (
+          remoteEnvId &&
+          remoteThreadId &&
+          remoteEnvId === state.connectedEnvironment &&
+          shell.source !== undefined
+        ) {
+          map.set(`remote:${remoteEnvId}:${remoteThreadId}`, shell);
+        }
       }
-    }
-    return map;
-  }) as never,
-  useServerConfigs: (() => {
-    const config = state.serverSettings === null ? {} : { settings: state.serverSettings };
-    return new Map([
-      [EnvironmentId.make("environment"), config],
-      [EnvironmentId.make("local"), config],
-    ]);
-  }) as never,
-  useServerConfig: ((envId: EnvironmentId | null | undefined) => {
-    if (envId !== EnvironmentId.make("environment") && envId !== EnvironmentId.make("local")) {
-      return undefined;
-    }
-    return state.serverSettings === null ? {} : { settings: state.serverSettings };
-  }) as never,
-  readThreadShell: (() => null) as never,
-  useProjects: (() => []) as never,
-  useHiddenThreadKeys: (() => new Set()) as never,
-  useAnyEnvironmentHiding: (() => false) as never,
-}));
+      return map;
+    }) as never,
+    useServerConfigs: (() => {
+      const config = state.serverSettings === null ? {} : { settings: state.serverSettings };
+      return new Map([
+        [EnvironmentId.make("environment"), config],
+        [EnvironmentId.make("local"), config],
+      ]);
+    }) as never,
+    useServerConfig: ((envId: EnvironmentId | null | undefined) => {
+      if (envId !== EnvironmentId.make("environment") && envId !== EnvironmentId.make("local")) {
+        return undefined;
+      }
+      return state.serverSettings === null ? {} : { settings: state.serverSettings };
+    }) as never,
+    readThreadShell: (() => null) as never,
+    useProjects: (() => []) as never,
+    useHiddenThreadKeys: (() => new Set()) as never,
+    useAnyEnvironmentHiding: (() => false) as never,
+    useThreadHasSubagents: (() => false) as never,
+  };
+});
 vi.mock(import("../ThreadRouteView"), () => ({
   useOpenThreadFamily: () => {},
 }));
@@ -169,11 +213,11 @@ vi.mock(import("../../state/environments"), () => ({
   // The click rule reads the client setting, whose module asks for these.
   useEnvironments: (() => []) as never,
   usePrimaryEnvironment: (() => null) as never,
-  useEnvironment: ((id: EnvironmentId | null) =>
-    id !== null && id === state.connectedEnvironment
-      ? { label: "Linked machine", connection: { phase: "connected" } }
-      : null) as never,
-  useEnvironmentProviders: () => state.providers,
+  useEnvironmentLabel: ((id: EnvironmentId | null) =>
+    id !== null && id === state.connectedEnvironment ? "Linked machine" : null) as never,
+  useEnvironmentConnected: ((id: EnvironmentId | null) =>
+    id !== null && id === state.connectedEnvironment) as never,
+  useEnvironmentProvidersIgnoringCheckedAt: () => state.providers,
 }));
 vi.mock(import("../../state/peerLinks"), () => ({
   peerLinkEnvironment: { readThread: {} } as never,
@@ -446,21 +490,24 @@ it("archives and restores finished subagents across Previous agents and Subagent
     ],
   };
 
-  const ui = () => (
-    <div>
-      <section data-testid="relationships-host">
-        <ThreadRelationshipsPanel
-          environmentId={envId}
-          threadId={projection.thread.id}
-          showLineage
-          showSideChats
-        />
-      </section>
-      <section data-testid="subagents-host">
-        <ThreadSubagentsPanel threadRef={scopeThreadRef(envId, projection.thread.id)} />
-      </section>
-    </div>
-  );
+  const ui = () => {
+    state.bump();
+    return (
+      <div>
+        <section data-testid="relationships-host">
+          <ThreadRelationshipsPanel
+            environmentId={envId}
+            threadId={projection.thread.id}
+            showLineage
+            showSideChats
+          />
+        </section>
+        <section data-testid="subagents-host">
+          <ThreadSubagentsPanel threadRef={scopeThreadRef(envId, projection.thread.id)} />
+        </section>
+      </div>
+    );
+  };
 
   await using screen = await render(ui());
   const rel = screen.getByTestId("relationships-host");
@@ -664,21 +711,24 @@ it("keeps both surfaces aligned when an archived parent gets a pending/running g
     subagents: [agentA, remoteR1],
   };
 
-  const ui = () => (
-    <div>
-      <section data-testid="relationships-host">
-        <ThreadRelationshipsPanel
-          environmentId={envId}
-          threadId={projection.thread.id}
-          showLineage
-          showSideChats
-        />
-      </section>
-      <section data-testid="subagents-host">
-        <ThreadSubagentsPanel threadRef={scopeThreadRef(envId, projection.thread.id)} />
-      </section>
-    </div>
-  );
+  const ui = () => {
+    state.bump();
+    return (
+      <div>
+        <section data-testid="relationships-host">
+          <ThreadRelationshipsPanel
+            environmentId={envId}
+            threadId={projection.thread.id}
+            showLineage
+            showSideChats
+          />
+        </section>
+        <section data-testid="subagents-host">
+          <ThreadSubagentsPanel threadRef={scopeThreadRef(envId, projection.thread.id)} />
+        </section>
+      </div>
+    );
+  };
 
   await using screen = await render(ui());
   const rel = screen.getByTestId("relationships-host");
@@ -1822,4 +1872,118 @@ it("keeps the Flow timeline empty when there are no workers", async () => {
   );
   await expect.element(screen.getByText("No dispatches recorded yet")).toBeVisible();
   expect(screen.container.querySelector('[data-slot="subagents-flow-graph"]')).toBeNull();
+});
+
+it("shows a queued follow-up to a linked-environment thread in that thread's one row", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const remoteChild = {
+    environmentId: EnvironmentId.make("linked"),
+    threadId: ThreadId.make("remote-thread"),
+    label: "Linked machine",
+  };
+  const task = (id: string, status: string, startedAt: string, completedAt: string | null) => ({
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "claudeAgent",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: null,
+    remoteChild,
+    nativeTaskRef: null,
+    prompt: id,
+    title: "Remote work",
+    model: null,
+    status,
+    result: null,
+    startedAt: DateTime.makeUnsafe(startedAt),
+    completedAt: completedAt === null ? null : DateTime.makeUnsafe(completedAt),
+    updatedAt: DateTime.makeUnsafe(startedAt),
+  });
+  state.remoteShells.set("linked/remote-thread", { title: "Remote work" });
+  state.projection = {
+    ...projection,
+    subagents: [
+      task("delegate", "completed", "2026-12-17T12:45:00.000Z", "2026-12-17T13:10:59.000Z"),
+      task("follow-up-1", "running", "2026-12-17T13:11:37.000Z", null),
+      task("follow-up-2", "pending", "2026-12-17T13:15:09.000Z", null),
+    ],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+  await expect.element(screen.getByText("Lineage · 1 running")).toBeVisible();
+  // Previous agents stays collapsed, so every visible row is in the active group.
+  expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
+});
+
+it("formats subagent tooltip previews as plain text and hides completion placeholders", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const completed = (id: string, title: string, result: string) => ({
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(id),
+    nativeTaskRef: null,
+    prompt: title,
+    title,
+    model: null,
+    status: "completed",
+    result,
+    startedAt: null,
+    completedAt: projection.thread.updatedAt,
+    updatedAt: projection.thread.updatedAt,
+  });
+  state.projection = {
+    ...projection,
+    subagents: [
+      completed("md-child", "Markdown child", "## Heading\n**Result:** fixed `src/*.ts`"),
+      completed("placeholder-child", "Placeholder child", "Child task ended with status completed"),
+    ],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+
+  const waitForTooltip = async (title: string) => {
+    let text = "";
+    await vi.waitFor(() => {
+      const popup = document.querySelector("[data-slot='tooltip-popup']");
+      expect(popup?.textContent).toContain(title);
+      text = popup?.textContent ?? "";
+    });
+    return text;
+  };
+
+  await screen.getByRole("button", { name: /^Markdown child/ }).hover();
+  const markdownTooltip = await waitForTooltip("Markdown child");
+  expect(markdownTooltip).toContain("Heading Result: fixed src/*.ts");
+  expect(markdownTooltip).not.toContain("## Heading");
+  expect(markdownTooltip).not.toContain("**Result:**");
+
+  await screen.getByRole("button", { name: /^Placeholder child/ }).hover();
+  const placeholderTooltip = await waitForTooltip("Placeholder child");
+  expect(placeholderTooltip).not.toContain("Child task ended with status completed");
 });

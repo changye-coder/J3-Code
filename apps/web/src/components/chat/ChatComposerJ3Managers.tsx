@@ -4,13 +4,9 @@ import {
   detectActiveCustomCommandCall,
   selectEffectiveCustomCommands,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
-import type {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderSkill,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
 import type { MessageResolver } from "~/i18n/messages";
 import { lazy, Suspense, useState } from "react";
 

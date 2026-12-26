@@ -1,4 +1,4 @@
-import type { ProjectEntryKind } from "@t3tools/contracts";
+import type { ProjectEntryKind } from "@t3tools/contracts/project";
 import {
   type ComposerFileMentionsState,
   type ComposerMentionWorkspaceScope,

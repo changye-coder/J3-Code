@@ -1,11 +1,7 @@
-import {
-  WORKSPACE_SKILL_ROOTS,
-  WORKSPACE_SKILL_SLUG_PATTERN,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ServerProviderSkill,
-  type WorkspaceSkillRoot,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WORKSPACE_SKILL_ROOTS, WORKSPACE_SKILL_SLUG_PATTERN, type WorkspaceSkillRoot } from "@t3tools/contracts/project";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 
 import { resolveProviderSkillSourceKind } from "../providerSkills.ts";

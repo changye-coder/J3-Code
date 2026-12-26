@@ -1,6 +1,6 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
-import { mFallback, type M } from "gt-i18n";
+import { mSource, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -18,7 +18,7 @@ const CUSTOM_ACP = ProviderDriverKind.make("customAcp");
 describe("resolveProviderSlashCommandPresentation", () => {
   it("localizes verified built-in and common provider commands", () => {
     const localizedResolver: M = ((message: Parameters<M>[0]) => {
-      const text = mFallback(message);
+      const text = mSource(message);
       if (text === "Summarize the conversation and reduce context usage") return "压缩上下文";
       if (text === "Set a goal the agent keeps working toward until it is done")
         return "设置长期目标";

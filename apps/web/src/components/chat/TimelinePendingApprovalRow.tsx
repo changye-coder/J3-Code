@@ -1,3 +1,4 @@
+import type { WorkEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import {
   APPROVAL_KIND_LABELS,
   FULL_ACCESS_OVERRIDE_QUESTION,
@@ -14,7 +15,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
+import { ToolActivityIconView } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 const APPROVAL_PRESENTATION = {
@@ -46,7 +47,8 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
+  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
+    use(TimelineRowCtx);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   const { pushHooks } = approval;
@@ -118,6 +120,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           ) : onRespondToApproval ? (
             <ComposerPendingApprovalActions
               presentation="card"
+              environmentId={activeThreadEnvironmentId}
               requestId={approval.requestId}
               disabled={!canOperateThread}
               isResponding={respondingRequestIds.includes(approval.requestId)}
@@ -143,6 +146,25 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           ) : null}
         </div>
       ) : null}
+      {canRespond ? (
+        onRespondToApproval ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+            <ComposerPendingApprovalActions
+              environmentId={activeThreadEnvironmentId}
+              requestId={approval.requestId}
+              disabled={!canOperateThread}
+              isResponding={respondingRequestIds.includes(approval.requestId)}
+              canRespond={canRespond}
+              options={approval.options}
+              onRespondToApproval={onRespondToApproval}
+            />
+          </div>
+        ) : null
+      ) : (
+        <p className="text-warning-foreground">
+          <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+        </p>
+      )}
     </div>
   );
 });

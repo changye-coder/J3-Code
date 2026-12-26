@@ -1,10 +1,5 @@
-import type {
-  BotAvatarConfig,
-  BotAvatarPresetId,
-  BotChatAvatarSize,
-  BotDisplaySnapshot,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotAvatarConfig, BotAvatarPresetId, BotChatAvatarSize, BotDisplaySnapshot } from "@t3tools/contracts/bot";
 import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { isBotAvatarServerPath, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { Image, type ImageSource } from "expo-image";

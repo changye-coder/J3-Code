@@ -47,10 +47,6 @@ const fromLenientJsonString = new SchemaTransformation.Transformation(
   SchemaGetter.stringifyJson(),
 );
 
-const prettyJsonString = SchemaGetter.parseJson<string>().pipe(
-  SchemaGetter.compose(SchemaGetter.stringifyJson({ space: 2 })),
-);
-
 export const fromLenientJson = <S extends Schema.Top>(schema: S) =>
   Schema.String.pipe(Schema.decodeTo(schema, fromLenientJsonString));
 
@@ -93,7 +89,8 @@ export function extractJsonObjectCandidates(raw: string): ReadonlyArray<string> 
 
   // Try every brace in order: a brace quoted in prose (`Use the "{" placeholder`) shifts the
   // string state, so its scan may never balance or may balance on a brace inside the object.
-  const validCandidates: Array<string> = [];
+  const nonEmptyCandidates: Array<string> = [];
+  const emptyCandidates: Array<string> = [];
   let firstObject: string | undefined;
   for (let start = firstStart; start >= 0; start = trimmed.indexOf("{", start + 1)) {
     const end = balancedObjectEnd(trimmed, start);
@@ -101,12 +98,18 @@ export function extractJsonObjectCandidates(raw: string): ReadonlyArray<string> 
       continue;
     }
     const candidate = trimmed.slice(start, end + 1);
-    if (Exit.isSuccess(decodeLenientUnknown(candidate))) {
-      validCandidates.push(candidate);
+    const decoded = decodeLenientUnknown(candidate);
+    if (Exit.isSuccess(decoded) && typeof decoded.value === "object" && decoded.value !== null) {
+      if (Object.keys(decoded.value).length > 0) {
+        nonEmptyCandidates.push(candidate);
+      } else {
+        emptyCandidates.push(candidate);
+      }
     }
     firstObject ??= candidate;
   }
 
+  const validCandidates = [...nonEmptyCandidates, ...emptyCandidates];
   if (validCandidates.length > 0) {
     return validCandidates;
   }
@@ -118,9 +121,4 @@ export function extractJsonObject(raw: string): string {
 }
 
 export const fromJsonStringPretty = <S extends Schema.Top>(schema: S) =>
-  Schema.fromJsonString(schema).pipe(
-    Schema.encode({
-      decode: prettyJsonString,
-      encode: prettyJsonString,
-    }),
-  );
+  Schema.fromJsonString(schema, { space: 2 });

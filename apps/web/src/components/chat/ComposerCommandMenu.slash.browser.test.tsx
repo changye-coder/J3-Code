@@ -6,19 +6,16 @@ import {
   formatCustomCommandInsertion,
   selectEffectiveCustomCommands,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import {
   isClearComposerCommand,
   isSlashCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -123,6 +120,8 @@ function SlashComposerHarness(props: {
     threadPullRequests: undefined,
     sideChatAvailable: true,
     sideChatDisabledReason: null,
+    forkAvailable: false,
+    secretAvailable: false,
     freshSessionAvailable: true,
     compactSlashCommandAvailable: true,
     selectedProvider: CODEX,
@@ -217,11 +216,14 @@ function SlashComposerHarness(props: {
     setCursor(0);
   };
 
+  const composerFormRef = useRef<HTMLFormElement | null>(null);
+
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
       {trigger ? (
         <ComposerCommandMenu
           listId="slash-test-list"
+          composerFormRef={composerFormRef}
           items={items}
           resolvedTheme="light"
           isLoading={isLoading}
@@ -231,6 +233,7 @@ function SlashComposerHarness(props: {
           onHighlightedItemChange={setActiveItemId}
           onSelect={handleSelect}
           onManageCustomCommands={(mode = "list") => setManagerState({ open: true, mode })}
+          onDismiss={() => {}}
         />
       ) : null}
 

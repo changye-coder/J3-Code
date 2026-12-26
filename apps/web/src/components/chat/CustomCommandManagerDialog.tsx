@@ -13,7 +13,8 @@ import {
   syncCustomCommandParameters,
   validateCustomCommandDraft,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
-import type { EnvironmentId, ServerProviderSlashCommand } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowDownIcon,

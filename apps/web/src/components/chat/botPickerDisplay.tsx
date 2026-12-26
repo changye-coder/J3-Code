@@ -1,4 +1,5 @@
-import type { BotId, CollaborationBotProfile, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotId, CollaborationBotProfile } from "@t3tools/contracts/bot";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { CheckIcon, StarIcon } from "lucide-react";
 import { T, useGT } from "gt-react";

@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 export const BOT_PROJECT_DIRECTORY_MAX_ENTRIES = 25;
 export const BOT_PROJECT_DIRECTORY_MAX_BYTES = 2_048;

@@ -7,14 +7,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthProvidersManageScope,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type CustomApiProbedModel,
-  type CustomModelEntry,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type CustomApiProbedModel } from "@t3tools/contracts/server";
+import { type CustomModelEntry } from "@t3tools/contracts/model";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   CheckCircle2Icon,
@@ -30,7 +27,6 @@ import {
 import { useRef, useState } from "react";
 
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
-import { m as resolveMessage } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { serverEnvironment } from "../../state/server";
@@ -383,7 +379,7 @@ export function CustomApiProviderPresetWizard({
       const error = squashAtomCommandFailure(result);
       setProbeError(
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+          ? (thrownErrorMessage(error, m) ?? error.message)
           : gt`Could not fetch models from this endpoint.`,
       );
     }
@@ -431,7 +427,7 @@ export function CustomApiProviderPresetWizard({
         title: gt`Could not add provider instance`,
         description:
           error instanceof Error
-            ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+            ? (thrownErrorMessage(error, m) ?? error.message)
             : gt`The settings update failed.`,
       });
       return;

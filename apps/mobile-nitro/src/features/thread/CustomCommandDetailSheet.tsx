@@ -1,7 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { ResolvedCustomCommandInvocation } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { T3UIKit } from "app-t3uikit";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { renderRoot, Text, View, ViewController } from "nitro-ui-renderer";
 

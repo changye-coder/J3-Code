@@ -2,16 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
-import {
-  WORKSPACE_SKILL_ROOTS,
-  WORKSPACE_SKILL_SLUG_PATTERN,
-  type ProjectCreateSkillInput,
-  type ProjectCreateSkillResult,
-  type ProjectDeleteSkillInput,
-  type ProjectDeleteSkillResult,
-  type ProjectSkillFailureReason,
-  type WorkspaceSkillRoot,
-} from "@t3tools/contracts";
+import { WORKSPACE_SKILL_ROOTS, WORKSPACE_SKILL_SLUG_PATTERN, type ProjectCreateSkillInput, type ProjectCreateSkillResult, type ProjectDeleteSkillInput, type ProjectDeleteSkillResult, type ProjectSkillFailureReason, type WorkspaceSkillRoot } from "@t3tools/contracts/project";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";

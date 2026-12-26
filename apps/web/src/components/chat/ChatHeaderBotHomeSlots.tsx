@@ -1,4 +1,5 @@
-import type { CollaborationBotProfile, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CollaborationBotProfile } from "@t3tools/contracts/bot";
 import { T, useGT } from "gt-react";
 import { PanelRightIcon, RotateCcwIcon } from "lucide-react";
 

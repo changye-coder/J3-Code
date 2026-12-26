@@ -1,17 +1,12 @@
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { buildTraitsTriggerDisplay } from "@t3tools/client-runtime/model-traits";
-import {
-  AuthSettingsWriteScope,
-  CollaborationConfirmationPolicy,
-  CollaborationDispatchStrategy,
-  CollaborationQuotaRouting,
-  isManagedSettingPath,
-  type CollaborationSettings,
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerConfig,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { CollaborationConfirmationPolicy } from "@t3tools/contracts/providerPolicy";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import { CollaborationDispatchStrategy, CollaborationQuotaRouting, type CollaborationSettings, type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";

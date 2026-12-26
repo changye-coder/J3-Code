@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OrchestrationV2UserInputQuestion } from "@t3tools/contracts";
+import { OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as AcpSchema from "effect-acp/schema";
@@ -287,6 +287,36 @@ describe("parseElicitationForm", () => {
     assert.deepStrictEqual(form.respond({ limit: "", ratio: "", retries: "", threshold: "0.5" }), {
       action: "cancel",
     });
+  });
+
+  it("refuses an integer answer that a JSON number would round", () => {
+    const form = parseElicitationForm(
+      {
+        type: "object",
+        properties: { limit: { type: "integer" }, id: { type: "integer" } },
+        required: ["id"],
+      },
+      "Pick a record",
+    );
+    assert(form !== undefined);
+    const sent = (id: string) => form.content({ id })?.id;
+
+    assert.isUndefined(form.content({ id: "9007199254740993" }));
+    assert.isUndefined(form.content({ id: "0x20000000000001" }));
+    assert.isUndefined(form.content({ id: `1.${"0".repeat(400)}1` }));
+    assert.isUndefined(form.content({ id: "1e-400" }));
+    assert.deepStrictEqual(form.content({ limit: "-9007199254740993", id: "9007199254740992" }), {
+      id: 9007199254740992,
+    });
+
+    assert.strictEqual(sent("-9007199254740992"), -9007199254740992);
+    assert.strictEqual(sent("0x20000000000000"), 9007199254740992);
+    assert.strictEqual(sent("12.50e1"), 125);
+    assert.strictEqual(sent("1e23"), 1e23);
+    assert.strictEqual(sent("-0.0"), -0);
+    // Quadratic if trailing zeros are stripped with a backtracking /0+$/.
+    assert.strictEqual(sent(`${"0".repeat(144_000)}1`), 1);
+    assert.strictEqual(sent(`1${"0".repeat(144_000)}e-144000`), 1);
   });
 
   it("lets optional boolean and single-choice fields be skipped", () => {

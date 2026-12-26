@@ -3,12 +3,9 @@ import {
   collectComposerMentionPriorityPaths,
   EMPTY_COMPOSER_FILE_MENTIONS_STATE,
 } from "@t3tools/client-runtime/state/composer-file-mentions";
-import {
-  EnvironmentId,
-  type ProjectEntry,
-  type ResolvedKeybindingsConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type { ProjectEntry } from "@t3tools/contracts/project";
 import { rankComposerFileEntries } from "@t3tools/shared/composerFileMentions";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -230,6 +227,7 @@ function MentionMenuHarness(props: {
       phase: "ready",
       canSteer: false,
       followUpBehavior: "queue",
+      hasSoftwareKeyboard: false,
       isSoftwareKeyboardOpen: false,
       isLiteralPendingAnswer: false,
       readPromptHistory: () => ({ entries: [], earlier: null }),
@@ -253,10 +251,8 @@ function MentionMenuHarness(props: {
       onTogglePinComposerItem: onTogglePin,
       resolveActiveComposerTrigger: () => ({
         trigger: resolveTrigger(
-          detectComposerTrigger(
-            promptRef.current,
-            inputRef.current?.selectionStart ?? promptRef.current.length,
-          ),
+          promptRef.current,
+          inputRef.current?.selectionStart ?? promptRef.current.length,
         ),
       }),
       readComposerSnapshot: () => ({ value: promptRef.current }),
@@ -266,11 +262,14 @@ function MentionMenuHarness(props: {
       dismissPromptSuggestion: vi.fn(),
     })(key, event);
 
+  const composerFormRef = useRef<HTMLFormElement | null>(null);
+
   return (
     <div className="mx-auto flex w-[540px] flex-col gap-3 p-6">
       {trigger !== null ? (
         <ComposerCommandMenu
           listId="mention-test-list"
+          composerFormRef={composerFormRef}
           items={items}
           resolvedTheme="light"
           isLoading={false}
@@ -280,6 +279,7 @@ function MentionMenuHarness(props: {
           onHighlightedItemChange={setActiveItemId}
           onSelect={onSelect}
           onTogglePin={onTogglePin}
+          onDismiss={() => dismissTrigger(trigger)}
         />
       ) : null}
       <textarea
