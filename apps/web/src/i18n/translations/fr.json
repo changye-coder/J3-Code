@@ -20756,7 +20756,7 @@
   "fc03ea4f0b8998b7": "Identique à /side",
   "18617c48ad63b6fb": "Créer un fork depuis la dernière réponse",
   "cdba0f49a3696806": "Démarrer une nouvelle session ; les messages précédents restent visibles",
-  "55bc2646699f71dc": "Ouvrir votre T3 Code Wrapped 2026",
+  "1a96c85a5567e3d4": "Ouvrir votre J3 Code Wrapped 2026",
   "5b64e8bec77304dd": "Exécuter la commande du fournisseur",
   "e9be2b28ba668425": [
     "Skill ",
@@ -37409,7 +37409,7 @@
     ]
   ],
   "8d802467f2a7f93b": "Afficher l’utilisation des agents ?",
-  "7722abfa18e471c0": "J3 Code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
+  "12f8d40c35574f35": "J3 Code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
   "7c9ec5cf59c9dbda": "En avance : consommation plus rapide que l’écoulement de la fenêtre",
@@ -38583,11 +38583,11 @@
   ],
   "d2917d2696aabe50": "lecture…",
   "f1a98f131e72cfba": "hors ligne",
-  "e0bdd7d225eadf12": "mettez T3 Code à jour sur cette machine",
+  "4cf0aa044004e2e4": "mettez J3 Code à jour sur cette machine",
   "f9c3c5c2df1da30a": "pas d’accès à son historique",
   "376bf97e90a3413a": "lecture impossible",
   "c91c0d0d26e881d1": "Pas assez de prompts.",
-  "e1b3ecf86793b1be": "Votre année dans T3 Code.",
+  "2f06c50597890500": "Votre année dans J3 Code.",
   "c404674ac931b4cd": "Connexion…",
   "1787dd2b8d4ac56f": "Connecter des appareils",
   "7a3993309ef1ada6": "Tout connecter",
@@ -39006,7 +39006,7 @@
     },
     "."
   ],
-  "839557b7f03fdb2f": [
+  "c2e5e52c95d1bc7b": [
     "Vous avez utilisé au moins",
     " ",
     {
@@ -39018,7 +39018,7 @@
       }
     },
     " ",
-    "d’agents dans T3 Code."
+    "d’agents dans J3 Code."
   ],
   "8470facbfc055ea5": [
     "Vous avez surtout sollicité ",
@@ -39084,7 +39084,7 @@
     },
     ", aux tarifs API. Pas ce que vous avez payé."
   ],
-  "1dbc94c05a7e1381": [
+  "710702dfc887d6b7": [
     "Tous vos outils ont coûté",
     " ",
     {
@@ -39112,7 +39112,7 @@
       }
     },
     " ",
-    "dans T3 Code."
+    "dans J3 Code."
   ],
   "9d23a74df771196d": [
     "Vos outils ont coûté au moins",
@@ -39127,7 +39127,7 @@
     },
     "."
   ],
-  "43f77ac1986763a8": [
+  "bcc19dd9ecd7b2b2": [
     "Vous avez dépensé plus que",
     " ",
     {
@@ -39139,7 +39139,7 @@
       }
     },
     " ",
-    "des gens dans T3 Code."
+    "des gens dans J3 Code."
   ],
   "acd2a5f89f5a7877": [
     {
@@ -39153,7 +39153,7 @@
     " ",
     "a dépensé le plus."
   ],
-  "d7b488b31b528278": [
+  "b90f7b0f6e951259": [
     {
       "t": "b",
       "i": 1,
@@ -39168,9 +39168,9 @@
       "i": 3,
       "v": "v"
     },
-    " dans T3 Code."
+    " dans J3 Code."
   ],
-  "5d1951ee221f5dfd": [
+  "b89e56b1f9811c0a": [
     {
       "t": "b",
       "i": 1,
@@ -39180,7 +39180,7 @@
       }
     },
     " ",
-    "dans T3 Code ces 30 derniers jours."
+    "dans J3 Code ces 30 derniers jours."
   ],
   "baa28638e334e276": [
     {
@@ -39189,14 +39189,14 @@
     },
     " autres machines"
   ],
-  "7b5640e6a06bcb95": [
+  "49ce0fb6c12374a3": [
     {
       "i": 1,
       "v": "v"
     },
-    " dans T3 Code"
+    " dans J3 Code"
   ],
-  "9e6821a6eabcd002": "T3 Code uniquement",
+  "715872dfd9c14107": "J3 Code uniquement",
   "d62b2c47eea7ba1a": [
     "Aux prix de l’API depuis le ",
     {
@@ -39205,7 +39205,7 @@
     },
     ", pas ce que vous avez payé."
   ],
-  "e76acdcc02588780": "Le classement compare seulement les dépenses dans T3 Code.",
+  "f9a8c9d850664804": "Le classement compare seulement les dépenses dans J3 Code.",
   "be1562800f695b94": [
     "Vous avez essayé ",
     {
@@ -39511,7 +39511,7 @@
     },
     "."
   ],
-  "a0a0e1c0314f8362": "Tout le monde dans T3 Code",
+  "05ee74a6be47abce": "Tout le monde dans J3 Code",
   "330a94b4122f5787": [
     {
       "i": 1,
@@ -39769,8 +39769,8 @@
   "26dd8ea75515ee06": "Cadre de la carte",
   "4bd649d50a5475c7": "Sombre",
   "a9d328cedab978fc": "Clair",
-  "29d6df5bced2c82b": [
-    "Carte à partager T3 Code Wrapped ",
+  "a131af4dce0ce563": [
+    "Carte à partager J3 Code Wrapped ",
     [
       "year"
     ]

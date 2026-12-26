@@ -5702,6 +5702,7 @@
   "d373676784a91203": "fermée",
   "24b2406e0c651daa": "fusionnée",
   "4dd0ee6dfdf759be": "Changer de modèle",
+  "1a96c85a5567e3d4": "Ouvrir votre J3 Code Wrapped 2026",
   "d081e3732b61a373": "Ajouter une clé ou un mot de passe, gardé hors du chat",
   "7622fc5f36567f48": "Poser une question annexe dans une nouvelle discussion annexe",
   "fc03ea4f0b8998b7": "Identique à /side",
@@ -23512,7 +23513,6 @@
   "c28d4acb59f3bc45": "messages en file d’attente d’envoi",
   "c222cb94d9e147e5": "régénération du titre",
   "2dc9aa6d357cd5bd": "Retirer le message de la file d’attente",
-  "55bc2646699f71dc": "Ouvrir votre T3 Code Wrapped 2026",
   "8354df41546ca2a0": [
     [
       "term",
@@ -23600,11 +23600,11 @@
   "a4620bf76d66be52": "Autoriser",
   "25c7d7571a5d3ccf": "Ne pas autoriser",
   "f1a98f131e72cfba": "hors ligne",
-  "e0bdd7d225eadf12": "mettez T3 Code à jour sur cette machine",
+  "4cf0aa044004e2e4": "mettez J3 Code à jour sur cette machine",
   "f9c3c5c2df1da30a": "pas d’accès à son historique",
   "376bf97e90a3413a": "lecture impossible",
   "06b0c3184aa87b71": "Pas assez de prompts.",
-  "6435d34594e34906": "Votre année dans T3 Code.",
+  "97c8a4cddf56f948": "Votre année dans J3 Code.",
   "08f25beb431e8577": "Connecter des appareils",
   "47977483ea9844e9": "Commencer quand même",
   "847083a597d11acd": "Tout connecter",
@@ -23861,7 +23861,7 @@
     ]
   ],
   "c91c0d0d26e881d1": "Pas assez de prompts.",
-  "e1b3ecf86793b1be": "Votre année dans T3 Code.",
+  "2f06c50597890500": "Votre année dans J3 Code.",
   "c404674ac931b4cd": "Connexion…",
   "90f46dbf8782cfde": "Connecter",
   "1787dd2b8d4ac56f": "Connecter des appareils",

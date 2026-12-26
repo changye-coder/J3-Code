@@ -20933,7 +20933,7 @@
   "fc03ea4f0b8998b7": "Wie /side",
   "18617c48ad63b6fb": "Ab der letzten Antwort forken",
   "cdba0f49a3696806": "Eine neue Sitzung starten; frühere Nachrichten bleiben sichtbar",
-  "55bc2646699f71dc": "Dein T3 Code Wrapped 2026 öffnen",
+  "1a96c85a5567e3d4": "Dein J3 Code Wrapped 2026 öffnen",
   "5b64e8bec77304dd": "Anbieterbefehl ausführen",
   "e9be2b28ba668425": [
     [
@@ -37605,7 +37605,7 @@
     ]
   ],
   "8d802467f2a7f93b": "Agenten-Nutzung anzeigen?",
-  "7722abfa18e471c0": "J3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
+  "12f8d40c35574f35": "J3 Code liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "d0eb90f0a42166b7": "Nicht erlauben",
   "c23c1f8ee3808edb": "Zulassen",
   "7c9ec5cf59c9dbda": "Über dem Tempo: Verbrauch schneller als das Zeitfenster vergeht",
@@ -38766,11 +38766,11 @@
   ],
   "d2917d2696aabe50": "wird gelesen…",
   "f1a98f131e72cfba": "offline",
-  "e0bdd7d225eadf12": "T3 Code dort aktualisieren",
+  "4cf0aa044004e2e4": "J3 Code dort aktualisieren",
   "f9c3c5c2df1da30a": "kein Zugriff auf den Verlauf",
   "376bf97e90a3413a": "konnte nicht gelesen werden",
   "c91c0d0d26e881d1": "Zu wenige Prompts.",
-  "e1b3ecf86793b1be": "Dein Jahr in T3 Code.",
+  "2f06c50597890500": "Dein Jahr in J3 Code.",
   "c404674ac931b4cd": "Verbinde…",
   "1787dd2b8d4ac56f": "Geräte verbinden",
   "7a3993309ef1ada6": "Alle verbinden",
@@ -39187,8 +39187,8 @@
     },
     " genauso lang."
   ],
-  "839557b7f03fdb2f": [
-    "Du hast in T3 Code Agenten im Wert von mindestens",
+  "c2e5e52c95d1bc7b": [
+    "Du hast in J3 Code Agenten im Wert von mindestens",
     " ",
     {
       "t": "Key",
@@ -39265,7 +39265,7 @@
     },
     ", zu API-Preisen. Nicht das, was du bezahlt hast."
   ],
-  "1dbc94c05a7e1381": [
+  "710702dfc887d6b7": [
     "Alles zusammen:",
     " ",
     {
@@ -39293,7 +39293,7 @@
       }
     },
     " ",
-    "davon in T3 Code."
+    "davon in J3 Code."
   ],
   "9d23a74df771196d": [
     "Deine Tools kosteten mindestens",
@@ -39308,7 +39308,7 @@
     },
     "."
   ],
-  "43f77ac1986763a8": [
+  "bcc19dd9ecd7b2b2": [
     "Du hast mehr ausgegeben als",
     " ",
     {
@@ -39320,7 +39320,7 @@
       }
     },
     " ",
-    "der Leute in T3 Code."
+    "der Leute in J3 Code."
   ],
   "acd2a5f89f5a7877": [
     "Am meisten hat",
@@ -39336,7 +39336,7 @@
     " ",
     "ausgegeben."
   ],
-  "d7b488b31b528278": [
+  "b90f7b0f6e951259": [
     {
       "t": "b",
       "i": 1,
@@ -39351,9 +39351,9 @@
       "i": 3,
       "v": "v"
     },
-    " in T3 Code."
+    " in J3 Code."
   ],
-  "5d1951ee221f5dfd": [
+  "b89e56b1f9811c0a": [
     {
       "t": "b",
       "i": 1,
@@ -39363,7 +39363,7 @@
       }
     },
     " ",
-    "in T3 Code in den letzten 30 Tagen."
+    "in J3 Code in den letzten 30 Tagen."
   ],
   "baa28638e334e276": [
     {
@@ -39372,14 +39372,14 @@
     },
     " weitere Rechner"
   ],
-  "7b5640e6a06bcb95": [
+  "49ce0fb6c12374a3": [
     {
       "i": 1,
       "v": "v"
     },
-    " in T3 Code"
+    " in J3 Code"
   ],
-  "9e6821a6eabcd002": "Nur T3 Code",
+  "715872dfd9c14107": "Nur J3 Code",
   "d62b2c47eea7ba1a": [
     "Zu API-Preisen seit dem ",
     {
@@ -39388,7 +39388,7 @@
     },
     ", nicht das, was du bezahlt hast."
   ],
-  "e76acdcc02588780": "Die Rangliste vergleicht nur Ausgaben in T3 Code.",
+  "f9a8c9d850664804": "Die Rangliste vergleicht nur Ausgaben in J3 Code.",
   "be1562800f695b94": [
     "Du hast ",
     {
@@ -39693,7 +39693,7 @@
     },
     "."
   ],
-  "a0a0e1c0314f8362": "Alle in T3 Code",
+  "05ee74a6be47abce": "Alle in J3 Code",
   "330a94b4122f5787": [
     {
       "i": 1,
@@ -39951,8 +39951,8 @@
   "26dd8ea75515ee06": "Kartenrahmen",
   "4bd649d50a5475c7": "Dunkel",
   "a9d328cedab978fc": "Hell",
-  "29d6df5bced2c82b": [
-    "T3 Code Wrapped ",
+  "a131af4dce0ce563": [
+    "J3 Code Wrapped ",
     [
       "year"
     ],

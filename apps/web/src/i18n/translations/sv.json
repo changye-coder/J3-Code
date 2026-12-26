@@ -20884,7 +20884,7 @@
   "fc03ea4f0b8998b7": "Samma som /side",
   "18617c48ad63b6fb": "Forka från det senaste svaret",
   "cdba0f49a3696806": "Starta en ny session; tidigare meddelanden förblir synliga",
-  "55bc2646699f71dc": "Öppna ditt T3 Code Wrapped 2026",
+  "1a96c85a5567e3d4": "Öppna ditt J3 Code Wrapped 2026",
   "5b64e8bec77304dd": "Kör leverantörskommando",
   "e9be2b28ba668425": [
     [
@@ -37555,7 +37555,7 @@
     ]
   ],
   "8d802467f2a7f93b": "Visa agenternas användning?",
-  "7722abfa18e471c0": "J3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
+  "12f8d40c35574f35": "J3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "d0eb90f0a42166b7": "Tillåt inte",
   "c23c1f8ee3808edb": "Tillåt",
   "7c9ec5cf59c9dbda": "Före takten: förbrukar snabbare än fönstret löper",
@@ -38694,11 +38694,11 @@
   ],
   "d2917d2696aabe50": "läser…",
   "f1a98f131e72cfba": "offline",
-  "e0bdd7d225eadf12": "uppdatera T3 Code där",
+  "4cf0aa044004e2e4": "uppdatera J3 Code där",
   "f9c3c5c2df1da30a": "ingen åtkomst till historiken",
   "376bf97e90a3413a": "kunde inte läsas",
   "c91c0d0d26e881d1": "För få prompter.",
-  "e1b3ecf86793b1be": "Ditt år i T3 Code.",
+  "2f06c50597890500": "Ditt år i J3 Code.",
   "c404674ac931b4cd": "Ansluter…",
   "1787dd2b8d4ac56f": "Anslut enheter",
   "7a3993309ef1ada6": "Anslut alla",
@@ -39117,8 +39117,8 @@
     },
     " också."
   ],
-  "839557b7f03fdb2f": [
-    "Du körde agenter i T3 Code för minst",
+  "c2e5e52c95d1bc7b": [
+    "Du körde agenter i J3 Code för minst",
     " ",
     {
       "t": "Key",
@@ -39194,7 +39194,7 @@
     },
     ", till API-priser. Inte vad du betalade."
   ],
-  "1dbc94c05a7e1381": [
+  "710702dfc887d6b7": [
     "Alla dina verktyg kostade",
     " ",
     {
@@ -39222,7 +39222,7 @@
       }
     },
     " ",
-    "var i T3 Code."
+    "var i J3 Code."
   ],
   "9d23a74df771196d": [
     "Dina verktyg kostade minst",
@@ -39237,7 +39237,7 @@
     },
     "."
   ],
-  "43f77ac1986763a8": [
+  "bcc19dd9ecd7b2b2": [
     "Du använde mer än",
     " ",
     {
@@ -39249,7 +39249,7 @@
       }
     },
     " ",
-    "av alla i T3 Code."
+    "av alla i J3 Code."
   ],
   "acd2a5f89f5a7877": [
     {
@@ -39263,7 +39263,7 @@
     " ",
     "kostade mest."
   ],
-  "d7b488b31b528278": [
+  "b90f7b0f6e951259": [
     {
       "t": "b",
       "i": 1,
@@ -39278,9 +39278,9 @@
       "i": 3,
       "v": "v"
     },
-    " i T3 Code."
+    " i J3 Code."
   ],
-  "5d1951ee221f5dfd": [
+  "b89e56b1f9811c0a": [
     "Du använde",
     " ",
     {
@@ -39292,7 +39292,7 @@
       }
     },
     " ",
-    "i T3 Code de senaste 30 dagarna."
+    "i J3 Code de senaste 30 dagarna."
   ],
   "baa28638e334e276": [
     {
@@ -39301,14 +39301,14 @@
     },
     " datorer till"
   ],
-  "7b5640e6a06bcb95": [
+  "49ce0fb6c12374a3": [
     {
       "i": 1,
       "v": "v"
     },
-    " i T3 Code"
+    " i J3 Code"
   ],
-  "9e6821a6eabcd002": "Bara T3 Code",
+  "715872dfd9c14107": "Bara J3 Code",
   "d62b2c47eea7ba1a": [
     "Till API-priser sedan ",
     {
@@ -39317,7 +39317,7 @@
     },
     ", inte vad du betalade."
   ],
-  "e76acdcc02588780": "Rankningen jämför bara kostnader i T3 Code.",
+  "f9a8c9d850664804": "Rankningen jämför bara kostnader i J3 Code.",
   "be1562800f695b94": [
     "Du testade ",
     {
@@ -39622,7 +39622,7 @@
     },
     "."
   ],
-  "a0a0e1c0314f8362": "Alla i T3 Code",
+  "05ee74a6be47abce": "Alla i J3 Code",
   "330a94b4122f5787": [
     {
       "i": 1,
@@ -39880,8 +39880,8 @@
   "26dd8ea75515ee06": "Kortram",
   "4bd649d50a5475c7": "Mörk",
   "a9d328cedab978fc": "Ljus",
-  "29d6df5bced2c82b": [
-    "Delningskort för T3 Code Wrapped ",
+  "a131af4dce0ce563": [
+    "Delningskort för J3 Code Wrapped ",
     [
       "year"
     ]

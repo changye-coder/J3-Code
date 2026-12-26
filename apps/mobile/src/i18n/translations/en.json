@@ -5717,6 +5717,7 @@
   "d373676784a91203": "closed",
   "24b2406e0c651daa": "merged",
   "4dd0ee6dfdf759be": "Switch model",
+  "1a96c85a5567e3d4": "Open your J3 Code Wrapped 2026",
   "d081e3732b61a373": "Add a key or password, kept out of chat",
   "7622fc5f36567f48": "Ask a side question in a new side chat",
   "fc03ea4f0b8998b7": "Same as /side",
@@ -23612,7 +23613,6 @@
   "c28d4acb59f3bc45": "messages queued to send",
   "c222cb94d9e147e5": "regenerating title",
   "2dc9aa6d357cd5bd": "Remove queued message",
-  "55bc2646699f71dc": "Open your T3 Code Wrapped 2026",
   "8354df41546ca2a0": [
     [
       "term",
@@ -23700,11 +23700,11 @@
   "a4620bf76d66be52": "Allow",
   "25c7d7571a5d3ccf": "Don't allow",
   "f1a98f131e72cfba": "offline",
-  "e0bdd7d225eadf12": "update T3 Code there",
+  "4cf0aa044004e2e4": "update J3 Code there",
   "f9c3c5c2df1da30a": "no access to its history",
   "376bf97e90a3413a": "could not be read",
   "06b0c3184aa87b71": "Not enough prompts.",
-  "6435d34594e34906": "Your year in T3 Code.",
+  "97c8a4cddf56f948": "Your year in J3 Code.",
   "08f25beb431e8577": "Connect devices",
   "47977483ea9844e9": "Start anyway",
   "847083a597d11acd": "Connect all",
@@ -23961,7 +23961,7 @@
     ]
   ],
   "c91c0d0d26e881d1": "Not enough prompts.",
-  "e1b3ecf86793b1be": "Your year in T3 Code.",
+  "2f06c50597890500": "Your year in J3 Code.",
   "c404674ac931b4cd": "Connecting…",
   "90f46dbf8782cfde": "Connect",
   "1787dd2b8d4ac56f": "Connect devices",

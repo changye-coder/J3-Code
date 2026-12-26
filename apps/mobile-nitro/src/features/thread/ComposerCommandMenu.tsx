@@ -408,7 +408,7 @@ function slashItems(input: {
     });
   };
   // Like /model, /wrapped and /secret work anywhere in a message.
-  addLocal("wrapped", "/wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
+  addLocal("wrapped", "/wrapped", resolve(msg("Open your J3 Code Wrapped 2026")));
   if (input.offersSecret) {
     addLocal("secret", "/secret", resolve(msg("Add a key or password, kept out of chat")));
   }
