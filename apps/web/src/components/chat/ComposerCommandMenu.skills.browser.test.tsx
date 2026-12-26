@@ -1,16 +1,11 @@
 import { EMPTY_COMPOSER_SKILLS_STATE } from "@t3tools/client-runtime/state/composer-skills";
-import {
-  EnvironmentId,
-  ProjectCreateSkillError,
-  ProjectDeleteSkillError,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ScopedThreadRef,
-  ThreadId,
-  type ServerProviderSkill,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ProjectCreateSkillError, ProjectDeleteSkillError } from "@t3tools/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -22,7 +17,7 @@ import {
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import { leadingBoundary } from "../../lib/composerContextReferences";
+import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ComposerCommandMenu, type ComposerCommandItem } from "./ComposerCommandMenu";
 import { skillInstructionsOpener } from "./SkillInlineText";
 import { SkillManagerDialog, type SkillManagerTab } from "./SkillManagerDialog";
@@ -293,6 +288,8 @@ function SkillComposerHarness(props: {
     threadPullRequests: undefined,
     sideChatAvailable: false,
     sideChatDisabledReason: null,
+    forkAvailable: false,
+    secretAvailable: false,
     freshSessionAvailable: false,
     compactSlashCommandAvailable: false,
     selectedProvider: providerDriver,
@@ -339,11 +336,14 @@ function SkillComposerHarness(props: {
     setPrompt(replaceTextRange(prompt, expandedCursor, rangeEnd, `${boundary}${replacement}`).text);
   };
 
+  const composerFormRef = useRef<HTMLFormElement | null>(null);
+
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
       {trigger ? (
         <ComposerCommandMenu
           listId="skills-test-list"
+          composerFormRef={composerFormRef}
           items={items}
           resolvedTheme="light"
           isLoading={isLoading}
@@ -354,6 +354,7 @@ function SkillComposerHarness(props: {
           onHighlightedItemChange={setActiveItemId}
           onSelect={handleSelect}
           onManageSkills={(initialTab = "list") => setManager({ open: true, tab: initialTab })}
+          onDismiss={() => {}}
         />
       ) : null}
 

@@ -9,7 +9,7 @@ import {
   sanitizeComposerCustomCommandsState,
   upsertCustomCommandInState,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { randomUUID, t3Platform } from "../platform/native.ts";
 import { appAtomRegistry } from "./registry.ts";

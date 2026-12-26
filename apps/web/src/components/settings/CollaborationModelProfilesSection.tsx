@@ -1,13 +1,12 @@
 import {
   CollaborationModelProfileCostTier,
   CollaborationModelProfileTier,
-  isManagedSettingPath,
   type CollaborationModelProfile,
   type CollaborationModelProfiles,
-  type EnvironmentId,
-  type ManagedPolicySummary,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ServerProviderModel } from "@t3tools/contracts/server";
 import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";

@@ -4,15 +4,16 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
+import { msg } from "gt-i18n";
 
 import * as Electron from "electron";
-import { msg } from "gt-i18n";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -34,12 +35,12 @@ export const make = Effect.gen(function* () {
   const state = yield* DesktopState.DesktopState;
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const electronApp = yield* ElectronApp.ElectronApp;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const context = yield* Effect.context<never>();
   const runPromise = Effect.runPromiseWith(context);
   const configureMutex = yield* Semaphore.make(1);
   let tray: Electron.Tray | null = null;
-  let unsubscribeLocaleChange: (() => void) | null = null;
 
   const activate = () => {
     void runPromise(
@@ -49,41 +50,40 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const buildContextMenu = () =>
-    Electron.Menu.buildFromTemplate([
-      {
-        label: m(msg`Open ${{ appName: environment.displayName }}`),
-        click: activate,
-      },
-      { type: "separator" },
-      {
-        label: m(msg`Quit ${{ appName: environment.displayName }}`),
-        click: () => {
-          void runPromise(electronApp.quit);
+  const applyContextMenu = (target: Electron.Tray) => {
+    target.setContextMenu(
+      Electron.Menu.buildFromTemplate([
+        { label: m(msg`Open ${{ appName: environment.displayName }}`), click: activate },
+        { type: "separator" },
+        {
+          label: m(msg`Quit ${{ appName: environment.displayName }}`),
+          click: () => {
+            void runPromise(electronApp.quit);
+          },
         },
-      },
-    ]);
-
-  const refreshContextMenu = () => {
-    if (tray === null) return;
-    try {
-      tray.setContextMenu(buildContextMenu());
-    } catch (cause) {
-      void runPromise(logWarning("failed to refresh the system tray menu", { cause }));
-    }
+      ]),
+    );
   };
 
+  const unsubscribeLocaleChange = onLocaleChange(() => {
+    if (tray === null) return;
+    try {
+      applyContextMenu(tray);
+    } catch (error) {
+      void runPromise(logWarning("failed to refresh the tray menu for locale change", { error }));
+    }
+  });
+
   const destroyTray = Effect.sync(() => {
-    const previousUnsubscribe = unsubscribeLocaleChange;
-    unsubscribeLocaleChange = null;
-    previousUnsubscribe?.();
     const previous = tray;
     tray = null;
     previous?.destroy();
   });
 
   yield* Effect.addFinalizer(() =>
-    Ref.set(state.closeToTray, false).pipe(Effect.andThen(destroyTray)),
+    Effect.sync(() => {
+      unsubscribeLocaleChange();
+    }).pipe(Effect.andThen(Ref.set(state.closeToTray, false)), Effect.andThen(destroyTray)),
   );
 
   const applyEnabled = Effect.gen(function* () {
@@ -107,9 +107,8 @@ export const make = Effect.gen(function* () {
     }
     tray = created;
     tray.setToolTip(environment.displayName);
-    tray.setContextMenu(buildContextMenu());
+    applyContextMenu(tray);
     tray.on("click", activate);
-    unsubscribeLocaleChange = onLocaleChange(refreshContextMenu);
     yield* Ref.set(state.closeToTray, true);
   }).pipe(
     Effect.catchCause((cause) =>
@@ -130,15 +129,27 @@ export const make = Effect.gen(function* () {
     if (tray === null) return;
     yield* Ref.set(state.closeToTray, false);
     yield* destroyTray;
+    const mainWindow = yield* electronWindow.currentMainOrFirst;
+    if (
+      Option.isSome(mainWindow) &&
+      !mainWindow.value.isDestroyed() &&
+      !mainWindow.value.isVisible()
+    ) {
+      yield* desktopWindow.activate.pipe(
+        Effect.catchCause((cause) =>
+          logWarning("failed to reveal the hidden desktop window", { cause }),
+        ),
+      );
+    }
   });
 
   return DesktopTray.of({
     initialize: clientSettings.get.pipe(
       Effect.flatMap((stored) =>
-        Option.isSome(stored) && stored.value.keepRunningInTray
-          ? configureMutex.withPermits(1)(applyEnabled)
-          : Effect.void,
+        Option.isSome(stored) && stored.value.keepRunningInTray ? applyEnabled : Effect.void,
       ),
+      // Covers the read too, so a toggle made meanwhile is applied after it, not overwritten.
+      configureMutex.withPermits(1),
       Effect.catch((error) =>
         logWarning("could not read client settings for the tray toggle", {
           message: error.message,

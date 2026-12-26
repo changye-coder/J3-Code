@@ -1,17 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  BotId,
-  CollaborationBotProfile,
-  CommandId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadShell,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId, CollaborationBotProfile } from "@t3tools/contracts/bot";
+import type { OrchestrationV2ServerCommand, OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -130,6 +123,7 @@ const makeFoldersLayer = (state: FakeThreadState) =>
     ManagedProjectFolders.ManagedProjectFolders.of({
       scratchRoot: Effect.succeedNone,
       settledScratchRoot: Effect.succeedNone,
+      relocateScratchProject: Effect.void,
       ensureScratchProject: Effect.gen(function* () {
         state.ensureScratchCalls++;
         if (state.ensureStarted !== undefined) {

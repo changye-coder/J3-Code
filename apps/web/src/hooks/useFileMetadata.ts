@@ -1,10 +1,10 @@
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  AuthFilesystemReadScope,
   FILESYSTEM_METADATA_PATH_MAX_LENGTH,
-  type EnvironmentId,
   type FilesystemEntryMetadata,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/filesystem";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
 import {
   joinPath,
@@ -19,7 +19,7 @@ import {
   normalizeFileMetadataPath,
 } from "@t3tools/shared/path";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useContext } from "react";
 
 import { useEnvironmentScope } from "../state/session";

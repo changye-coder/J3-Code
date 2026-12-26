@@ -1,10 +1,11 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   VcsListRefsInput,
   VcsListRefsResult,
   VcsRef as ContractVcsRef,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/git";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 export interface VcsRefTarget {
   readonly environmentId: EnvironmentId | null;

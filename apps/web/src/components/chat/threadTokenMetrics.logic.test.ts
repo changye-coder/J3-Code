@@ -1,18 +1,7 @@
-import {
-  MessageId,
-  NodeId,
-  PlanId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  ProviderTurnId,
-  TurnItemId,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type TurnTokenUsage,
-} from "@t3tools/contracts";
+import { MessageId, NodeId, PlanId, ProviderThreadId, ProviderTurnId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ThreadProjection, OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

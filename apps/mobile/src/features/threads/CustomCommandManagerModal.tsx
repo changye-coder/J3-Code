@@ -15,7 +15,8 @@ import {
   syncCustomCommandParameters,
   validateCustomCommandDraft,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
-import type { EnvironmentId, ServerProviderSlashCommand } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Switch, TextInput, View } from "react-native";

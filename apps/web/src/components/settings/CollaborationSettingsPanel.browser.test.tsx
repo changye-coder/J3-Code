@@ -2,14 +2,15 @@
   type BotId,
   type CollaborationBotProfile,
   type CollaborationBots,
+} from "@t3tools/contracts/bot";
+import {
   type CollaborationModelProfiles,
   DEFAULT_UNIFIED_SETTINGS,
-  EnvironmentId,
-  type ManagedPolicySummary,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";

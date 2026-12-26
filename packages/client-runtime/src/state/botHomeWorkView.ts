@@ -1,13 +1,7 @@
-import type {
-  BotId,
-  CollaborationBotProfile,
-  CollaborationBots,
-  EnvironmentId,
-  OrchestrationProjectShell,
-  OrchestrationV2ThreadShell,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotId, CollaborationBotProfile, CollaborationBots } from "@t3tools/contracts/bot";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 
 import { isScratchProject } from "./projects.ts";
 import { presentThreadShell } from "./shell.ts";

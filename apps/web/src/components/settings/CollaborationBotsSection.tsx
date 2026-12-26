@@ -5,7 +5,6 @@ import {
   BOT_MEMORY_MAX_CHARS,
   BOT_PROJECT_MEMORY_MAX_CHARS,
   BOT_SOUL_MAX_CHARS,
-  isManagedSettingPath,
   isValidBotBadgeText,
   MAX_COLLABORATION_BOTS,
   type BotAvatarConfig,
@@ -18,11 +17,10 @@ import {
   type BotRoleKind,
   type CollaborationBotProfile,
   type CollaborationBots,
-  type EnvironmentId,
-  type ManagedPolicySummary,
-  type ModelSelection,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/bot";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   BOT_MODEL_TEMPERAMENT_HINTS,
   BOT_ROLE_TEMPLATES,

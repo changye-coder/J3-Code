@@ -8,7 +8,9 @@ import {
   type CollaborationFlow,
   type CollaborationFlowDispatch as Dispatch,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
-import type { EnvironmentId, ScopedThreadRef, ServerProvider, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, HistoryIcon, PauseIcon, PlayIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, useLayoutEffect, type CSSProperties } from "react";

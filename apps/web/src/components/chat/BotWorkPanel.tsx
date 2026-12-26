@@ -3,13 +3,9 @@ import {
   mergeBotWorkArchivedItems,
   type BotWorkItem,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
-import type {
-  BotRoleKind,
-  CollaborationBotProfile,
-  EnvironmentId,
-  ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotRoleKind, CollaborationBotProfile } from "@t3tools/contracts/bot";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {

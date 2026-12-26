@@ -6,7 +6,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { BotId, CollaborationBotProfile, UnifiedSettings } from "@t3tools/contracts";
+import type { BotId, CollaborationBotProfile } from "@t3tools/contracts/bot";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";

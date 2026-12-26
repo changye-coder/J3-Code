@@ -1,9 +1,5 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type BotId,
-  type CollaborationBotProfile,
-} from "@t3tools/contracts";
+import type { BotId, CollaborationBotProfile } from "@t3tools/contracts/bot";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

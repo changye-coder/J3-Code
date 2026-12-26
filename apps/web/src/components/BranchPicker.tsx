@@ -1,5 +1,6 @@
 import { useLegendListRef } from "~/hooks/useLegendListRef";
-import { trimAsciiWhitespace, type VcsRef } from "@t3tools/contracts";
+import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
+import type { VcsRef } from "@t3tools/contracts/git";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -151,6 +152,8 @@ export function BranchPicker({
       {children}
       <ComboboxPopup {...popupProps}>
         <ComboboxSearchInput
+          dir="ltr"
+          pending={isLoadingRefs || isFetchingNextPage}
           placeholder={gt`Search refs...`}
           value={query}
           onChange={(event) => {
@@ -172,7 +175,9 @@ export function BranchPicker({
           }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {!isLoadingRefs && rows.length === 0 ? (
+          {isLoadingRefs ? (
+            <ComboboxEmpty>{gt`Loading refs...`}</ComboboxEmpty>
+          ) : rows.length === 0 ? (
             <ComboboxEmpty>
               <T>No refs found.</T>
             </ComboboxEmpty>
@@ -305,7 +310,11 @@ export function BranchPicker({
             />
           ) : null}
           {notice ? <ComboboxStatus>{notice}</ComboboxStatus> : null}
-          {statusText ? <ComboboxStatus>{statusText}</ComboboxStatus> : null}
+          {isFetchingNextPage ? (
+            <ComboboxStatus>{gt`Loading more refs...`}</ComboboxStatus>
+          ) : statusText ? (
+            <ComboboxStatus>{statusText}</ComboboxStatus>
+          ) : null}
         </div>
       </ComboboxPopup>
     </Combobox>

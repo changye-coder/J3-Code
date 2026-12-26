@@ -2,12 +2,9 @@ import {
   hasCollaboratorBotIdentity,
   type CollaboratorIdentity as CollaboratorIdentityModel,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
-import type {
-  EnvironmentId,
-  OrchestrationV2RemoteTaskChild,
-  OrchestrationV2TurnItemStatus,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2RemoteTaskChild, OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useGT } from "gt-react";
 import { BotIcon } from "lucide-react";
 import type { ReactNode } from "react";

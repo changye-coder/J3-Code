@@ -3,12 +3,8 @@ import {
   deriveBotWorkPanelView,
   type BotWorkItem,
 } from "@t3tools/client-runtime/state/bot-home-work-view";
-import type {
-  BotRoleKind,
-  CollaborationBotProfile,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotRoleKind, CollaborationBotProfile } from "@t3tools/contracts/bot";
 import { resolveBotAutoBadges } from "@t3tools/shared/botAvatars";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";

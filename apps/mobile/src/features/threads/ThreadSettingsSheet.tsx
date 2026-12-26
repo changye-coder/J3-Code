@@ -7,12 +7,15 @@ import { T, msg, useGT, useLocale, useMessages, plural, part } from "gt-react-na
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import {
-  AuthSettingsWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  isManagedSettingPath,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotAvatarConfig, BotId, BotModelBinding } from "@t3tools/contracts/bot";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import { resolveBotAutoBadges } from "@t3tools/shared/botAvatars";
 import {
   modelFavoriteChanges,
@@ -20,19 +23,6 @@ import {
   resolveModelFavoriteSlug,
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
-import type {
-  BotAvatarConfig,
-  BotId,
-  BotModelBinding,
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ProviderOptionDescriptor,
-  ProviderOptionSelection,
-  RuntimeMode,
-  ServerSettings,
-  ThreadId,
-} from "@t3tools/contracts";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -43,7 +33,7 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "expo-haptics";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   createContext,
   use,
@@ -1371,6 +1361,7 @@ function ModelRail() {
                       iconUrl={model.providerIconUrl}
                       displayName={model.providerLabel}
                       accentColor={model.providerBadge?.accentColor}
+                      badgeText={model.providerBadge.initials}
                       showBadge
                       surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
                       size={24}
@@ -1479,7 +1470,7 @@ function ThreadSettingsMainContent(props: {
       })
       .then((result) => {
         setIsRefreshingProviders(false);
-        const error = providerCatalogRefreshError(result);
+        const error = providerCatalogRefreshError(result, m);
         if (error) Dialog.alert(gt`Could not refresh models`, error);
       });
   };
@@ -1684,7 +1675,7 @@ function ThreadSettingsModelsScreen() {
         }
         hideBottomBorder
       />
-      <ScreenContent surface="screen">
+      <ScreenContent surface="screen" avoidsKeyboard>
         <ThreadSettingsMainContent
           topInset={Math.max(searchToolbarInset ? 12 : 0, overlap)}
           bottomInset={insets.bottom}
@@ -1715,6 +1706,7 @@ export function ThreadSettingsPickerScreen(props: ThreadSettingsSessionProps) {
 export function ExistingThreadSettingsRouteScreen({
   route,
 }: StaticScreenProps<ExistingThreadSettingsRouteParams>) {
+  const m = useMessages();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   // Reads the same environmentId/threadId params as the Thread route beneath it.
   const { selectedThread, selectedThreadDetailRef, selectedEnvironmentRuntime } =
@@ -1783,7 +1775,7 @@ export function ExistingThreadSettingsRouteScreen({
     selectedThread.projectId,
   );
   const updateModelSelection = (selection: ModelSelection) =>
-    selectThreadModel(route.params, selection);
+    selectThreadModel(route.params, selection, m);
 
   return (
     <ThreadSettingsPickerScreen
@@ -1802,14 +1794,10 @@ export function ExistingThreadSettingsRouteScreen({
         : {
             onSelectBot: (bot: ThreadSettingsBotPickerEntry) => {
               if (bot.modelSelection) {
-                rememberModelOptions(
-                  bot.modelSelection.instanceId,
-                  bot.modelSelection.model,
-                  bot.modelSelection.options ?? [],
-                );
-                selectThreadBot(route.params, bot.id, bot.modelSelection);
+                rememberModelOptions(bot.modelSelection);
+                selectThreadBot(route.params, bot.id, m, bot.modelSelection);
               } else {
-                selectThreadBot(route.params, bot.id);
+                selectThreadBot(route.params, bot.id, m);
               }
             },
           })}
@@ -1819,7 +1807,7 @@ export function ExistingThreadSettingsRouteScreen({
       onSelectModel={(option) => {
         if (botIdentityLocked) return;
         const selection = withStoredThreadModelOptions(option, selectedThread.modelSelection);
-        rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+        rememberModelOptions(selection);
         if (isQueuedEdit) {
           if (
             queuedEditLockSelection &&
@@ -1832,15 +1820,16 @@ export function ExistingThreadSettingsRouteScreen({
           return;
         }
         if (selectedThread.botId != null) {
-          selectThreadBot(route.params, null, selection);
+          selectThreadBot(route.params, null, m, selection);
           return;
         }
         updateModelSelection(selection);
       }}
       restoreSelection={withRememberedModelOptions}
       onUpdateOptionSelections={(options) => {
-        rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
-        updateModelSelection({ ...modelSelection, options });
+        const selection = { ...modelSelection, options };
+        rememberModelOptions(selection);
+        updateModelSelection(selection);
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}

@@ -1,4 +1,4 @@
-import type { CollaborationConfirmationPolicy } from "@t3tools/contracts";
+import type { CollaborationConfirmationPolicy } from "@t3tools/contracts/providerPolicy";
 import { msg, type Msg } from "gt-react-native";
 
 export const COLLABORATION_POLICY_COPY = {

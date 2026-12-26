@@ -1,17 +1,8 @@
-import {
-  BotHomeThreadError,
-  type BotHomeThreadErrorReason,
-  type BotOpenHomeThreadInput,
-  type BotOpenHomeThreadResult,
-  type BotResetHomeThreadInput,
-  type BotResetHomeThreadResult,
-  type CollaborationBotProfile,
-  type ModelSelection,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ServerSettings as ServerSettingsValue,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotHomeThreadError, type BotHomeThreadErrorReason, type BotOpenHomeThreadInput, type BotOpenHomeThreadResult, type BotResetHomeThreadInput, type BotResetHomeThreadResult, type CollaborationBotProfile } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -1,31 +1,24 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  CommandId,
-  type AntigravityConversationSummary,
-  type EnvironmentId,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { AntigravityConversationSummary } from "@t3tools/contracts/agentSessions";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { CommandId, type EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SearchIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { newProjectId } from "../../lib/utils";
 import { antigravitySessionsImport, antigravitySessionsList } from "../../state/agentSessions";
 import { readProjects, waitForProject } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTime } from "../../timestampFormat";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -199,7 +192,7 @@ function AntigravityImportDialogContent(props: {
       const error = squashAtomCommandFailure(result);
       setLoadError(
         error instanceof Error
-          ? (thrownErrorMessage(error, m) ?? error.message)
+          ? (thrownErrorMessage(error, messages) ?? error.message)
           : gt`Could not scan local Antigravity conversations.`,
       );
     }
@@ -395,7 +388,7 @@ function AntigravityImportDialogContent(props: {
             if (firstError === undefined) {
               firstError =
                 error instanceof Error
-                  ? (thrownErrorMessage(error, m) ?? error.message)
+                  ? (thrownErrorMessage(error, messages) ?? error.message)
                   : gt`Could not create project for workspace folder.`;
             }
           }
@@ -424,7 +417,7 @@ function AntigravityImportDialogContent(props: {
             const error = squashAtomCommandFailure(result);
             firstError =
               error instanceof Error
-                ? (thrownErrorMessage(error, m) ?? error.message)
+                ? (thrownErrorMessage(error, messages) ?? error.message)
                 : gt`The import request failed.`;
           }
           continue;
@@ -730,13 +723,7 @@ function AntigravityImportDialogContent(props: {
                 const key = selectionKey(conversation);
                 const isImported = conversation.importedThreadId !== null;
                 const checked = isImported || selectedKeys.has(key);
-                const relative = formatRelativeTime(conversation.updatedAt, undefined, messages);
-                const ageLabel =
-                  relative === null
-                    ? ""
-                    : relative.suffix === null
-                      ? gt({ context: "relative time" })`now`
-                      : relative.value;
+                const ageLabel = formatCompactRelativeTime(conversation.updatedAt, messages);
                 const matchesSelectedProject =
                   activeProject !== null &&
                   conversationMatchesProject(conversation.workspacePath, activeProject);
