@@ -80,6 +80,7 @@ const modelDefinitions = vi.hoisted(() => [
   },
 ]);
 vi.mock("./native.ts", () => ({
+  isNativeSpeechRuntimeInstalled: () => true,
   loadNativeSpeechModel: loadNative,
   listNativeSpeechGpuDevices: vi.fn(async () => [{ id: '["vulkan","gpu-1"]', name: "Test GPU" }]),
 }));

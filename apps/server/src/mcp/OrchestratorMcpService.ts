@@ -4012,7 +4012,11 @@ const make = Effect.gen(function* () {
       if (resumed && (resumed.botId ?? null) !== (requestedBot ?? null))
         return yield* failure("invalid_request", "Worker Bot identity mismatch.");
       let botSelection: ModelSelection | undefined = resumed ? undefined : (fixed ?? undefined);
-      if (bot?.modelBinding === "auto" && botConfig && !resumed && !input.target) {
+      const hasExplicitModelTarget =
+        input.target?.providerInstanceId !== undefined ||
+        input.target?.driverKind !== undefined ||
+        input.target?.model !== undefined;
+      if (bot?.modelBinding === "auto" && botConfig && !resumed && !hasExplicitModelTarget) {
         const registered = yield* loadOrchestrationCapableInstanceIds();
         const nowMs = yield* Clock.currentTimeMillis;
         const task = [input.task, input.specialty, input.role].join(" ").toLowerCase();

@@ -1012,6 +1012,12 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/browser-secret",
   "!apps/desktop/prod-resources/browser-secret/**/*",
+  "!apps/desktop/prod-resources/resource-monitor",
+  "!apps/desktop/prod-resources/resource-monitor/**/*",
+  "!apps/desktop/prod-resources/kde-capture",
+  "!apps/desktop/prod-resources/kde-capture/**/*",
+  "!apps/desktop/prod-resources/hyprland-capture",
+  "!apps/desktop/prod-resources/hyprland-capture/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
   "!apps/desktop/prod-resources/windows-server",
@@ -1636,6 +1642,20 @@ const stageClerkPasskeyNativeBinaries = Effect.fn("stageClerkPasskeyNativeBinari
   }
 });
 
+const LOCAL_SPEECH_RUNTIME_PACKAGES = new Set(["onnxruntime-node", "transcribe-cpp"]);
+
+function stripExcludedLocalSpeechDependencies(
+  dependencies: Record<string, string>,
+  bundleLocalSpeech: boolean,
+): Record<string, string> {
+  if (bundleLocalSpeech) return dependencies;
+  return Object.fromEntries(
+    Object.entries(dependencies).filter(
+      ([name]) => !LOCAL_SPEECH_RUNTIME_PACKAGES.has(name) && !name.startsWith("@transcribe-cpp/"),
+    ),
+  );
+}
+
 // ONNX ships every native binding in one package. Smart unpack would put foreign ELF files
 // next to the Linux app, and signing would pick up other architectures on macOS and Windows.
 export const pruneOnnxBindings = Effect.fn("pruneOnnxBindings")(function* (
@@ -1645,9 +1665,13 @@ export const pruneOnnxBindings = Effect.fn("pruneOnnxBindings")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const onnxDir = path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6");
+  if (!(yield* fs.exists(onnxDir))) {
+    return;
+  }
   const bin = yield* assertStagedPathWithinStageDir(
     stageDir,
-    path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6"),
+    onnxDir,
     "prune onnxruntime-node bindings",
   );
   const { os, cpu } = createStageWorkspaceConfig({ platform, arch }).supportedArchitectures;
@@ -2907,6 +2931,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
+    compression: "maximum",
     productName: resolveDesktopProductName(version),
     artifactName: "J3-Code-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
@@ -3932,8 +3957,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         cause,
       }),
   });
-  const resolvedServerRuntimeExternalDependencies = selectCliRuntimeExternalDependencies(
-    resolvedServerDependencies,
+  const bundleLocalSpeech =
+    Option.getOrUndefined(
+      yield* Config.option(Config.String("T3CODE_BUNDLE_LOCAL_SPEECH")),
+    )?.trim() === "1";
+  const resolvedServerRuntimeExternalDependencies = stripExcludedLocalSpeechDependencies(
+    selectCliRuntimeExternalDependencies(resolvedServerDependencies),
+    bundleLocalSpeech,
   );
   const resolvedDesktopRuntimeDependencies = yield* Effect.try({
     try: () => resolveDesktopRuntimeDependencies(desktopPackageJson.dependencies, workspaceCatalog),
@@ -4156,7 +4186,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     );
   }
 
-  const stageDependencies =
+  const stageDependencies = stripExcludedLocalSpeechDependencies(
     options.platform === "win"
       ? { ...resolvedDesktopRuntimeDependencies }
       : resolveMergedStageDependencies({
@@ -4165,7 +4195,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
           desktopDependencies: resolvedDesktopRuntimeDependencies,
           arch: options.arch,
           fffNodeVersion: serverPackageJson.dependencies["@ff-labs/fff-node"],
-        });
+        }),
+    bundleLocalSpeech,
+  );
   const stagePatchedDependencies = createStagePatchedDependencies(
     workspacePatchedDependencies,
     stageDependencies,
@@ -4186,7 +4218,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     description:
       "J3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
+    homepage: "https://github.com/changye-coder/J3-Code",
     author: "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(

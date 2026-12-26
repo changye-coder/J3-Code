@@ -248,6 +248,7 @@ export const probeCustomApiModels = Effect.fn("CustomApiModelProbe.probe")(funct
         const response = await fetcher(url, {
           method: "GET",
           headers,
+          redirect: "error",
           signal: AbortSignal.any([signal, AbortSignal.timeout(perRequestTimeoutMs)]),
         });
         const text = await readBoundedResponseText(response, MAX_PROBE_RESPONSE_BYTES);

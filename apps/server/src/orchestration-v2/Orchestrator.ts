@@ -1973,6 +1973,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   >();
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
+  const botHomeLocks = yield* KeyedLock.make<string>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
   const runtimeModeCeiling: RuntimeModeCeiling | undefined =
@@ -4871,6 +4872,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: "A Bot Home Chat must use the built-in scratch project.",
         });
+      }
+      const activeIndex = yield* projectionStore
+        .listActiveShellIndex()
+        .pipe(mapDispatchError(command));
+      const existingHomeThreadIds = activeIndex
+        .filter((entry) => entry.botHomeChat === true)
+        .map((entry) => entry.id);
+      if (existingHomeThreadIds.length > 0) {
+        const hasDuplicateHome = (yield* projectionStore
+          .getShellSnapshot({ location: "active", threadIds: existingHomeThreadIds })
+          .pipe(mapDispatchError(command))).threads.some(
+          (candidate) =>
+            candidate.botHomeChat === true &&
+            candidate.botId === command.botId &&
+            candidate.archivedAt === null &&
+            candidate.deletedAt === null,
+        );
+        if (hasDuplicateHome) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "This Bot already has an active Home Chat.",
+          });
+        }
       }
     }
 
@@ -20058,6 +20083,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatch,
       );
     }
+    if (command.type === "thread.create" && command.botHomeChat === true && command.botId != null) {
+      return yield* botHomeLocks.withLock(command.botId, dispatch);
+    }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
@@ -20092,9 +20120,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         ),
       );
+      const unarchiveBotId =
+        command.type === "thread.unarchive"
+          ? yield* findThread(command.threadId).pipe(
+              Effect.map((found) =>
+                found?.botHomeChat === true && found.botId != null ? found.botId : undefined,
+              ),
+            )
+          : undefined;
+      const lockedCascade =
+        unarchiveBotId !== undefined ? botHomeLocks.withLock(unarchiveBotId, cascade) : cascade;
       return yield* command.type === "thread.delete"
-        ? threadDispatch.withDeletionLock(cascade)
-        : cascade;
+        ? threadDispatch.withDeletionLock(lockedCascade)
+        : lockedCascade;
     }
     // Taken before the lineage read, so a message whose read yields keeps its
     // place ahead of later messages to the same thread.

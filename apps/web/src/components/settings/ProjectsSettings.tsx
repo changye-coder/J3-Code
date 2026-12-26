@@ -1,5 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FolderOpenIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
@@ -7,6 +11,8 @@ import { lazy, Suspense, useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useProjects } from "../../state/entities";
+import { useEnvironmentProviders } from "../../state/environments";
+import { useEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { PageEmptyState } from "../PageEmptyState";
 import { Button } from "../ui/button";
@@ -103,9 +109,24 @@ function ImportProjectsSection() {
   const gt = useGT();
   const router = useRouter();
   const projects = useProjects();
+  const providersByEnv = useEnvironmentProviders();
   const [antigravityDialogOpen, setAntigravityDialogOpen] = useState(false);
   const { environment, scope } = useSettingsScope();
+  const canReadAntigravity = useEnvironmentScope(
+    environment?.environmentId ?? null,
+    AuthOrchestrationReadScope,
+  );
+  const canOperateAntigravity = useEnvironmentScope(
+    environment?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   if (!environment) return null;
+  const hasAntigravityProvider =
+    providersByEnv
+      .get(environment.environmentId)
+      ?.some((provider) => provider.driver === "antigravity") ?? false;
+  const canImportAntigravity =
+    hasAntigravityProvider && canReadAntigravity && canOperateAntigravity;
   const environmentProjects = projects
     .filter((project) => project.environmentId === environment.environmentId)
     .map((project) => ({
@@ -122,14 +143,16 @@ function ImportProjectsSection() {
         description={<span dir={textDirection(environment.label)}>{environment.label}</span>}
         control={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setAntigravityDialogOpen(true)}
-            >
-              <T>Import Antigravity</T>
-            </Button>
+            {canImportAntigravity ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setAntigravityDialogOpen(true)}
+              >
+                <T>Import Antigravity</T>
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"

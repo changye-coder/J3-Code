@@ -1781,8 +1781,11 @@ export const make = Effect.gen(function* () {
   const discoverCodexTranscripts = Effect.fn("AgentSessionScanner.discoverCodexTranscripts")(
     function* (homePath: string, providerInstanceId: ProviderInstanceId, operationBudget: number) {
       const sessionsDir = path.join(homePath, "sessions");
+      const archivedSessionsDir = path.join(homePath, "archived_sessions");
 
       const transcripts: Array<TranscriptCandidate> = [];
+      const seenRolloutKeys = new Set<string>();
+      const seenSessionThreadIds = new Set<string>();
       let operationsRemaining = operationBudget;
       let truncated = false;
       const readDirectory = (directory: string) => {
@@ -1793,6 +1796,49 @@ export const make = Effect.gen(function* () {
         operationsRemaining -= 1;
         return listDirectory(directory);
       };
+      const collectRolloutFile = Effect.fnUntraced(function* (
+        directory: string,
+        entry: string,
+        fromArchived: boolean,
+      ) {
+        if (
+          !entry.startsWith("rollout-") ||
+          !(entry.endsWith(".jsonl") || isCompressedTranscript(entry))
+        ) {
+          return;
+        }
+        const filePath = path.join(directory, entry);
+        const match = CODEX_ROLLOUT_ID_PATTERN.exec(filePath);
+        const threadId = match?.[1];
+        const rolloutKey = threadId === undefined ? undefined : `${threadId}_${match?.[2] ?? ""}`;
+        if (rolloutKey !== undefined && seenRolloutKeys.has(rolloutKey)) {
+          return;
+        }
+        if (fromArchived && threadId !== undefined && seenSessionThreadIds.has(threadId)) {
+          return;
+        }
+        if (operationsRemaining <= 0) {
+          truncated = true;
+          return;
+        }
+        operationsRemaining -= 1;
+        const stats = yield* statOption(filePath);
+        if (
+          Option.isSome(stats) &&
+          stats.value.type === "File" &&
+          Option.isSome(stats.value.mtime)
+        ) {
+          if (rolloutKey !== undefined) seenRolloutKeys.add(rolloutKey);
+          if (!fromArchived && threadId !== undefined) seenSessionThreadIds.add(threadId);
+          transcripts.push({
+            filePath,
+            mtimeMs: stats.value.mtime.value.getTime(),
+            providerInstanceId,
+            homePath,
+            identity: transcriptIdentity(filePath, stats.value),
+          });
+        }
+      });
       for (const year of (yield* readDirectory(sessionsDir)).toSorted().toReversed()) {
         if (operationsRemaining <= 0) {
           truncated = true;
@@ -1814,34 +1860,22 @@ export const make = Effect.gen(function* () {
             }
             const directory = path.join(sessionsDir, year, month, day);
             for (const entry of (yield* readDirectory(directory)).toSorted().toReversed()) {
-              if (
-                !entry.startsWith("rollout-") ||
-                !(entry.endsWith(".jsonl") || isCompressedTranscript(entry))
-              ) {
-                continue;
-              }
               if (operationsRemaining <= 0) {
                 truncated = true;
                 break;
               }
-              const filePath = path.join(directory, entry);
-              operationsRemaining -= 1;
-              const stats = yield* statOption(filePath);
-              if (
-                Option.isSome(stats) &&
-                stats.value.type === "File" &&
-                Option.isSome(stats.value.mtime)
-              ) {
-                transcripts.push({
-                  filePath,
-                  mtimeMs: stats.value.mtime.value.getTime(),
-                  providerInstanceId,
-                  homePath,
-                  identity: transcriptIdentity(filePath, stats.value),
-                });
-              }
+              yield* collectRolloutFile(directory, entry, false);
             }
           }
+        }
+      }
+      if (operationsRemaining > 0) {
+        for (const entry of (yield* readDirectory(archivedSessionsDir)).toSorted().toReversed()) {
+          if (operationsRemaining <= 0) {
+            truncated = true;
+            break;
+          }
+          yield* collectRolloutFile(archivedSessionsDir, entry, true);
         }
       }
       const projectRoots = yield* readCodexProjectRoots(homePath);

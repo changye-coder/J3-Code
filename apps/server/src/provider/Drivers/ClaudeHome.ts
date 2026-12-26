@@ -1,7 +1,9 @@
 import type { ClaudeSettings, ProviderInstanceEnvironment } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import {
@@ -26,18 +28,31 @@ export const writeClaudeTempSettingsFile = Effect.fn("writeClaudeTempSettingsFil
 ): Effect.fn.Return<
   { readonly filePath: string; readonly cleanup: Effect.Effect<void> },
   never,
-  FileSystem.FileSystem
+  FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const json = yield* encodeSettingsJson(settings).pipe(Effect.orDie);
-  const filePath = yield* fileSystem
-    .makeTempFile({ prefix: "t3code-claude-settings-", suffix: ".json" })
+  const directory = yield* fileSystem
+    .makeTempDirectory({ prefix: "t3code-claude-settings-" })
     .pipe(Effect.orDie);
-  yield* fileSystem.chmod(filePath, 0o600).pipe(Effect.ignore);
-  yield* fileSystem.writeFileString(filePath, json).pipe(Effect.orDie);
+  const filePath = path.join(directory, "settings.json");
+  const removeDirectory = fileSystem
+    .remove(directory, { recursive: true, force: true })
+    .pipe(
+      Effect.retry({ schedule: Schedule.spaced(Duration.millis(50)), times: 3 }),
+      Effect.ignore,
+    );
+  yield* Effect.gen(function* () {
+    yield* fileSystem.writeFileString(filePath, json);
+    yield* fileSystem.chmod(filePath, 0o600).pipe(Effect.ignore);
+  }).pipe(
+    Effect.tapError(() => removeDirectory),
+    Effect.orDie,
+  );
   return {
     filePath,
-    cleanup: fileSystem.remove(filePath).pipe(Effect.ignore),
+    cleanup: removeDirectory,
   };
 });
 

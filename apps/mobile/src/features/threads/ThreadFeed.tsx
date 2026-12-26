@@ -4382,6 +4382,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     contentWidth,
     skills: props.skills,
     workflowOpening,
+    botChatAvatarSize: props.botChatAvatarSize,
+    botProvider: props.botProvider,
+    botProviderByRun,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
     if (headerMaterialVisibleRef.current === visible) {

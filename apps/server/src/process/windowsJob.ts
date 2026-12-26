@@ -101,8 +101,9 @@ const parentByPid = () => {
   if (snapshot === 0n || snapshot === -1n || snapshot === 0xffffffffffffffffn) return parents;
   try {
     let next = "Process32FirstW";
+    const entry = Buffer.alloc(PROCESS_ENTRY_SIZE);
     for (;;) {
-      const entry = Buffer.alloc(PROCESS_ENTRY_SIZE);
+      entry.fill(0);
       entry.writeUInt32LE(PROCESS_ENTRY_SIZE, 0);
       const read = callWithBuffers(next, snapshot, [entry])?.[0];
       if (read === undefined) return parents;

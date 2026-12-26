@@ -363,6 +363,23 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const MAX_TRACKED_THREADS = 2_000;
+  const setBoundedMapEntry = <K, V>(map: Map<K, V>, key: K, value: V) => {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > MAX_TRACKED_THREADS) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+  };
+  const addBoundedSetEntry = <V>(set: Set<V>, value: V) => {
+    set.delete(value);
+    set.add(value);
+    if (set.size > MAX_TRACKED_THREADS) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) set.delete(oldest);
+    }
+  };
   // A shell merge or close sends no event, and the branch lookup caches an open pull request for
   // a minute, so these threads' next lookup reads the host fresh.
   const shellClosedThreads = new Set<ThreadId>();
@@ -1039,6 +1056,9 @@ export const make = Effect.gen(function* () {
         return cleanUpSettledThread(event.threadId).pipe(Effect.andThen(enqueueFullSweep()));
       case "thread.archived":
       case "thread.deleted":
+        settleActionRunAt.delete(event.threadId);
+        shellClosedThreads.delete(event.threadId);
+        completedRunIds.delete(event.threadId);
         return enqueueFullSweep();
       case "thread.pull-request-link-updated":
       case "thread.pull-request-synced":
@@ -1064,7 +1084,7 @@ export const make = Effect.gen(function* () {
             (definition) => definition.changeRequestCloseCommand?.test(item.input) === true,
           )
         ) {
-          shellClosedThreads.add(event.threadId);
+          addBoundedSetEntry(shellClosedThreads, event.threadId);
         }
         return !foreground && turnItemUpdateCanEndBackgroundWork(item)
           ? enqueueThread(event.threadId)
@@ -1076,7 +1096,7 @@ export const make = Effect.gen(function* () {
           : Effect.void;
       case "run.updated":
         if (event.payload.status === "completed") {
-          completedRunIds.set(event.threadId, event.payload.id);
+          setBoundedMapEntry(completedRunIds, event.threadId, event.payload.id);
         }
         return ["completed", "interrupted", "failed", "cancelled", "rolled_back"].includes(
           event.payload.status,

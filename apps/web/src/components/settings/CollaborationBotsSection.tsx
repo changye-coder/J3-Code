@@ -425,7 +425,12 @@ function TagListEditor(props: {
           placeholder={props.placeholder}
           onChange={(event) => props.onInputChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && canAdd) {
+            if (
+              event.key === "Enter" &&
+              !event.nativeEvent.isComposing &&
+              event.keyCode !== 229 &&
+              canAdd
+            ) {
               event.preventDefault();
               props.onAdd(props.inputValue.trim());
             }
@@ -654,6 +659,7 @@ function BotEditorDialog(props: {
   readonly canWrite: boolean;
   readonly onClose: () => void;
   readonly onSaved: () => void;
+  readonly onSavingChange?: ((saving: boolean) => void) | undefined;
 }) {
   const gt = useGT();
   const settings = useEnvironmentSettings(props.environmentId);
@@ -711,7 +717,16 @@ function BotEditorDialog(props: {
     globalMemory: false,
     projectMemory: false,
   }));
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  const setSaving = (next: boolean) => {
+    setSavingState(next);
+    props.onSavingChange?.(next);
+  };
+  const resetSavingOnUnmount = useEffectEvent(() => {
+    props.onSavingChange?.(false);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears parent dialog saving lock if editor unmounts mid-save
+  useEffect(() => () => resetSavingOnUnmount(), []);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -850,7 +865,8 @@ function BotEditorDialog(props: {
   const soulDisabled = !canEdit || saving || soulLoadState !== "loaded";
   const personalLocked = draft.memoryMode === "ephemeral" || !canEdit || saving;
   const globalMemoryDisabled = personalLocked || globalLoadState !== "loaded";
-  const projectMemoryDisabled = personalLocked || projectLoadState !== "loaded";
+  const projectMemoryDisabled =
+    personalLocked || projectLoadState !== "loaded" || memoryProjectId === null;
 
   const avatarConfig = avatarConfigFromDraft(draft);
   const modelSelection = draft.modelSelection;
@@ -1783,7 +1799,7 @@ function BotEditorDialog(props: {
         </form>
       </DialogPanel>
       <DialogFooter variant="bare">
-        <Button variant="outline" onClick={props.onClose}>
+        <Button variant="outline" disabled={saving} onClick={props.onClose}>
           <T>Cancel</T>
         </Button>
         <Button type="submit" form={formId} disabled={saveDisabled}>
@@ -1810,6 +1826,7 @@ export function CollaborationBotsSection(props: {
   );
   const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
   const [session, setSession] = useState<EditorSession | null>(null);
+  const [editorSaving, setEditorSaving] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<BotId | null>(null);
   const [sharedProjectId, setSharedProjectId] = useState<ProjectId | null>(null);
   const botsManagedLocked = isManagedSettingPath(props.managedPolicy, "collaboration.bots");
@@ -2076,7 +2093,7 @@ export function CollaborationBotsSection(props: {
       <Dialog
         open={session !== null}
         onOpenChange={(open) => {
-          if (!open) setSession(null);
+          if (!open && !editorSaving) setSession(null);
         }}
       >
         <DialogPopup className="max-w-3xl">
@@ -2095,8 +2112,14 @@ export function CollaborationBotsSection(props: {
               sharedProjectId={effectiveSharedProjectId}
               managedPolicy={props.managedPolicy}
               canWrite={session.kind === "edit" ? canWriteBot(session.botId) : canWriteSection}
-              onClose={() => setSession(null)}
-              onSaved={() => setSession(null)}
+              onSavingChange={setEditorSaving}
+              onClose={() => {
+                if (!editorSaving) setSession(null);
+              }}
+              onSaved={() => {
+                setEditorSaving(false);
+                setSession(null);
+              }}
             />
           )}
         </DialogPopup>

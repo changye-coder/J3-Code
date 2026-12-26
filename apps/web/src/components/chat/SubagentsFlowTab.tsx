@@ -295,7 +295,8 @@ function Beam({
 }) {
   const main = multi === undefined,
     width = main ? 3 : 1.75,
-    height = main ? 125 : multi ? 52 : 6;
+    height = main ? 125 : multi ? 52 : 6,
+    durationSec = main ? 4.4 : multi ? 2.3 : 1.6;
   const left = x - width / 2;
   const start = main ? "var(--coord) 65%" : "var(--coord) 68%";
   const end = main ? "var(--info) 90%" : "currentColor 42%";
@@ -343,7 +344,8 @@ function Beam({
           height={height}
           fill={`url(#${id})`}
           style={{
-            animationDuration: main ? "4.4s" : multi ? "2.3s" : "1.6s",
+            animationDuration: `${durationSec}s`,
+            animationTimingFunction: `steps(${Math.round(durationSec * 60)}, end)`,
             animationDelay: `-${main ? 1.3 : (index + 1) * 0.31}s`,
           }}
         />

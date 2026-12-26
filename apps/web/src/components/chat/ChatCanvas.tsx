@@ -53,12 +53,15 @@ export function ChatCanvas({
   composerOverlayElement,
   detailsCardTopInset = 0,
   rightPanelOpen,
+  maximizedAway = false,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "className" | "style" | "ref"> & {
   store: ChatCanvasStore;
   /** Beside the canvas, so it decides which remembered width the first layout uses. */
   rightPanelOpen: boolean;
+  /** Lets the floating composer position against the outer workspace while the right panel is maximized. */
+  maximizedAway?: boolean;
   /** The thread whose details card sits on the canvas; other threads' measurements are stale. */
   threadRef: ScopedThreadRef | null;
   /** The thread's mini player while it renders on this canvas. */
@@ -193,7 +196,11 @@ export function ChatCanvas({
         ref={elementRef}
         data-chat-canvas
         data-preview-overlaps-chat={layout.overlapsChat || undefined}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        className={
+          maximizedAway
+            ? "static flex min-h-0 min-w-0 flex-1 flex-col"
+            : "relative flex min-h-0 min-w-0 flex-1 flex-col"
+        }
         style={
           {
             "--chat-timeline-gutter": `${measurements.timelineGutter}px`,

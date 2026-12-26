@@ -173,12 +173,32 @@ export function useProjects(enabled = true): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(enabled ? environmentProjects.projectsAtom : EMPTY_PROJECTS_ATOM);
 }
 
+const serverConfigAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.map(environmentPresentations.serverConfigsAtom, (configs) => configs.get(environmentId)),
+);
+const UNDEFINED_SERVER_CONFIG_ATOM =
+  Atom.make<
+    ReturnType<typeof environmentPresentations.serverConfigsAtom.read> extends ReadonlyMap<
+      EnvironmentId,
+      infer V
+    >
+      ? V | undefined
+      : never
+  >(undefined);
+
 /**
  * Providers and host pressure are left out; read them with `useEnvironmentProviders()` and
  * `environmentHostPressureAtom`.
  */
 export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
+}
+
+/** Narrow single-environment selector so updates to other environments do not rerender callers. */
+export function useServerConfig(environmentId: EnvironmentId | null | undefined) {
+  return useAtomValue(
+    environmentId != null ? serverConfigAtomFamily(environmentId) : UNDEFINED_SERVER_CONFIG_ATOM,
+  );
 }
 
 export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
@@ -465,11 +485,7 @@ export function waitForThreadShellRemoval(
 }
 
 export function useEnvironmentSupportsServerBrowser(environmentId: EnvironmentId | null): boolean {
-  const configs = useServerConfigs();
-  return (
-    environmentId !== null &&
-    configs.get(environmentId)?.environment.capabilities.serverBrowser === true
-  );
+  return useServerConfig(environmentId)?.environment.capabilities.serverBrowser === true;
 }
 
 export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentId): boolean {

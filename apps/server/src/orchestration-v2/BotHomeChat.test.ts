@@ -430,14 +430,14 @@ it.effect("unarchiving another Home Chat demotes the restored transcript for the
       const service = yield* Orchestrator.OrchestratorV2;
       yield* service.dispatch(create);
       yield* service.dispatch({
-        ...create,
-        threadId: secondThreadId,
-        commandId: CommandId.make("create-second-home"),
-      });
-      yield* service.dispatch({
         type: "thread.archive",
         commandId: CommandId.make("archive-first"),
         threadId,
+      });
+      yield* service.dispatch({
+        ...create,
+        threadId: secondThreadId,
+        commandId: CommandId.make("create-second-home"),
       });
       yield* service.dispatch({
         type: "thread.unarchive",

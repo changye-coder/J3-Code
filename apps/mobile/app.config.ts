@@ -401,8 +401,13 @@ const config: ExpoConfig = {
         mode: APP_VARIANT === "development" ? "development" : "production",
       },
     ],
-    // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.
-    ["@clerk/expo", { theme: "./clerk-theme.json", appleSignIn: !isIosPersonalTeamBuild }],
+    // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement,
+    // and direct-only builds strip cloud auth completely.
+    ...(!isDirectOnlyBuild
+      ? ([
+          ["@clerk/expo", { theme: "./clerk-theme.json", appleSignIn: !isIosPersonalTeamBuild }],
+        ] as Array<[string, Record<string, unknown>]>)
+      : []),
     "expo-web-browser",
     [
       "expo-quick-actions",

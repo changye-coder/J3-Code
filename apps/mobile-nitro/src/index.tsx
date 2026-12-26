@@ -10,6 +10,7 @@ import {
 } from "react";
 import { registerApp, ScrollView, ScrollViewContent, Text } from "nitro-ui-renderer";
 
+import { CLOUD_ACCOUNT_ENABLED } from "./cloud/config.ts";
 import { markPerf, markStartupPhase, onLiveThreadShellDrawn } from "./platform/startupTrace.ts";
 
 // Pool simulators do not stream app logs back, so startup failures render on screen.
@@ -78,7 +79,7 @@ const appLoad = Promise.all([
       let stopLiveListener: (() => void) | undefined;
 
       const triggerCloudStart = () => {
-        if (cloudStarted) return;
+        if (!CLOUD_ACCOUNT_ENABLED || cloudStarted) return;
         cloudStarted = true;
         if (cloudFallbackTimer !== undefined) {
           clearTimeout(cloudFallbackTimer);

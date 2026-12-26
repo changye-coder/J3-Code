@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { isBotEffortOptionKey } from "@t3tools/shared/botAvatars";
 import { evaluateProviderQuota } from "@t3tools/shared/quotaSummary";
+import { QUOTA_STATUS_RANK } from "../mcp/quotaRouting.ts";
 
 export const isBotEffort = isBotEffortOptionKey;
 
@@ -55,7 +56,7 @@ export function selectAutoBotModel(input: {
         nowMs,
       }).summary;
       if (quota?.status === "exhausted") return [];
-      const rank = { healthy: 0, payg: 0, unknown: 1, busy: 2, low: 3 }[quota?.status ?? "unknown"];
+      const rank = QUOTA_STATUS_RANK[quota?.status ?? "unknown"];
       const cost = { low: 0, payg: 0, medium: 1, high: 2 }[profile?.costTier ?? "medium"];
       const exact = preferred?.instanceId === provider.instanceId && preferred.model === model.slug;
       const pool = exact
@@ -66,13 +67,18 @@ export function selectAutoBotModel(input: {
             )
           ? 1
           : 2;
+      const selection: ModelSelection = exact
+        ? preferred
+        : pool === 1 && preferred?.options !== undefined
+          ? { instanceId: provider.instanceId, model: model.slug, options: preferred.options }
+          : { instanceId: provider.instanceId, model: model.slug };
       return [
         {
-          selection: exact ? preferred : { instanceId: provider.instanceId, model: model.slug },
+          selection,
           rank,
           cost,
           pool,
-          used: quota?.maxUsedPercent ?? 0,
+          used: quota?.maxUsedPercent ?? 100,
         },
       ];
     });

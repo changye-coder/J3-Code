@@ -356,9 +356,9 @@ it("checks changed source paths through the Windows launcher", () => {
   expect(execArgs.at(-2)).toBe("--no-error-on-unmatched-pattern");
   expect(execArgs.at(-1)).toBe("packages/example");
   if (execArgs[3] === "lint") {
-    expect(execArgs[4]).toBe("--threads");
-    expect(Number(execArgs[5])).toBeGreaterThanOrEqual(1);
-    expect(Number(execArgs[5])).toBeLessThanOrEqual(4);
+    expect(execArgs.slice(4, 7)).toEqual(["--type-aware", "--type-check", "--threads"]);
+    expect(Number(execArgs[7])).toBeGreaterThanOrEqual(1);
+    expect(Number(execArgs[7])).toBeLessThanOrEqual(4);
   } else {
     expect(execArgs.slice(3, 5)).toEqual(["check", "--no-fmt"]);
   }

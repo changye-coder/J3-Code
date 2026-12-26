@@ -111,6 +111,14 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverConfig = yield* Effect.service(ServerConfig.ServerConfig);
   const resolvedEnvironment = environment ?? process.env;
+  const codexMcpListCache = new Map<
+    string,
+    { readonly expiresAt: number; readonly servers: ReadonlyArray<string> }
+  >();
+  const codexVersionProbeCache = new Map<
+    string,
+    { readonly expiresAt: number; readonly version: string | null }
+  >();
 
   const readStreamAsString = <E>(
     operation: string,
@@ -336,22 +344,64 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             }
           : {}),
       };
-      const enabledMcpServers = yield* listEnabledMcpServers({
-        operation,
-        binary,
-        cwd,
-        env,
-        launchArgs: codexMcpListLaunchArgs(launchArgs),
-      });
+      const mcpLaunchArgs = codexMcpListLaunchArgs(launchArgs);
+      const homeKey = effectiveEnvironment.HOME ?? effectiveEnvironment.USERPROFILE ?? "";
+      const pathKey = effectiveEnvironment.PATH ?? "";
+      const mcpCacheKey = `${binary}\0${cwd}\0${env.CODEX_HOME ?? ""}\0${homeKey}\0${pathKey}\0${mcpLaunchArgs.join("\0")}`;
+      const nowMs = yield* Clock.currentTimeMillis;
+      const cachedMcp = codexMcpListCache.get(mcpCacheKey);
+      const enabledMcpServers =
+        cachedMcp !== undefined && cachedMcp.expiresAt > nowMs
+          ? cachedMcp.servers
+          : yield* listEnabledMcpServers({
+              operation,
+              binary,
+              cwd,
+              env,
+              launchArgs: mcpLaunchArgs,
+            }).pipe(
+              Effect.tap((servers) =>
+                Effect.sync(() => {
+                  codexMcpListCache.delete(mcpCacheKey);
+                  codexMcpListCache.set(mcpCacheKey, {
+                    expiresAt: nowMs + 30_000,
+                    servers,
+                  });
+                  if (codexMcpListCache.size > 32) {
+                    const oldest = codexMcpListCache.keys().next().value;
+                    if (oldest !== undefined) codexMcpListCache.delete(oldest);
+                  }
+                }),
+              ),
+            );
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
       const strictConfig = execLaunchArgs.includes("--strict-config");
-      const strictConfigVersion = strictConfig
-        ? yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env })
-        : null;
+      const versionCacheKey = `${binary}\0${env.CODEX_HOME ?? ""}\0${homeKey}\0${pathKey}`;
+      const cachedVersion = strictConfig ? codexVersionProbeCache.get(versionCacheKey) : undefined;
+      const strictConfigVersion = !strictConfig
+        ? null
+        : cachedVersion !== undefined && cachedVersion.expiresAt > nowMs
+          ? cachedVersion.version
+          : yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env }).pipe(
+              Effect.tap((version) =>
+                Effect.sync(() => {
+                  if (version == null) return;
+                  codexVersionProbeCache.delete(versionCacheKey);
+                  codexVersionProbeCache.set(versionCacheKey, {
+                    expiresAt: nowMs + 30_000,
+                    version,
+                  });
+                  if (codexVersionProbeCache.size > 32) {
+                    const oldest = codexVersionProbeCache.keys().next().value;
+                    if (oldest !== undefined) codexVersionProbeCache.delete(oldest);
+                  }
+                }),
+              ),
+            );
       const disableDaybreak =
         !strictConfig ||
         (strictConfigVersion != null &&

@@ -14,7 +14,7 @@ import {
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { RefreshCwIcon, SearchIcon } from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { RefreshIcon } from "../ui/refresh-icon";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
@@ -213,7 +214,10 @@ function AntigravityImportDialogContent(props: {
 
   const isMountedRef = useRef(true);
 
-  const loadOnMount = useEffectEvent(() => {
+  const loadOnCanRead = useEffectEvent(() => {
+    if (!canRead) return;
+    setLoading(true);
+    setLoadError(null);
     void fetchConversations();
   });
 
@@ -221,17 +225,22 @@ function AntigravityImportDialogContent(props: {
     props.onImportingChange(false);
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches Antigravity conversations on mount and cancels stale in-flight updates on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mounted state and cancels stale in-flight requests on unmount
   useEffect(() => {
     isMountedRef.current = true;
-    // oxlint-disable-next-line react/set-state-in-effect -- State changes only after the RPC response arrives.
-    loadOnMount();
     return () => {
       isMountedRef.current = false;
       requestGeneration.current += 1;
       resetImportingOnUnmount();
     };
   }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches Antigravity conversations on mount and when read scope becomes available
+  useEffect(() => {
+    if (!canRead) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- Triggers initial or permission-restored RPC scan.
+    loadOnCanRead();
+  }, [canRead]);
 
   const effectiveScopeFilter: AntigravityScopeFilter =
     scopeFilter === "matching_project" && activeProject === null ? "all" : scopeFilter;
@@ -341,7 +350,7 @@ function AntigravityImportDialogContent(props: {
       createdProject: false,
     }));
 
-    try {
+    const runImport = async () => {
       for (const newBatch of plan.newProjectBatches) {
         const createdProjectId = newProjectId();
         const createResult = await createProjectCommand({
@@ -444,65 +453,67 @@ function AntigravityImportDialogContent(props: {
           }
         }
       }
-    } finally {
+
+      const importedTotal = importedCount + updatedCount;
+      if (failedCount > 0 && importedTotal === 0) {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not import selected conversations`,
+          ...(firstError === undefined ? {} : { description: firstError }),
+        });
+      } else {
+        const description =
+          failedCount > 0
+            ? gt`${{ failed: failedCount }} failed to import.`
+            : alreadyImportedCount > 0 && importedTotal === 0
+              ? gt`Selected conversations were already imported.`
+              : undefined;
+        toastManager.add({
+          type: "success",
+          title:
+            importedTotal > 0
+              ? gt`${plural(
+                  { count: importedTotal },
+                  {
+                    one: part`Imported ${{ count: importedTotal }} Antigravity conversation`,
+                    other: part`Imported ${{ count: importedTotal }} Antigravity conversations`,
+                  },
+                )}`
+              : gt`Antigravity conversations synced`,
+          ...(description === undefined ? {} : { description }),
+        });
+        if (importedTotal > 0) {
+          props.onImported?.();
+        }
+      }
+
+      if (!isMountedRef.current) return;
+      setSelectedKeys(new Set());
+      if (
+        props.onOpenThread !== undefined &&
+        firstOpened !== null &&
+        selectedConversations.length === 1 &&
+        failedCount === 0
+      ) {
+        if (firstOpened.createdProject) {
+          await waitForProject(scopeProjectRef(props.environmentId, firstOpened.projectId)).catch(
+            () => undefined,
+          );
+        }
+        if (!isMountedRef.current) return;
+        props.onClose();
+        props.onOpenThread(firstOpened.threadId);
+        return;
+      }
+      await loadConversations();
+    };
+
+    await runImport().finally(() => {
       if (isMountedRef.current) {
         setImporting(false);
       }
       props.onImportingChange(false);
-    }
-
-    const importedTotal = importedCount + updatedCount;
-    if (failedCount > 0 && importedTotal === 0) {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not import selected conversations`,
-        ...(firstError === undefined ? {} : { description: firstError }),
-      });
-    } else {
-      const description =
-        failedCount > 0
-          ? gt`${{ failed: failedCount }} failed to import.`
-          : alreadyImportedCount > 0 && importedTotal === 0
-            ? gt`Selected conversations were already imported.`
-            : undefined;
-      toastManager.add({
-        type: "success",
-        title:
-          importedTotal > 0
-            ? gt`${plural(
-                { count: importedTotal },
-                {
-                  one: part`Imported ${{ count: importedTotal }} Antigravity conversation`,
-                  other: part`Imported ${{ count: importedTotal }} Antigravity conversations`,
-                },
-              )}`
-            : gt`Antigravity conversations synced`,
-        ...(description === undefined ? {} : { description }),
-      });
-      if (importedTotal > 0) {
-        props.onImported?.();
-      }
-    }
-
-    if (!isMountedRef.current) return;
-    setSelectedKeys(new Set());
-    if (
-      props.onOpenThread !== undefined &&
-      firstOpened !== null &&
-      selectedConversations.length === 1 &&
-      failedCount === 0
-    ) {
-      if (firstOpened.createdProject) {
-        await waitForProject(scopeProjectRef(props.environmentId, firstOpened.projectId)).catch(
-          () => undefined,
-        );
-      }
-      if (!isMountedRef.current) return;
-      props.onClose();
-      props.onOpenThread(firstOpened.threadId);
-      return;
-    }
-    await loadConversations();
+    });
   };
 
   return (
@@ -559,7 +570,7 @@ function AntigravityImportDialogContent(props: {
               disabled={!canRead || loading || importing}
               onClick={() => void loadConversations()}
             >
-              <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
+              <RefreshIcon refreshing={loading} />
               {loading ? gt`Scanning` : gt`Refresh`}
             </Button>
           </div>

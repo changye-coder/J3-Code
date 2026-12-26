@@ -70,7 +70,7 @@ export function BotAvatar(props: {
     (props.snapshot != null ? botAvatarConfigFromSnapshot(props.snapshot) : undefined);
   const resolution = resolveBotAvatarPreset(resolutionAvatar, {
     model: props.model ?? null,
-    driver: props.driver ?? null,
+    driver: props.driver ?? props.provider?.driver ?? null,
   });
   const customRaw = resolution.source === "custom" ? resolution.dataUrl : null;
   const avatarUrl = useBotAvatarUrl(props.environmentId, customRaw);

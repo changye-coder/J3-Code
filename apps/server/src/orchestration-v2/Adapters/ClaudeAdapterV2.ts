@@ -2004,7 +2004,10 @@ export const layerQueryRunner: Layer.Layer<
         "env" in sdkOptions.settings
           ? yield* writeClaudeTempSettingsFile(
               sdkOptions.settings as Readonly<Record<string, unknown>>,
-            ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
+            ).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            )
           : undefined;
       let tempSettingsCleaned = tempSettings === undefined;
       const cleanupTempSettings: Effect.Effect<void> =
@@ -2012,18 +2015,13 @@ export const layerQueryRunner: Layer.Layer<
           ? Effect.void
           : Effect.suspend(() => {
               if (tempSettingsCleaned) return Effect.void;
-              return fileSystem.remove(tempSettings.filePath).pipe(
-                Effect.catchIf(
-                  (error) => error.reason._tag === "NotFound",
-                  () => Effect.void,
-                ),
+              return tempSettings.cleanup.pipe(
                 Effect.andThen(
                   Effect.sync(() => {
                     tempSettingsCleaned = true;
                     pendingTempSettingsCleanups.delete(cleanupTempSettings);
                   }),
                 ),
-                Effect.ignore,
               );
             });
       if (tempSettings !== undefined) {

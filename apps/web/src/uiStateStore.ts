@@ -204,6 +204,17 @@ export function persistState(state: UiState): void {
 
 const debouncedPersistState = new Debouncer(persistState, { wait: 500 });
 
+const MAX_TRACKED_THREAD_VISITS = 500;
+
+function pruneThreadVisits(map: Record<string, string>): Record<string, string> {
+  const keys = Object.keys(map);
+  if (keys.length <= MAX_TRACKED_THREAD_VISITS) return map;
+  const kept = Object.entries(map)
+    .toSorted((left, right) => Date.parse(right[1]) - Date.parse(left[1]))
+    .slice(0, MAX_TRACKED_THREAD_VISITS);
+  return Object.fromEntries(kept);
+}
+
 export function markThreadVisited(state: UiState, threadId: string, visitedAt: string): UiState {
   const visitedAtMs = Date.parse(visitedAt);
   if (!Number.isFinite(visitedAtMs)) {
@@ -220,10 +231,22 @@ export function markThreadVisited(state: UiState, threadId: string, visitedAt: s
   }
   return {
     ...state,
-    threadLastVisitedAtById: {
+    threadLastVisitedAtById: pruneThreadVisits({
       ...state.threadLastVisitedAtById,
       [threadId]: visitedAt,
-    },
+    }),
+  };
+}
+
+export function removeThreadVisited(state: UiState, threadId: string): UiState {
+  if (!Object.hasOwn(state.threadLastVisitedAtById, threadId)) {
+    return state;
+  }
+  const next = { ...state.threadLastVisitedAtById };
+  delete next[threadId];
+  return {
+    ...state,
+    threadLastVisitedAtById: next,
   };
 }
 
@@ -353,6 +376,7 @@ export function reorderProjects(
 interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
+  removeThreadVisited: (threadId: string) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
@@ -366,6 +390,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => markThreadVisited(state, threadId, visitedAt)),
   markThreadUnread: (threadId, latestTurnCompletedAt) =>
     set((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
+  removeThreadVisited: (threadId) => set((state) => removeThreadVisited(state, threadId)),
   setDefaultAdvertisedEndpointKey: (key) =>
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
   setSidebarProjectScopeKeys: (projectKeys) =>

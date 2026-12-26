@@ -83,8 +83,25 @@ const removeFolder = Effect.fn("WorktreeRemoval.removeFolder")(function* (worktr
     ),
   );
   const [stderr, exitCode] = yield* Effect.all(
-    [child.stderr.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+    [
+      child.stderr.pipe(
+        Stream.decodeText(),
+        Stream.runFold(
+          () => "",
+          (acc, chunk) =>
+            acc.length >= STDERR_TAIL_CHARS * 4
+              ? `${acc.slice(-STDERR_TAIL_CHARS * 2)}${chunk}`
+              : `${acc}${chunk}`,
+        ),
+      ),
+      child.exitCode,
+    ],
     { concurrency: 2 },
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: "5 minutes",
+      orElse: () => Effect.succeed(["worktree folder removal timed out", 1] as const),
+    }),
   );
   return exitCode === 0
     ? undefined

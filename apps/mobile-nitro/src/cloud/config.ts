@@ -1,4 +1,5 @@
-// Production T3 Connect public configuration, the same values the store builds embed.
-export const CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsudDMuY29kZXMk";
-export const CLERK_RELAY_JWT_TEMPLATE = "t3-relay";
-export const RELAY_URL = "https://relay.t3.codes";
+// J3 Code builds run in direct-only mode; upstream T3 Connect Clerk/Relay endpoints are disabled.
+export const CLERK_PUBLISHABLE_KEY = "";
+export const CLERK_RELAY_JWT_TEMPLATE = "";
+export const RELAY_URL = "";
+export const CLOUD_ACCOUNT_ENABLED = false;

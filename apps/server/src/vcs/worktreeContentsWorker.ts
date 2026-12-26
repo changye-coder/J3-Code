@@ -14,7 +14,8 @@ export function removeWorktreeContents(worktreePath: string) {
     (process.getBuiltinModule("original-fs") as typeof NodeFS | undefined) ??
     process.getBuiltinModule("node:fs");
   // Links move as links, so nothing outside the tree is followed. `from` goes only once empty.
-  const moveTree = (from: string, to: string) => {
+  const originalModes = new Map<string, number>();
+  const moveTree = (from: string, to: string, restoreOriginalMode: boolean) => {
     const { mode } = fs.statSync(from);
     // Moving back, a directory that was never removed is already there and keeps its mode.
     const created = fs.mkdirSync(to, { recursive: true }) !== undefined;
@@ -24,19 +25,25 @@ export function removeWorktreeContents(worktreePath: string) {
     for (const entry of entries) {
       const source = NodePath.join(from, entry.name);
       const target = NodePath.join(to, entry.name);
-      if (entry.isDirectory()) moveTree(source, target);
+      if (entry.isDirectory()) moveTree(source, target, restoreOriginalMode);
       else fs.renameSync(source, target);
     }
-    if (created) fs.chmodSync(to, mode);
+    if (!restoreOriginalMode) {
+      originalModes.set(to, mode);
+      // Keep moved-aside directories owner-writable so rollback and final rmSync never stall.
+      if (created) fs.chmodSync(to, mode | 0o700);
+    } else if (created) {
+      fs.chmodSync(to, originalModes.get(from) ?? mode);
+    }
     fs.rmdirSync(from);
   };
   // Beside the worktree, so the moves stay on its filesystem.
   const aside = fs.mkdtempSync(`${worktreePath}.removing-`);
   try {
-    moveTree(worktreePath, aside);
+    moveTree(worktreePath, aside, false);
   } catch (cause) {
     try {
-      moveTree(aside, worktreePath);
+      moveTree(aside, worktreePath, true);
     } catch (restoreCause) {
       // oxlint-disable-next-line eslint/preserve-caught-error -- the AggregateError below carries both this error and the original
       throw new Error(`could not put back the files moved to '${aside}'`, {

@@ -538,6 +538,29 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
   },
 );
 
+const verifiedBrowserHelpersBySpawner = new WeakMap<object, Set<string>>();
+const cachedCaBundlesByFs = new WeakMap<object, Map<string, string | undefined>>();
+
+const resolveCachedAntigravityCaBundle = Effect.fn("resolveCachedAntigravityCaBundle")(function* (
+  platform: NodeJS.Platform,
+  baseEnv: NodeJS.ProcessEnv,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  let cache = cachedCaBundlesByFs.get(fs);
+  if (cache === undefined) {
+    cache = new Map();
+    cachedCaBundlesByFs.set(fs, cache);
+  }
+  const key = `${platform}\0${baseEnv.NODE_EXTRA_CA_CERTS ?? ""}\0${baseEnv.SSL_CERT_FILE ?? ""}\0${baseEnv.NIX_SSL_CERT_FILE ?? ""}`;
+  if (cache.has(key)) {
+    return cache.get(key);
+  }
+  const resolved = yield* resolveAntigravityCaBundle(platform, baseEnv);
+  if (cache.size > 32) cache.clear();
+  cache.set(key, resolved);
+  return resolved;
+});
+
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -587,7 +610,10 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
 
   const geminiHome = path.resolve(input.profileDirectory);
   const acpDirectory = path.join(geminiHome, "antigravity-acp");
-  const caBundlePath = yield* resolveAntigravityCaBundle(platform, input.baseEnv ?? process.env);
+  const caBundlePath = yield* resolveCachedAntigravityCaBundle(
+    platform,
+    input.baseEnv ?? process.env,
+  );
   const profile: AntigravityProfile = {
     platform,
     geminiHome,
@@ -596,45 +622,59 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     browserCommand,
     ...(caBundlePath === undefined ? {} : { caBundlePath }),
   };
-  const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);
-  yield* Effect.gen(function* () {
-    const child = yield* spawner.spawn(
-      ChildProcess.make(helperExecutable, ["-e", browserHelperSource, "--", browserPreflightUrl], {
-        env: environment,
-        extendEnv: false,
-        shell: false,
+  let verifiedBrowserHelpers = verifiedBrowserHelpersBySpawner.get(spawner);
+  if (verifiedBrowserHelpers === undefined) {
+    verifiedBrowserHelpers = new Set();
+    verifiedBrowserHelpersBySpawner.set(spawner, verifiedBrowserHelpers);
+  }
+  const helperCacheKey = `${platform}\0${helperExecutable}\0${browserCommand}`;
+  if (!verifiedBrowserHelpers.has(helperCacheKey)) {
+    const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);
+    yield* Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          helperExecutable,
+          ["-e", browserHelperSource, "--", browserPreflightUrl],
+          {
+            env: environment,
+            extendEnv: false,
+            shell: false,
+          },
+        ),
+      );
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
+          collectUint8StreamText({ stream: child.stderr, maxBytes: 4_096 }),
+          child.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (
+        Number(exitCode) !== 0 ||
+        stdout.bytes !== 0 ||
+        stdout.truncated ||
+        stderr.truncated ||
+        stderr.text !== `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"\n`
+      ) {
+        return yield* authSupportError("Antigravity browser suppression could not be verified.");
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () =>
+          Effect.fail(authSupportError("Antigravity browser suppression verification timed out.")),
       }),
+      Effect.mapError((error) =>
+        error._tag === "AcpTransportError"
+          ? error
+          : authSupportError("Antigravity browser suppression could not be verified."),
+      ),
     );
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
-        collectUint8StreamText({ stream: child.stderr, maxBytes: 4_096 }),
-        child.exitCode,
-      ],
-      { concurrency: "unbounded" },
-    );
-    if (
-      Number(exitCode) !== 0 ||
-      stdout.bytes !== 0 ||
-      stdout.truncated ||
-      stderr.truncated ||
-      stderr.text !== `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"\n`
-    ) {
-      return yield* authSupportError("Antigravity browser suppression could not be verified.");
-    }
-  }).pipe(
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: "30 seconds",
-      orElse: () =>
-        Effect.fail(authSupportError("Antigravity browser suppression verification timed out.")),
-    }),
-    Effect.mapError((error) =>
-      error._tag === "AcpTransportError"
-        ? error
-        : authSupportError("Antigravity browser suppression could not be verified."),
-    ),
-  );
+    if (verifiedBrowserHelpers.size > 16) verifiedBrowserHelpers.clear();
+    verifiedBrowserHelpers.add(helperCacheKey);
+  }
 
   for (const directory of [geminiHome, acpDirectory]) {
     yield* fs
@@ -654,13 +694,20 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         );
     }
   }
-  yield* fs
-    .writeFileString(path.join(acpDirectory, "settings.json"), antigravityProfileSettings(auth))
-    .pipe(
-      Effect.mapError(() =>
-        authSupportError("The Antigravity profile settings could not be written."),
-      ),
-    );
+  const settingsPath = path.join(acpDirectory, "settings.json");
+  const desiredSettings = antigravityProfileSettings(auth);
+  const currentSettings = yield* fs
+    .readFileString(settingsPath)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (currentSettings !== desiredSettings) {
+    yield* fs
+      .writeFileString(settingsPath, desiredSettings)
+      .pipe(
+        Effect.mapError(() =>
+          authSupportError("The Antigravity profile settings could not be written."),
+        ),
+      );
+  }
   yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
   if (platform === "win32") {
     yield* copyAntigravityUserConfigFiles({ profileDirectory: geminiHome, userHome });

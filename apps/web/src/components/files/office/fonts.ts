@@ -1,7 +1,6 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
 import type { BundledFontProvider } from "@betteroffice/docx/layout";
 import {
-  configureFontCdn,
   loadBundledFontBytes,
   resolveBundledFamilyFace,
   resolveLastResortFace,
@@ -10,9 +9,22 @@ import {
   type BundledFontFace,
 } from "@betteroffice/fonts";
 
-// Every face loads from the app's own files, so no font request leaves the machine. The engines draw only with the
-// faces they are handed, never the system's, so CJK text needs the `@betteroffice/fonts-cjk` faces to show at all.
-configureFontCdn({ baseUrl: false });
+// Latin and Intl faces stay bundled locally while CJK faces (~27 MB) download on demand via
+// @betteroffice/fonts' implicit jsDelivr CDN loader. @betteroffice/fonts only enables its implicit
+// fallback when `window.document` exists, so opt Dedicated Web Worker scopes into the same config.
+const BETTEROFFICE_FONT_CDN_CONFIG = Symbol.for("betteroffice.fonts.cdn");
+const fontGlobal = globalThis as Record<PropertyKey, unknown>;
+if (
+  typeof window === "undefined" &&
+  typeof self !== "undefined" &&
+  fontGlobal[BETTEROFFICE_FONT_CDN_CONFIG] === undefined
+) {
+  fontGlobal[BETTEROFFICE_FONT_CDN_CONFIG] = {
+    baseUrl: "https://cdn.jsdelivr.net/npm/",
+    timeoutMs: 10_000,
+    implicit: true,
+  };
+}
 
 /** The faces Word substitutes for a document's fonts: metric-compatible ones first, then Word's own fallbacks. */
 export function wordFonts(): BundledFontProvider {

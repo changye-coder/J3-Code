@@ -734,6 +734,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
                     "effect-tsgo",
                     "vp",
                     "lint",
+                    "--type-aware",
+                    "--type-check",
                     "--threads",
                     String(lintThreads),
                     "--no-error-on-unmatched-pattern",
