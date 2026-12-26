@@ -146,25 +146,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           ) : null}
         </div>
       ) : null}
-      {canRespond ? (
-        onRespondToApproval ? (
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <ComposerPendingApprovalActions
-              environmentId={activeThreadEnvironmentId}
-              requestId={approval.requestId}
-              disabled={!canOperateThread}
-              isResponding={respondingRequestIds.includes(approval.requestId)}
-              canRespond={canRespond}
-              options={approval.options}
-              onRespondToApproval={onRespondToApproval}
-            />
-          </div>
-        ) : null
-      ) : (
-        <p className="text-warning-foreground">
-          <T>Provider process is gone. Interrupt or restart the run to respond.</T>
-        </p>
-      )}
     </div>
   );
 });
