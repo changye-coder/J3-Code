@@ -224,6 +224,28 @@ jobs:
             } >> gradle.properties
             echo "Fast build enabled: R8 minification disabled."
           fi
+          # Align kotlin-stdlib across all subprojects with Expo SDK's Kotlin compiler version
+          # so transitive deps (e.g. ML Kit / Media3) pulling kotlin-stdlib 2.4+ do not break kotlinc 2.2.
+          node --input-type=commonjs -e '
+            const fs = require("fs");
+            const snippet = [
+              "",
+              "allprojects {",
+              "  configurations.configureEach {",
+              "    resolutionStrategy.eachDependency { details ->",
+              "      if (details.requested.group == \"org.jetbrains.kotlin\" && details.requested.name.startsWith(\"kotlin-stdlib\")) {",
+              "        def kv = rootProject.ext.has(\"kotlinVersion\") ? rootProject.ext.kotlinVersion : \"2.2.0\"",
+              "        details.useVersion(kv)",
+              "        details.because(\"Keep kotlin-stdlib compatible with Expo SDK Kotlin compiler\")",
+              "      }",
+              "    }",
+              "  }",
+              "}",
+              "",
+            ].join("\n");
+            fs.appendFileSync("build.gradle", snippet);
+          '
+
           chmod +x gradlew
           ./gradlew :app:assembleRelease \
             -x lintVitalAnalyzeRelease \
