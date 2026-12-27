@@ -225,7 +225,7 @@ jobs:
             echo "Fast build enabled: R8 minification disabled."
           fi
           # Align kotlin-stdlib across all subprojects with Expo SDK's Kotlin compiler version
-          # so transitive deps (e.g. ML Kit / Media3) pulling kotlin-stdlib 2.4+ do not break kotlinc 2.2.
+          # and allow reading Kotlin 2.4 metadata from ML Kit genai-speech-recognition on kotlinc 2.2.
           node --input-type=commonjs -e '
             const fs = require("fs");
             const snippet = [
@@ -238,6 +238,11 @@ jobs:
               "        details.useVersion(kv)",
               "        details.because(\"Keep kotlin-stdlib compatible with Expo SDK Kotlin compiler\")",
               "      }",
+              "    }",
+              "  }",
+              "  tasks.configureEach { task ->",
+              "    if (task.class.name.contains(\"KotlinCompile\")) {",
+              "      task.compilerOptions.freeCompilerArgs.add(\"-Xskip-metadata-version-check\")",
               "    }",
               "  }",
               "}",
