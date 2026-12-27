@@ -1450,7 +1450,7 @@
   "7ec0b13f9ec978d0": "智能体不会发送任何反馈。",
   "67b629d0f2dcabdb": "当我要求时",
   "0c642bfe7530bfda": "当你要求时，会先看到一份简短报告，经你批准后再发送。",
-  "523d86fee9ae7975": "Agents also report J3 Code problems they hit on their own.",
+  "523d86fee9ae7975": "智能体也会主动报告遇到的 J3 Code 问题。",
   "7649181bd2173f19": "自动",
   "a0d235e2e38f9a13": "手动",
   "148bd28258dc8545": "对于 Google 等不允许 T3 Code 注册客户端的服务器，请使用你在服务器上注册的客户端。",
