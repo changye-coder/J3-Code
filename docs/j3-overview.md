@@ -9,8 +9,8 @@
 
 - **仓库**：`changye-coder/J3-Code`（上游基线：T3 Code `v0.1.18` `54edf6af83`，PR #34 同步）
 - **当前 `main` 基线**：已合入 PR #1–#34（2026-12-27）
-- **最新正式发布**：[`0.1.16-j3-r3`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.16-j3-r3)
-  - 已提供三端预编译包：**Windows x64**（`.exe` + `.blockmap` + `latest.yml`）、**Linux x64**（`.AppImage` + `.deb`）、**Android ARM64**（`.apk`）
+- **最新正式发布**：[`0.1.18-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r1)
+  - 已提供四端预编译包：**Windows x64**（`.exe` + `.blockmap` + `latest.yml`）、**macOS arm64**（`.dmg` + `.zip` + `latest-mac.yml`）、**Linux x64**（`.AppImage` + `.deb`）、**Android ARM64**（`.apk`）
 - **云端打包工作流**（`.github/workflows/`）：
   - Windows：`build-custom-windows-installer.yml`
   - Linux：`build-custom-linux-installer.yml`（固定 `ubuntu-24.04` 以满足 glibc 2.39 兼容校验，单次产出 `.AppImage` + `.deb`，遥测默认关闭）
@@ -27,7 +27,7 @@
 | **用量、测速与提供方稳定性** | ✅ 已合入 | Token 测速与热路径性能优化、Antigravity 异步会话发现与冷探测保护、Codex `archived_sessions` 补采与结构化输出容错重试、ACP 后台分离迟到用量回填与前端缓存命中率估算兜底（PR #23 / #29）                                                                                                                              |
 | **基础定制与跨端体验**       | ✅ 已合入 | 同步上游 `v0.1.18`（PR #34）；原生 MCP 审批/确认卡片、子智能体工作树折叠/回收与归档、文件引用/技能/行内斜杠命令、3 步自定义 API 预设向导（已嫁接至新版主从式 Provider 设置页）、Wrapped 2026 年度总结（已全端改版为 J3 Code 品牌字标与文案）、Windows Job 句柄与托盘恢复加固、移动端 Tailscale 欢迎页与中文术语统一 |
 | **日常工作流与沉浸式交互**   | ✅ 已合入 | 已收尾对话 Hover 快捷归档（含本地未推送检测、失败保护、防连点与 `confirmThreadArchive` 尊重）、已收尾闲置自动归档（三端设置同步 + 持锁防竞态与索引扫描）、全聊天区拖入对话引用、最大化右侧面板悬浮输入框、浏览器元素拾取与 HTML 产物「添加到聊天」（PR #30）                                                        |
-| **跨端打包流与发版体系**     | ✅ 已合入 | Windows（NSIS）、Linux（`ubuntu-24.04` 云端构建 `.AppImage` + `.deb`）、macOS、Android（APK）多端打包流与 `README.md` 下载直链（已发布 `0.1.16-j3-r3`）                                                                                                                                                             |
+| **跨端打包流与发版体系**     | ✅ 已合入 | Windows（NSIS）、macOS（`arm64` `.dmg` + `.zip`）、Linux（`ubuntu-24.04` 云端构建 `.AppImage` + `.deb`）、Android（APK）四端打包流与 `README.md` 下载直链（已发布 `0.1.18-j3-r1`）                                                                                                                                  |
 
 ---
 
@@ -39,14 +39,14 @@
 
 ### 后续可选排期
 
-- **Linux 实机反馈跟进**：关注 `0.1.16-j3-r3` AppImage / `.deb` 在真实桌面环境下的托盘、Wayland 剪贴板与 `libsecret`/`gnome-keyring` 表现。
+- **Linux / macOS 实机反馈跟进**：关注 `0.1.18-j3-r1` AppImage / `.deb` 与 macOS `arm64` `.dmg` 在真实桌面环境下的托盘、Wayland 剪贴板、Gatekeeper 与 `libsecret`/`gnome-keyring` 表现。
 - **测速进阶（低优先级）**：按需将 `firstOutputAt` / `activeDecodeMs` 下沉服务端，分离多步工具调用下的 TTFT 与纯解码速率。
 
 ---
 
 ## 4. 最近关键变更（保留最近 ~5 条）
 
-- **2026-12-27**：合入 PR #34（全量同步上游 `v0.1.18` `54edf6af83`：聊天文件链接内联编辑、`/fork`、`/secret`、按需 MCP、托盘常驻、旧工具调用清理、原生 GitHub Copilot、新版 Provider 设置页、Wrapped 2026 并全端改为 J3 Code 品牌，保留全部 J3 定制与瘦身隐私红线，顺延迁移 139–186 并补回关键回归测试）。
+- **2026-12-27**：合入 PR #34（全量同步上游 `v0.1.18` `54edf6af83`：聊天文件链接内联编辑、`/fork`、`/secret`、按需 MCP、托盘常驻、旧工具调用清理、原生 GitHub Copilot、新版 Provider 设置页、Wrapped 2026 并全端改为 J3 Code 品牌，保留全部 J3 定制与瘦身隐私红线，顺延迁移 139–186 并补回关键回归测试）；发布 **`0.1.18-j3-r1`** 四端正式包并更新 `README.md`。
 - **2026-12-25**：合入 PR #33（审计缺陷修复、热路径优化、60fps `.metro-beam`、安装包瘦身剔除 3D 模型与按需 CJK 字体/本地语音、清理上游无关 CI，`2445fcad`）。
 - **2026-12-24**：合入 PR #30（已收尾快捷/自动归档、全区拖放、悬浮最大化输入框与浏览器/HTML「添加到聊天」，`c15ea5c4`）；发布 **`0.1.16-j3-r3`** 三端正式包并更新 `README.md`（PR #32）。
 - **2026-12-23**：合入 PR #31（子智能体 Flow 单 SVG 地铁线时间轴重构与历史派发分页计数修复，`f4e2285f`）。
