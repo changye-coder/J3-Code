@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectEntryKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectEntryKind } from "@t3tools/contracts/project";
 import {
   type ComposerFileUserSignals,
   isSensitiveMentionPath,

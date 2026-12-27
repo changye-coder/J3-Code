@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ClaudeSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { createModelCapabilities } from "@t3tools/shared/model";
@@ -13,7 +14,7 @@ import {
   makeClaudeInstanceSettingsEnv,
   writeClaudeTempSettingsFile,
 } from "./Drivers/ClaudeHome.ts";
-import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { resolveCodexModelsForEndpoint } from "./CodexProvider.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";

@@ -1,8 +1,12 @@
 import * as Equal from "effect/Equal";
-import { msg } from "gt-react";
+import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
-import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+
+import {
+  isClearComposerCommand,
+  isForkComposerCommand,
+  parseSideChatCommand,
+} from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -31,22 +35,23 @@ import {
   withCustomCommandInvocationsContext,
 } from "@t3tools/client-runtime/state/composer-custom-commands";
 import { useComposerCustomCommandsStore } from "../../composerCustomCommandsStore";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotId } from "@t3tools/contracts/bot";
+import type {
+  ComposerContextRecord,
+  ResponseContextRecord,
+  ThreadContextRecord,
+} from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  AuthOrchestrationOperateScope,
-  type BotId,
-  type ComposerContextRecord,
-  DEFAULT_MODEL,
-  type EnvironmentId,
-  type ModelSelection,
-  type PreviewAnnotationPayload,
-  type ResponseContextRecord,
-  type ScopedThreadRef,
-  type ThreadContextRecord,
-  type ThreadId,
   CollaborationConfirmationPolicy,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
   declinePendingApprovals,
@@ -98,6 +103,8 @@ import {
   checkoutPullRequestUrlToLink,
   composerDraftHasUserContent,
   composerTargetKey,
+  isFollowUpDraft,
+  markFollowUpDraft,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
@@ -110,7 +117,7 @@ import {
   ensureInlineContextReferences,
   formatInlineContextReference,
   removeInlineContextReference,
-} from "../../lib/composerContextReferences";
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
   asKnownContextRecord,
   buildMessageContext,
@@ -121,7 +128,7 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { threadEnvironment } from "../../state/threads";
+import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
@@ -136,7 +143,11 @@ import {
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
-import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
+import {
+  FORK_UNAVAILABLE,
+  type ComposerDispatchMode,
+  type ForkLatest,
+} from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
@@ -152,7 +163,8 @@ import {
   watchComposerSendEdits,
 } from "./preparingComposerImages";
 import {
-  environmentFileAttachmentBytes,
+  composerImageDedupKey,
+  environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
@@ -200,21 +212,22 @@ function readEnvironmentPresentation(environmentId: EnvironmentId) {
 function liveAttachmentCapabilities(
   environmentId: EnvironmentId,
   files: ReadonlyArray<ComposerFileAttachment>,
+  m: M,
 ) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
   const supportsAttachmentUploads = config !== null;
   return {
     supportsAttachmentUploads,
-    fileBlockReason: fileAttachmentCapabilityBlockReason({
-      files,
-      environmentId,
-      attachmentUploadsCapabilityKnown: config !== null,
-      supportsAttachmentUploads,
-      maxFileAttachmentBytes: environmentFileAttachmentBytes(
-        config,
-        readPreparedConnection(environmentId),
-      ),
-    }),
+    fileBlockReason: fileAttachmentCapabilityBlockReason(
+      {
+        files,
+        environmentId,
+        attachmentUploadsCapabilityKnown: config !== null,
+        supportsAttachmentUploads,
+        ...environmentFileUploadLimit(config, readPreparedConnection(environmentId)),
+      },
+      m,
+    ),
   };
 }
 
@@ -288,6 +301,7 @@ interface ComposerSendInput {
   readonly keepFullHistory: boolean;
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
+  readonly onForkLatest: ForkLatest | undefined;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
@@ -345,6 +359,7 @@ interface ComposerSendInput {
  * when it fails.
  */
 export function useComposerSend(input: ComposerSendInput) {
+  const m = useStableCallback(useMessages());
   const {
     environmentId,
     routeThreadKey,
@@ -389,6 +404,7 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationDurationMs,
     keepFullHistory,
     freshSessionAvailable,
+    onForkLatest,
     resumeCompactionTokens,
     usageLimitsKey,
     usageLimitsOffered,
@@ -428,7 +444,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
+  const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
@@ -469,6 +485,18 @@ export function useComposerSend(input: ComposerSendInput) {
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
 
+  // After a wait the composer can show another draft: another thread's, a question's answer, or a
+  // queued message opened for an edit. Then only the store takes the prompt.
+  const writeToEditor = (
+    prompt: string,
+    cursorState?: { readonly cursor: number; readonly detectTrigger: boolean },
+  ) => {
+    const composer = composerRef.current;
+    if (composer?.getAttachmentTargetKey() !== composerTargetKey(composerDraftTarget)) return false;
+    promptRef.current = prompt;
+    composer.resetCursorState({ prompt, ...cursorState });
+    return true;
+  };
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -486,21 +514,43 @@ export function useComposerSend(input: ComposerSendInput) {
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
+    const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
+    const fork =
+      !queuedRunEdit.isEditing &&
+      !activePendingUserInput &&
+      pendingApprovals.length === 0 &&
+      isForkComposerCommand(promptAtSend);
     if (
-      usageLimitsOffered &&
-      usageLimitsKey !== null &&
+      (fork ||
+        (usageLimitsOffered && usageLimitsKey !== null && isUsageLimitsCommand(promptAtSend))) &&
       !directAnnotation &&
       !draftHasNonPromptContent(composerDraftTarget) &&
-      countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0 &&
-      isUsageLimitsCommand(promptAtSend)
+      countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0
     ) {
-      if (openUsageLimits()) {
+      const clearCommand = () => {
+        if (
+          fork &&
+          (promptRef.current !== promptAtSend ||
+            draftHasNonPromptContent(composerDraftTarget) ||
+            countPreparingComposerImages(composerTargetKey(composerDraftTarget)) > 0)
+        )
+          return false;
         setComposerDraftPrompt(composerDraftTarget, "");
-        if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        if (isCurrentRouteThread()) {
           promptRef.current = "";
           composerRef.current?.resetCursorState();
         }
+        return true;
+      };
+      if (!fork) {
+        if (openUsageLimits()) clearCommand();
+        return;
       }
+      if (!isCurrentRouteThread() || !onForkLatest) {
+        toastManager.add({ type: "info", title: m(FORK_UNAVAILABLE) });
+        return;
+      }
+      await onForkLatest(clearCommand);
       return;
     }
 
@@ -510,7 +560,6 @@ export function useComposerSend(input: ComposerSendInput) {
       : composerRef.current?.getSendContext();
     const sendInteractionMode = sendCtx?.interactionMode ?? interactionMode;
     const sendCollaborationPolicy = sendCtx?.collaborationPolicy;
-    const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing
@@ -559,7 +608,11 @@ export function useComposerSend(input: ComposerSendInput) {
     if ((isSendBusy && !sendQueuesBehindSetup) || sendInFlightRef.current) {
       if (directAnnotation) {
         notifyDirectAnnotationAttached();
-      } else {
+      } else if (
+        promptAtSend.trim().length > 0 ||
+        draftHasNonPromptContent(composerDraftTarget) ||
+        countPreparingComposerImages(composerTargetKey(composerDraftTarget)) > 0
+      ) {
         toastManager.add(
           stackedThreadToast({
             type: "info",
@@ -574,13 +627,18 @@ export function useComposerSend(input: ComposerSendInput) {
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       toastManager.add({
         type: "warning",
-        ...loadBalancingSendWarning({
-          pending: loadBalancing.pending,
-          threadContexts: draft ? referencedThreadContexts(draft) : [],
-          candidateEnvironmentIds: logicalProjectEnvironments.map(
-            (candidate) => candidate.environmentId,
-          ),
-        }),
+        ...loadBalancingSendWarning(
+          {
+            pending: loadBalancing.pending,
+            threadContexts: draft ? referencedThreadContexts(draft) : [],
+            candidateEnvironmentIds: logicalProjectEnvironments.map(
+              (candidate) => candidate.environmentId,
+            ),
+            draftEnvironmentId: environmentId,
+            linkedEnvironments,
+          },
+          m,
+        ),
       });
       return;
     }
@@ -780,7 +838,7 @@ export function useComposerSend(input: ComposerSendInput) {
             })
           : snapshot;
       const sideCustomCommands = snapshot.messageText ? trimmedSideChat.invocations : [];
-      const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files);
+      const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files, m);
       if (capabilities.fileBlockReason !== null) {
         setThreadError(activeThread.id, capabilities.fileBlockReason);
         return;
@@ -788,13 +846,11 @@ export function useComposerSend(input: ComposerSendInput) {
       const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
       sendInFlightRef.current = true;
       if (capabilities.supportsAttachmentUploads) startDraftAttachmentUploads(snapshot.attachments);
+      const wasFollowUpDraft = sendsDraft && isFollowUpDraft(composerDraftTarget);
       // Cleared at send, like a regular message, so nothing in it can change or vanish mid-start.
       if (sendsDraft) {
         clearComposerDraftContent(composerDraftTarget);
-        if (currentRouteThreadKeyRef.current === routeThreadKey) {
-          promptRef.current = "";
-          composerRef.current?.resetCursorState();
-        }
+        writeToEditor("");
       }
       const started = await settlePromise(async () => {
         if (!hasSendableContent) return onSideChat(undefined);
@@ -809,6 +865,10 @@ export function useComposerSend(input: ComposerSendInput) {
         const attachmentIds = boundAttachmentIds(attachments, snapshot.attachments);
         return onSideChat({
           attachments,
+          // In-place image edits retain the draft id but change the cached byte fingerprint.
+          draftAttachments: snapshot.attachments.map((attachment) =>
+            attachment.type === "image" ? { id: composerImageDedupKey(attachment) } : attachment,
+          ),
           ...withMessageContext({
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
             context: withCustomCommandInvocationsContext(
@@ -822,7 +882,7 @@ export function useComposerSend(input: ComposerSendInput) {
               sideCustomCommands,
             ),
           }),
-          titleSeed: deriveComposerSendTitle(sideTitleSnapshot),
+          titleSeed: deriveComposerSendTitle(sideTitleSnapshot, m),
         });
       }).finally(() => {
         sendInFlightRef.current = false;
@@ -840,17 +900,21 @@ export function useComposerSend(input: ComposerSendInput) {
           releaseDraftAttachments(snapshot.attachments);
         }
         // A restore clones the images first, so the sent previews can go either way.
-        if (!startedOk)
+        if (!startedOk) {
+          const hadNewDraft = composerDraftHasUserContent(
+            useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          );
           restoreComposerDraft(composerDraftTarget, { ...snapshot, draftText: promptAtSend });
+          if (wasFollowUpDraft && !hadNewDraft) markFollowUpDraft(composerDraftTarget);
+        }
         for (const image of snapshot.images) {
           if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
         }
-        if (!startedOk && currentRouteThreadKeyRef.current === routeThreadKey) {
-          const prompt =
+        if (!startedOk) {
+          writeToEditor(
             useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ??
-            promptAtSend;
-          promptRef.current = prompt;
-          composerRef.current?.resetCursorState({ prompt });
+              promptAtSend,
+          );
         }
         return;
       }
@@ -1036,13 +1100,12 @@ export function useComposerSend(input: ComposerSendInput) {
             createdAt: new Date().toISOString(),
           },
           clearDraft: () => {
+            const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
             clearComposerDraftContent(composerDraftTarget);
             // The reply waits in the bar for the next message.
             if (replyTo) useComposerDraftStore.getState().setReplyTo(composerDraftTarget, replyTo);
-            if (currentRouteThreadKeyRef.current === routeThreadKey) {
-              promptRef.current = "";
-              composerRef.current?.resetCursorState();
-            }
+            if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
+            writeToEditor("");
           },
           onUpdate: (submission) => {
             setFeedbackSubmissionsByThreadKey((current) => {
@@ -1081,10 +1144,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
       armFreshSession(routeThreadKey);
       clearComposerDraftContent(composerDraftTarget);
-      if (currentRouteThreadKeyRef.current === routeThreadKey) {
-        promptRef.current = "";
-        composerRef.current?.resetCursorState();
-      }
+      writeToEditor("");
       return;
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
@@ -1125,6 +1185,7 @@ export function useComposerSend(input: ComposerSendInput) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
           "empty",
+          m,
         );
         toastManager.add(
           stackedThreadToast({
@@ -1354,14 +1415,17 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const readLiveAttachmentCapabilities = () =>
-      liveAttachmentCapabilities(environmentId, composerFilesSnapshot);
+      liveAttachmentCapabilities(environmentId, composerFilesSnapshot, m);
 
     const multipleTargets: MultipleModelTarget[] = [];
-    for (const resolved of resolveMultipleModelTargets({
-      selections: multipleModelSelections ?? [],
-      providerInstanceEntries,
-      messageText: messageTextForSend,
-    })) {
+    for (const resolved of resolveMultipleModelTargets(
+      {
+        selections: multipleModelSelections ?? [],
+        providerInstanceEntries,
+        messageText: messageTextForSend,
+      },
+      m,
+    )) {
       if ("error" in resolved) {
         setThreadError(threadIdForSend, resolved.error);
         return;
@@ -1600,12 +1664,15 @@ export function useComposerSend(input: ComposerSendInput) {
         setDockedDraftHeroThreadKey((currentThreadKey) =>
           currentThreadKey === activeThreadKey ? null : currentThreadKey,
         );
-        const notice = approvalRedirectNotice({
-          draftChanged,
-          declined,
-          approvalResponding,
-          approvalArrived,
-        });
+        const notice = approvalRedirectNotice(
+          {
+            draftChanged,
+            declined,
+            approvalResponding,
+            approvalArrived,
+          },
+          m,
+        );
         if (notice !== null) {
           toastManager.add({
             type: "info",
@@ -1700,6 +1767,7 @@ export function useComposerSend(input: ComposerSendInput) {
       const toastCopy = buildExpiredTerminalContextToastCopy(
         expiredTerminalContextCount,
         "omitted",
+        m,
       );
       toastManager.add(
         stackedThreadToast({
@@ -1714,14 +1782,12 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-    clearComposerDraftContent(composerDraftTarget);
-    // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
-    if (currentRouteThreadKeyRef.current === routeThreadKey) {
-      promptRef.current = "";
-      composerRef.current?.resetCursorState();
-    }
+    const wasFollowUpDraft = isFollowUpDraft(composerDraftTarget);
+    const messageSent = Promise.withResolvers<void>();
+    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
+    writeToEditor("");
 
-    const title = deriveComposerSendTitle(originalSendSnapshot);
+    const title = deriveComposerSendTitle(originalSendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1781,6 +1847,7 @@ export function useComposerSend(input: ComposerSendInput) {
           modelSelection: ctxSelectedModelSelection,
           runtimeMode,
           interactionMode: sendInteractionMode,
+          waitForSession: true,
         },
       });
       if (compactResult._tag === "Failure") {
@@ -1873,6 +1940,8 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
+          waitForSession: true,
+          onSent: messageSent.resolve,
         },
       });
       const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
@@ -1920,7 +1989,8 @@ export function useComposerSend(input: ComposerSendInput) {
             checkoutPullRequestUrl,
           );
         }
-        setKeepFullHistory(routeThreadKey, false);
+        // Like the fresh-session arm, a toggle made during this send belongs to the next message.
+        if (keepFullHistory) setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
@@ -1960,7 +2030,9 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
 
-    if (failure !== null) {
+    // A message can wait while its server is removed, which cleared the drafts of its threads.
+    const serverRemoved = readEnvironmentPresentation(environmentId) === undefined;
+    if (failure !== null && !serverRemoved) {
       if (isLocalDraftThread && draftId && draftThread) {
         const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
@@ -2089,19 +2161,15 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
-        if (currentRouteThreadKeyRef.current === routeThreadKey) {
-          promptRef.current = sendSnapshot.draftText;
+        if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
+        const cursor = collapseExpandedComposerCursor(
+          sendSnapshot.draftText,
+          sendSnapshot.draftText.length,
+        );
+        if (writeToEditor(sendSnapshot.draftText, { cursor, detectTrigger: true })) {
           composerImagesRef.current = retryComposerImages;
           composerFilesRef.current = composerFilesSnapshot;
           composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
-          composerRef.current?.resetCursorState({
-            cursor: collapseExpandedComposerCursor(
-              sendSnapshot.draftText,
-              sendSnapshot.draftText.length,
-            ),
-            prompt: sendSnapshot.draftText,
-            detectTrigger: true,
-          });
         }
       }
       if (!isAtomCommandInterrupted(failure)) {
@@ -2133,6 +2201,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
     }
+    messageSent.resolve();
     sendInFlightRef.current = false;
     setSetupQueueSendThreadKey((current) => (current === activeThreadKey ? null : current));
     if (!turnStartSucceeded) {
@@ -2144,8 +2213,31 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
+  const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
+  // Auto balance can move a draft to another machine, and so to another key, while it stays open.
+  const isStillOpen = () => currentRouteThreadKeyRef.current !== null;
   const reportDraftChangedBeforeSend = () => {
-    if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
+    const draft = draftId && useComposerDraftStore.getState().getDraftSession(draftId);
+    // A second send can start the thread while the first one still waits.
+    if (!draft || draft.promotedTo) return;
+    if (!isStillOpen() || !activeThread) {
+      toastManager.add({
+        id: notSentToastId,
+        ...stackedThreadToast({
+          type: "warning",
+          title: m(msg("Message not sent")),
+          description: m(msg("Your new draft was kept.")),
+          timeout: 0,
+          actionProps: {
+            children: m(msg("Open draft")),
+            onClick: () => {
+              void navigate({ to: "/draft/$draftId", params: { draftId } });
+            },
+          },
+        }),
+      });
+      return;
+    }
     setThreadError(
       activeThread.id,
       m(msg("Draft changed while preparing this message. Review it and send again.")),
@@ -2178,20 +2270,24 @@ export function useComposerSend(input: ComposerSendInput) {
     const refresh =
       args[3] || sendInFlightRef.current || readPendingEnvironmentChange() !== null
         ? null
-        : refreshBeforeSend();
+        : refreshBeforeSend(isGitRepo);
     if (refresh === null) return onSend(...args);
-    const { result: ready, draftReady } = await waitBeforeSend(refresh);
-    if (ready && draftReady) return onSendLatest(...args);
+    const { result, draftReady } = await waitBeforeSend(refresh);
+    if (!draftReady) return;
+    if (result === "changed" || !isStillOpen()) return reportDraftChangedBeforeSend();
+    if (result) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    toastManager.close(notSentToastId);
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);
     const { result, draftReady, sameRoute } = await waitBeforeSend(workspaceDefault);
     if (result === "moved") reportDraftChangedBeforeSend();
-    if (result === false || result === "moved" || !draftReady || !sameRoute) return;
+    if (result === false || result === "moved" || !draftReady) return;
+    if (!sameRoute) return reportDraftChangedBeforeSend();
     return sendWithEnvironmentRefreshLatest(...args);
   };
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the

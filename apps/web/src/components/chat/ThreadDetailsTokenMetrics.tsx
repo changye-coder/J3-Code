@@ -1,5 +1,6 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT, useLocale } from "gt-react";
 import { useRef, useState, useSyncExternalStore } from "react";

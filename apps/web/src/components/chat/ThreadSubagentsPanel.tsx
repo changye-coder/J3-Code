@@ -19,13 +19,9 @@ import {
   isSubagentShellActive,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type NodeId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages } from "gt-react";
@@ -49,7 +45,10 @@ import {
   useReopenedRemoteTasks,
   useServerConfig,
 } from "~/state/entities";
-import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
+import {
+  useEnvironmentConnected,
+  useEnvironmentProvidersIgnoringCheckedAt,
+} from "~/state/environments";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -105,8 +104,7 @@ function RemoteEnvironmentTitleBatchLoader({
     titles: Readonly<Record<string, string>>,
   ) => void;
 }) {
-  const environment = useEnvironment(environmentId);
-  const connected = environment?.connection.phase === "connected";
+  const connected = useEnvironmentConnected(environmentId);
   const query = useEnvironmentQuery(
     connected && threadIds.length > 0
       ? orchestrationEnvironment.threadTitles({
@@ -126,7 +124,12 @@ function RemoteEnvironmentTitleBatchLoader({
 
 export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   if (useServerConfig(threadRef.environmentId) === undefined) return null;
-  return <EnabledThreadSubagentsPanel threadRef={threadRef} />;
+  return (
+    <EnabledThreadSubagentsPanel
+      key={`${threadRef.environmentId}:${threadRef.threadId}`}
+      threadRef={threadRef}
+    />
+  );
 }
 
 function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -156,7 +159,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   );
   const descendantShells = useDescendantSubagentShells(threadRef);
   const remoteSubagentShells = useRemoteSubagentShells(threadRef, true);
-  const providersByEnvironment = useEnvironmentProviders();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const serverConfig = useServerConfig(environmentId);
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
@@ -191,6 +194,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     shells: descendantShells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden,
+    childShellsComplete: familyReadState === "settled",
     resolve: m,
   });
   const shellsById = new Map(descendantShells.map((shell) => [shell.id, shell]));
@@ -253,7 +257,6 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       threadIds: [...ids].toSorted(),
     }));
 
-  const projects = allProjects.filter((project) => project.environmentId === environmentId);
   const openInMain = (targetThreadId: ThreadId) => {
     if (targetThreadId === threadId) return;
     void navigate({
@@ -377,8 +380,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       ? {
           threadRef,
           currentThread,
-          currentProject: projects.find((project) => project.id === currentThread?.projectId),
-          projects,
+          currentProject: allProjects.find((project) => project.id === currentThread?.projectId),
+          projects: allProjects,
           providers,
           providersByEnvironment,
           remoteTitlesByKey,

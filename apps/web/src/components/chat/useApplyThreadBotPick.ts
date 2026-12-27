@@ -1,4 +1,5 @@
-import type { BotId, ModelSelection } from "@t3tools/contracts";
+import type { BotId } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import {
@@ -6,10 +7,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
-import { m } from "~/i18n/messages";
 import { readThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -17,6 +17,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 
 /** Sets an existing thread's Bot binding, and optionally its picked model, so the next turn runs on it. */
 export function useApplyThreadBotPick() {
+  const m = useMessages();
   const setBot = useOrchestrationCommand(threadEnvironment.setBot, {
     label: "change Bot",
   });

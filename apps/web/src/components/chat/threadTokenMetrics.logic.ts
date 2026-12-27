@@ -1,12 +1,6 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import {
-  isDeliveredProviderTurn,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type ProviderThreadId,
-  type ProviderTurnId,
-} from "@t3tools/contracts";
+import type { ProviderThreadId, ProviderTurnId } from "@t3tools/contracts/baseSchemas";
+import { isDeliveredProviderTurn, type OrchestrationV2ProviderTurn, type OrchestrationV2ThreadProjection, type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 const CJK_CHAR_RE =

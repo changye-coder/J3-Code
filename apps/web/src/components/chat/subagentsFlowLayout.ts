@@ -4,7 +4,7 @@ import {
   type CollaborationFlowDispatch as Dispatch,
   type CollaboratorIdentity,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveModelBotAvatarPresetId } from "@t3tools/shared/botAvatars";
 import { normalizeBotAccentColor } from "../botDisplay";
 

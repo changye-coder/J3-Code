@@ -1,13 +1,7 @@
 import { EMPTY_COMPOSER_FILE_MENTIONS_STATE } from "@t3tools/client-runtime/state/composer-file-mentions";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ThreadId,
-  type ProjectEntry,
-  type ProjectSearchEntriesInput,
-  type ProjectSearchEntriesResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectEntry, ProjectSearchEntriesInput, ProjectSearchEntriesResult } from "@t3tools/contracts/project";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../../test/render";
@@ -191,6 +185,8 @@ function MenuItemsProbe(props: {
     threadPullRequests: undefined,
     sideChatAvailable: false,
     sideChatDisabledReason: null,
+    forkAvailable: false,
+    secretAvailable: false,
     freshSessionAvailable: false,
     compactSlashCommandAvailable: false,
     selectedProvider: ProviderDriverKind.make("claudeAgent"),

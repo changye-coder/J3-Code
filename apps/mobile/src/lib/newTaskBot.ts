@@ -1,10 +1,8 @@
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
-import type {
-  BotId,
-  ModelCapabilities,
-  ModelSelection,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import type { BotId } from "@t3tools/contracts/bot";
+import type { ModelCapabilities } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 export interface BotSelectableSettings {
   readonly botModeEnabled?: boolean | undefined;

@@ -1,6 +1,6 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   AlarmClockIcon,
   CircleAlertIcon,
@@ -16,6 +16,7 @@ import {
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { useMessages } from "gt-react";
 import { cn } from "~/lib/utils";
+import { UserAlertFilledIcon } from "../Icons";
 import type { SidebarThreadSummary } from "../../types";
 import {
   resolveWorkingStartedAt,
@@ -29,6 +30,7 @@ const TOP_STATUS_ICONS = {
   working: CircleDashedIcon,
   waiting: CircleDotDashedIcon,
   input: MessageCircleQuestionIcon,
+  action: UserAlertFilledIcon,
   request: UserRoundIcon,
   approval: ShieldQuestionIcon,
   failed: CircleAlertIcon,
@@ -36,9 +38,9 @@ const TOP_STATUS_ICONS = {
   woke: AlarmClockIcon,
 } as const satisfies Record<SidebarTopStatusIcon, unknown>;
 
-export function TopStatusIcon(props: { icon: SidebarTopStatusIcon; className: string }) {
+export function TopStatusIcon(props: { icon: SidebarTopStatusIcon; className?: string }) {
   const Icon = TOP_STATUS_ICONS[props.icon];
-  return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
+  return <Icon aria-hidden className={cn("size-3.5 shrink-0", props.className)} />;
 }
 
 function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {

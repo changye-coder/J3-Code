@@ -1,11 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import {
-  CollaborationConfirmationPolicy,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CollaborationConfirmationPolicy, type ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import {
   formatModelSelectionEffort,

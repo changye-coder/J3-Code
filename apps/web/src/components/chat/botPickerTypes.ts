@@ -1,4 +1,4 @@
-import type { BotId, CollaborationBotProfile } from "@t3tools/contracts";
+import type { BotId, CollaborationBotProfile } from "@t3tools/contracts/bot";
 
 export interface BotPickerConfig {
   readonly bots: ReadonlyArray<CollaborationBotProfile>;

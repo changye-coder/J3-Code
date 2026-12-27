@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isBotAvatarServerPath } from "@t3tools/shared/botAvatars";
 import { useEffect, useRef, useState } from "react";
 

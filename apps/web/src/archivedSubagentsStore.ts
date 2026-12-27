@@ -4,7 +4,7 @@ import {
   type ArchivedSubagentEntry,
   type ArchivedSubagentsByItemKey,
 } from "@t3tools/client-runtime/state/subagent-archive";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

@@ -1,12 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2RemoteTaskChild,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItemStatus,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isOrchestrationV2WorkActive, type OrchestrationV2RemoteTaskChild, type OrchestrationV2ThreadShell, type OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
 
 import {
   backgroundWorkHoldsCompletion,

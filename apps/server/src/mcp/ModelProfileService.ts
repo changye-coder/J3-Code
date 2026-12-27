@@ -1,14 +1,6 @@
-import {
-  type CollaborationModelProfile,
-  type CollaborationModelProfileKey,
-  OrchestratorMcpFailure,
-  type OrchestratorMcpModelProfileStatEntry,
-  type OrchestratorMcpModelProfileStatsInput,
-  type OrchestratorMcpModelProfileStatsResult,
-  type OrchestratorMcpUpdateModelProfilesInput,
-  type OrchestratorMcpUpdateModelProfilesResult,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type OrchestratorMcpModelProfileStatEntry, type OrchestratorMcpModelProfileStatsInput, type OrchestratorMcpModelProfileStatsResult, type OrchestratorMcpUpdateModelProfilesInput, type OrchestratorMcpUpdateModelProfilesResult } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { CollaborationModelProfile, CollaborationModelProfileKey } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

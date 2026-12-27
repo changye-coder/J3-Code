@@ -1,13 +1,9 @@
-import {
-  WORKSPACE_SKILL_ROOTS,
-  WORKSPACE_SKILL_SLUG_PATTERN,
-  type ProviderDriverKind,
-  type ServerProviderSkill,
-  type WorkspaceSkillRoot,
-} from "@t3tools/contracts";
+import { WORKSPACE_SKILL_ROOTS, WORKSPACE_SKILL_SLUG_PATTERN, type WorkspaceSkillRoot } from "@t3tools/contracts/project";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 import { type ProviderSkillSourceKind, resolveProviderSkillSourceKind } from "./providerSkills.ts";
 
@@ -314,7 +310,7 @@ const SKILL_SOURCE_MESSAGES: Record<
 
 export function getSkillSourceCopy(
   kind: ProviderSkillSourceKind,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): SkillSourceCopy {
   const entry = SKILL_SOURCE_MESSAGES[kind];
   return {
@@ -621,7 +617,7 @@ export function resolveProviderSkillPresentation(
     readonly providerDisplayName?: string | null | undefined;
   },
 ): ProviderSkillPresentation {
-  const resolve = options?.resolve ?? mFallback;
+  const resolve = options?.resolve ?? mSource;
   const origin = inspectProviderSkillOrigin(skill, {
     cwd: options?.cwd,
     providerDisplayName: options?.providerDisplayName,
@@ -679,7 +675,7 @@ export function resolveProviderSkillPresentation(
 
 export function getProviderProjectSkillSupport(
   driverKind: ProviderDriverKind | null | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ProviderProjectSkillSupport {
   switch (driverKind) {
     case "codex":

@@ -1,31 +1,33 @@
-import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
+import { type M, msg } from "gt-react-native";
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
 import {
-  BotId,
   CommandId,
-  CollaborationConfirmationPolicy,
   EnvironmentId,
   IsoDateTime,
   MessageId,
-  ModelSelection,
-  OrchestrationMessageContext,
   ProjectId,
+  ThreadId,
+  type ProjectId as ProjectIdType,
+} from "@t3tools/contracts/baseSchemas";
+import { BotId, type BotId as BotIdType } from "@t3tools/contracts/bot";
+import { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import {
+  ModelSelection,
+  type ModelSelection as ModelSelectionType,
+} from "@t3tools/contracts/modelSelection";
+import { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import {
+  CollaborationConfirmationPolicy,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
-  type BotId as BotIdType,
   type CollaborationConfirmationPolicy as CollaborationConfirmationPolicyType,
-  type ModelSelection as ModelSelectionType,
-  type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
   type RuntimeMode as RuntimeModeType,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import {
   shouldRetryThreadOutboxDelivery,
   type ThreadOutboxDeliveryAction,
@@ -61,6 +63,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
+  group: Schema.optional(ThreadGroup),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
@@ -82,6 +85,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   collaborationPolicy: Schema.optional(Schema.NullOr(CollaborationConfirmationPolicy)),
   botId: Schema.optional(Schema.NullOr(BotId)),
   creation: Schema.optional(QueuedThreadCreationSchema),
+  sourceDraftKey: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
 });
 
@@ -101,6 +105,8 @@ export interface QueuedThreadCreation {
   readonly repositories?: ReadonlyArray<string>;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
+  /** The group the new thread joins, as the draft stored it. */
+  readonly group?: ThreadGroup;
 }
 
 export interface QueuedThreadMessage {
@@ -124,6 +130,8 @@ export interface QueuedThreadMessage {
   /** Starts a new provider session (`/clear`). */
   readonly freshContext?: boolean;
   readonly creation?: QueuedThreadCreation;
+  /** The new-task draft this was sent from, so a relaunch can drop a copy the kill left on disk. */
+  readonly sourceDraftKey?: string;
   readonly createdAt: string;
 }
 
@@ -210,7 +218,7 @@ export type ThreadOutboxDispatchStep =
   | { readonly step: "wait" }
   | { readonly step: "remove" }
   | { readonly step: "retry" }
-  | { readonly step: "restore"; readonly reason: string }
+  | { readonly step: "restore"; readonly reason: (m: M) => string }
   | { readonly step: "send" };
 
 export function resolveThreadOutboxDispatchStep(input: {
@@ -229,14 +237,20 @@ export function resolveThreadOutboxDispatchStep(input: {
   }
   const maxBytes = input.serverConfig.maxFileUploadBytes;
   if (maxBytes === undefined) {
-    return { step: "restore", reason: m(msg("This server does not support file attachments.")) };
+    return {
+      step: "restore",
+      reason: (m) => m(msg("This server does not support file attachments.")),
+    };
   }
   const effectiveMaxBytes = clampFileAttachmentUploadBytes(maxBytes);
   const oversized = input.fileAttachments.find(
     (attachment) => attachment.sizeBytes > effectiveMaxBytes,
   );
   return oversized
-    ? { step: "restore", reason: fileAttachmentTooLargeMessage(oversized.name, effectiveMaxBytes) }
+    ? {
+        step: "restore",
+        reason: (m) => fileAttachmentTooLargeMessage(oversized.name, effectiveMaxBytes, m),
+      }
     : { step: "send" };
 }
 

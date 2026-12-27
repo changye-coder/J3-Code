@@ -1,4 +1,5 @@
-import { CollaborationModelProfileKey, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CollaborationModelProfileKey } from "@t3tools/contracts/settings";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -245,7 +246,7 @@ describe("ModelProfileService", () => {
       assert.equal(exposure.isListed("s1", "t3_model_profiles_update", "deferred-proxy"), false);
 
       const found = yield* exposure.search("s1", "model profile", { mode: "deferred-proxy" });
-      const names = found.map((t) => t.name);
+      const names = found.tools.map((t) => t.name);
       assert.include(names, "t3_model_profile_stats");
       assert.include(names, "t3_model_profiles_update");
     }),

@@ -16,15 +16,13 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
 import { subagentRequest, type threadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import type {
-  CollaborationModelProfiles,
-  OrchestrationProjectShell,
-  OrchestrationV2ThreadShell,
-  ProviderInstanceId,
-  ScopedThreadRef,
-  ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { CollaborationModelProfiles } from "@t3tools/contracts/settings";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { deriveCompactQuotaItems, type CompactQuotaItem } from "@t3tools/shared/quotaSummary";
 import * as DateTime from "effect/DateTime";

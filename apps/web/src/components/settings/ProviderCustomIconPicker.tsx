@@ -2,7 +2,7 @@ import {
   PROVIDER_CUSTOM_ICON_MAX_CHARS,
   resolveCustomProviderIconDataUrl,
   type ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { ImagePlusIcon, RotateCcwIcon } from "lucide-react";
 import { useRef, useState } from "react";

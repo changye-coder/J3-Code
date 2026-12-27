@@ -8,12 +8,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import type {
-  ProjectEntry,
-  ProjectEntryKind,
-  ProjectSearchEntriesInput,
-  ProjectSearchEntriesResult,
-} from "@t3tools/contracts";
+import type { ProjectEntry, ProjectEntryKind, ProjectSearchEntriesInput, ProjectSearchEntriesResult } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   classifyComposerMentionEntry,

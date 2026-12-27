@@ -1,22 +1,11 @@
-import {
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_NAME_MAX_CHARS,
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_VALUE_MAX_CHARS,
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAMS_MAX,
-  COMPOSER_CONTEXT_CUSTOM_COMMAND_RAW_MAX_CHARS,
-  COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX,
-  COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX_SERIALIZED_CHARS,
-  ComposerContextId,
-  type CustomCommandInvocation,
-  type CustomCommandInvocationParameter,
-  type EnvironmentId,
-  type OrchestrationMessageContext,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_NAME_MAX_CHARS, COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAM_VALUE_MAX_CHARS, COMPOSER_CONTEXT_CUSTOM_COMMAND_PARAMS_MAX, COMPOSER_CONTEXT_CUSTOM_COMMAND_RAW_MAX_CHARS, COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX, COMPOSER_CONTEXT_CUSTOM_COMMANDS_MAX_SERIALIZED_CHARS, ComposerContextId, type CustomCommandInvocation, type CustomCommandInvocationParameter, type OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 import { trimMessageText } from "@t3tools/shared/model";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 import { RESERVED_BUILTIN_SLASH_COMMAND_NAMES } from "../slashCommandPresentation.ts";
 
@@ -75,7 +64,7 @@ const BUILT_IN_CUSTOM_COMMANDS: ReadonlyArray<CustomCommand> = Object.freeze([
   {
     id: "builtin:sync-model-profiles",
     name: "sync-model-profiles",
-    description: mFallback(SYNC_MODEL_PROFILES_DESCRIPTION),
+    description: mSource(SYNC_MODEL_PROFILES_DESCRIPTION),
     template: [
       "Sync collaboration model profiles for this environment:",
       "1. Call `orchestrator_capabilities` to enumerate enabled providers and models, and identify unprofiled or stale entries. If any provider reports `omittedModels > 0`, call `orchestrator_capabilities` with `search` to inspect remaining models before proposing stale-profile removal.",
@@ -327,7 +316,7 @@ export function validateCustomCommandDraft(input: {
   readonly providerCommandNames?: ReadonlySet<string> | undefined;
   readonly resolve?: M | undefined;
 }): CustomCommandDraftValidationResult {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const normalizedName = normalizeCustomCommandName(input.rawName);
   let nameError: string | null = null;
   let templateError: string | null = null;
@@ -1270,7 +1259,7 @@ export function expandCustomCommandsInPrompt(input: {
   if (!prompt.includes("/") || input.commands.length === 0) {
     return { ok: true, text: prompt, expandedCount: 0, invocations: [] };
   }
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   const commandsByName = new Map<string, CustomCommand>();
   for (const command of input.commands) {
     const normalized = command.name.toLowerCase();
@@ -1662,7 +1651,7 @@ export function detectActiveCustomCommandCall(input: {
   }
   const cursor = Math.max(0, Math.min(text.length, Math.floor(input.cursor)));
   if (cursor <= 0) return null;
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
 
   const commandsByName = new Map<string, CustomCommand>();
   for (const command of input.commands) {

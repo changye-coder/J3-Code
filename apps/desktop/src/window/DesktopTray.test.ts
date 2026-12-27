@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -42,6 +42,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import { applyLanguage } from "../i18n/messages.ts";
 import * as DesktopTray from "./DesktopTray.ts";
@@ -93,6 +94,9 @@ function layerTest(input: {
           quit: Effect.void,
           preferredSystemLanguages: Effect.succeed(["en-US"]),
         }),
+        Layer.succeed(ElectronWindow.ElectronWindow, {
+          currentMainOrFirst: Effect.succeedNone,
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
         DesktopClientSettings.layerTest(input.settings ?? Option.none()),
       ),
     ),

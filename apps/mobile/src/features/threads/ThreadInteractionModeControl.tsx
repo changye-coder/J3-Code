@@ -1,10 +1,6 @@
 import type { MenuAction } from "@react-native-menu/menu";
-import {
-  CollaborationConfirmationPolicy,
-  DEFAULT_COLLABORATION_CONFIRMATION_POLICY,
-  ProviderInteractionMode,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { CollaborationConfirmationPolicy, DEFAULT_COLLABORATION_CONFIRMATION_POLICY, ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages } from "gt-react-native";
 

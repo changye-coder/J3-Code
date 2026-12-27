@@ -1,13 +1,8 @@
-import {
-  type ModelSelection,
-  type ServerSettings,
-  type ServerProvider,
-  type ProviderInstanceId,
-  type ProjectId,
-  isProviderAvailable,
-  resolveCollaborationModelProfile,
-  resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider, isProviderAvailable } from "@t3tools/contracts/server";
+import { type ServerSettings, resolveCollaborationModelProfile, resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import { isBotEffortOptionKey } from "@t3tools/shared/botAvatars";
 import { evaluateProviderQuota } from "@t3tools/shared/quotaSummary";
 import { QUOTA_STATUS_RANK } from "../mcp/quotaRouting.ts";

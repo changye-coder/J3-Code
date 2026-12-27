@@ -3,6 +3,10 @@ import {
   type ComposerModelMentionOccurrence,
 } from "@t3tools/client-runtime/composer-model-mentions";
 import {
+  providerSkillHasFile,
+  type ProviderMentionSkill,
+} from "@t3tools/client-runtime/providerSkills";
+import {
   getSkillSourceCopy,
   isVirtualSkillPath,
   resolveProviderSkillPresentation,
@@ -11,12 +15,9 @@ import {
   composerSkillTargetKey,
   normalizeSkillLocaleKey,
 } from "@t3tools/client-runtime/state/composer-skills";
-import type {
-  EnvironmentId,
-  ProviderDriverKind,
-  ScopedThreadRef,
-  ServerProviderSkill,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import { hasInlineSkillCandidate, matchInlineSkills } from "@t3tools/shared/inlineSkills";
@@ -49,7 +50,7 @@ export function resolveThreadProviderDriver(
 interface InlineSkillMatch {
   readonly start: number;
   readonly end: number;
-  readonly skill: ServerProviderSkill;
+  readonly skill: ProviderMentionSkill;
   readonly rawText: string;
 }
 
@@ -88,16 +89,17 @@ function SkillInlineText(props: {
   const providerDriver = resolveThreadProviderDriver(props.threadRef, props.environmentId);
   const chips: Array<{ start: number; end: number; node: ReactNode }> = [];
   for (const { start, end, skill, rawText } of props.skillMatches) {
+    const resolvedSkill = { ...skill, path: skill.path ?? "", enabled: true };
     const targetKey =
-      props.environmentId && providerDriver
+      props.environmentId && providerDriver && skill.path !== undefined
         ? composerSkillTargetKey({
             environmentId: props.environmentId,
             providerDriver,
             cwd: props.cwd ?? null,
-            skill,
+            skill: resolvedSkill,
           })
         : null;
-    const presentation = resolveProviderSkillPresentation(skill, {
+    const presentation = resolveProviderSkillPresentation(resolvedSkill, {
       resolve: messages,
       cwd: props.cwd,
       customOverride: targetKey ? (overrides[targetKey]?.[normalizedLocale] ?? null) : null,
@@ -142,7 +144,7 @@ function SkillInlineText(props: {
 
 function renderInlineTextNode(
   text: string,
-  skills: ReadonlyArray<ServerProviderSkill>,
+  skills: ReadonlyArray<ProviderMentionSkill>,
   threadRef: ScopedThreadRef | undefined,
   environmentId: EnvironmentId | null,
   cwd?: string | undefined,
@@ -189,7 +191,7 @@ function renderInlineTextNode(
 
 export function renderSkillInlineMarkdownChildren(
   children: ReactNode,
-  skills: ReadonlyArray<ServerProviderSkill>,
+  skills: ReadonlyArray<ProviderMentionSkill>,
   threadRef: ScopedThreadRef | undefined,
   environmentId: EnvironmentId | null,
   cwd?: string | undefined,
@@ -227,17 +229,20 @@ export function renderSkillInlineMarkdownChildren(
 }
 
 export function skillPopoverDescription(
-  skill: Pick<ServerProviderSkill, "description" | "shortDescription">,
+  skill: Pick<ProviderMentionSkill, "description" | "shortDescription">,
 ) {
   return skill.description?.trim() || skill.shortDescription?.trim() || null;
 }
 
 export function skillInstructionsOpener(
   threadRef: ScopedThreadRef | null | undefined,
-  skill: Pick<ServerProviderSkill, "path"> | undefined,
+  skill: Pick<ProviderMentionSkill, "path"> | undefined,
 ) {
-  if (!threadRef || !skill?.path || isVirtualSkillPath(skill.path)) return undefined;
-  return () => useRightPanelStore.getState().openFile(threadRef, skill.path);
+  const path = skill?.path;
+  if (!threadRef || !path || isVirtualSkillPath(path) || !providerSkillHasFile({ path })) {
+    return undefined;
+  }
+  return () => useRightPanelStore.getState().openFile(threadRef, path);
 }
 
 export function SkillChipPopover(props: {

@@ -1,5 +1,6 @@
 import { createBotHomeEnvironmentAtoms } from "@t3tools/client-runtime/state/bot-home";
-import type { BotId, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BotId } from "@t3tools/contracts/bot";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../connection/runtime";

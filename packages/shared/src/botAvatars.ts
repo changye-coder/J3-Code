@@ -1,13 +1,5 @@
-import {
-  BOT_AVATAR_CUSTOM_DATA_URL_MAX_CHARS,
-  BOT_AVATAR_PRESET_IDS,
-  type BotAvatarConfig,
-  type BotAvatarPresetId,
-  type BotMemoryMode,
-  type BotModelBinding,
-  type BotRoleKind,
-  type ProviderOptionSelection,
-} from "@t3tools/contracts";
+import { BOT_AVATAR_CUSTOM_DATA_URL_MAX_CHARS, BOT_AVATAR_PRESET_IDS, type BotAvatarConfig, type BotAvatarPresetId, type BotMemoryMode, type BotModelBinding, type BotRoleKind } from "@t3tools/contracts/bot";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 
 export { BOT_AVATAR_PRESET_IDS };
 

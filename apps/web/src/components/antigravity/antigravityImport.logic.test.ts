@@ -1,4 +1,5 @@
-import { ProjectId, type AntigravityConversationSummary } from "@t3tools/contracts";
+import type { AntigravityConversationSummary } from "@t3tools/contracts/agentSessions";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,9 +1,9 @@
 import {
   ProviderDriverKind,
-  type CustomModelEntry,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type CustomModelEntry } from "@t3tools/contracts/model";
 import { msg } from "gt-react";
 
 export type CustomApiEngine = "claudeAgent" | "codex";

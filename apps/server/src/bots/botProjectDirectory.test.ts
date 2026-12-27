@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   BOT_PROJECT_DIRECTORY_MAX_BYTES,
   BOT_PROJECT_DIRECTORY_MAX_ENTRIES,

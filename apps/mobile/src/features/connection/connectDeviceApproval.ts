@@ -1,8 +1,6 @@
 import { formatClientDisplayLabel } from "@t3tools/client-runtime/connection";
-import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
+import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts/auth";
+import { type M, mSource, msg } from "gt-react-native";
 
 export interface ConnectDeviceApprovalPrompt {
   readonly pairingLinkId: string;
@@ -10,7 +8,7 @@ export interface ConnectDeviceApprovalPrompt {
   readonly message: string;
 }
 
-export function describeConnectDevice(device: AuthClientMetadata | undefined): string {
+export function describeConnectDevice(device: AuthClientMetadata | undefined, m: M): string {
   const { label, browser, os } = device ?? {};
   const displayLabel = formatClientDisplayLabel(label);
   if (displayLabel) return displayLabel;
@@ -19,11 +17,14 @@ export function describeConnectDevice(device: AuthClientMetadata | undefined): s
 }
 
 /** Requests waiting on approval that have not been shown yet, oldest first. */
-export function connectDeviceApprovalPrompts(input: {
-  readonly environmentLabel: string;
-  readonly pairingLinks: ReadonlyArray<AuthPairingLink>;
-  readonly shownIds: ReadonlySet<string>;
-}): ReadonlyArray<ConnectDeviceApprovalPrompt> {
+export function connectDeviceApprovalPrompts(
+  input: {
+    readonly environmentLabel: string;
+    readonly pairingLinks: ReadonlyArray<AuthPairingLink>;
+    readonly shownIds: ReadonlySet<string>;
+  },
+  m: M = mSource,
+): ReadonlyArray<ConnectDeviceApprovalPrompt> {
   const waiting = input.pairingLinks.flatMap((link) =>
     link.connectDeviceRequest !== undefined && !input.shownIds.has(link.id)
       ? [{ link, ...link.connectDeviceRequest }]
@@ -38,7 +39,7 @@ export function connectDeviceApprovalPrompts(input: {
       pairingLinkId: link.id,
       title: m(msg("Approve this device?")),
       message: m(
-        msg`${{ device: describeConnectDevice(device) }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: "T3 Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches.`,
+        msg`${{ device: describeConnectDevice(device, m) }} wants to connect to ${{ environment: input.environmentLabel }} through ${{ product: "T3 Connect" }}. It shows code ${{ code: verificationCode }}. Approve it only if that code matches.`,
       ),
     }));
 }
@@ -84,6 +85,15 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
         waiting.splice(index, 1);
         known.delete(prompt.pairingLinkId);
       }
+    },
+    /** Shows a prompt the user asked for: now, or right after the one on screen. */
+    open(prompt: P) {
+      if (showing?.prompt.pairingLinkId === prompt.pairingLinkId) return;
+      const index = waiting.findIndex((entry) => entry.pairingLinkId === prompt.pairingLinkId);
+      if (index >= 0) waiting.splice(index, 1);
+      known.add(prompt.pairingLinkId);
+      waiting.unshift(prompt);
+      next();
     },
     offer(prompts: ReadonlyArray<P>) {
       // Also re-shows a prompt deferred because another dialog took the screen.

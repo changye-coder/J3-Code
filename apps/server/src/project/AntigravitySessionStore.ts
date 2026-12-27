@@ -6,7 +6,8 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
-import type { AntigravityConversationSurface, ProviderInstanceId } from "@t3tools/contracts";
+import type { AntigravityConversationSurface } from "@t3tools/contracts/agentSessions";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

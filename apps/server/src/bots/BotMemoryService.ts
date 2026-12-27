@@ -1,19 +1,7 @@
 import * as DateTime from "effect/DateTime";
-import {
-  BOT_MEMORY_MAX_CHARS,
-  BOT_PROJECT_MEMORY_MAX_CHARS,
-  BOT_SOUL_MAX_CHARS,
-  BotId,
-  BotMemoryError,
-  type BotGetProfileContentInput,
-  type BotUpdateProfileContentInput,
-  type BotGetProjectMemoryInput,
-  type BotUpdateProjectMemoryInput,
-  type BotDisplaySnapshot,
-  type CollaborationBotProfile,
-  type OrchestratorMcpBotMemoryScope,
-  type ProjectId,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { BOT_MEMORY_MAX_CHARS, BOT_PROJECT_MEMORY_MAX_CHARS, BOT_SOUL_MAX_CHARS, BotId, BotMemoryError, type BotGetProfileContentInput, type BotUpdateProfileContentInput, type BotGetProjectMemoryInput, type BotUpdateProjectMemoryInput, type BotDisplaySnapshot, type CollaborationBotProfile } from "@t3tools/contracts/bot";
+import type { OrchestratorMcpBotMemoryScope } from "@t3tools/contracts/orchestratorMcp";
 import { isBotAvatarServerPath, resolveBotAvatarPreset } from "@t3tools/shared/botAvatars";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";

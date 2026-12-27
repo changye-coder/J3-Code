@@ -9,14 +9,10 @@ import {
   type CollaborationFeedTurn,
   type CollaborationReportStatus,
 } from "@t3tools/client-runtime/state/subagent-collaboration-view";
-import type {
-  EnvironmentId,
-  NodeId,
-  OrchestrationV2RemoteTaskChild,
-  ScopedThreadRef,
-  ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2RemoteTaskChild } from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ArrowRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";

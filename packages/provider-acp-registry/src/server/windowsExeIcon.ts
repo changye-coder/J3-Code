@@ -1,4 +1,4 @@
-import { resolveCustomProviderIconDataUrl } from "@t3tools/contracts";
+import { resolveCustomProviderIconDataUrl } from "@t3tools/contracts/providerInstance";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

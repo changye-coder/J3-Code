@@ -1,12 +1,12 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { CollaborationConfirmationPolicy } from "@t3tools/contracts/providerPolicy";
 import {
-  AuthSettingsWriteScope,
-  CollaborationConfirmationPolicy,
   CollaborationDispatchStrategy,
   CollaborationQuotaRouting,
-  type EnvironmentId,
-  type ManagedPolicySummary,
-  type ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";

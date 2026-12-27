@@ -1,4 +1,4 @@
-import type { ProjectEntry, ProjectEntryKind } from "@t3tools/contracts";
+import type { ProjectEntry, ProjectEntryKind } from "@t3tools/contracts/project";
 
 import { isWindowsAbsolutePath } from "./path.ts";
 import { scoreSubsequenceMatch } from "./searchRanking.ts";

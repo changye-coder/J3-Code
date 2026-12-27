@@ -1,7 +1,9 @@
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { isBotHomeChatThread } from "@t3tools/client-runtime/state/bot-home-work-view";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { BotModelBinding, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import type { BotModelBinding } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 export {
   botEditableOptionDescriptors,

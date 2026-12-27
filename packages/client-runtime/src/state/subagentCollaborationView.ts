@@ -1,26 +1,8 @@
-import {
-  isOrchestrationV2WorkActive,
-  isProviderNativeSubagentThread,
-  type BotAvatarConfig,
-  type BotAvatarPresetId,
-  type BotDisplaySnapshot,
-  type BotId,
-  type CollaborationBotProfile,
-  type CollaborationBots,
-  type ModelSelection,
-  NodeId,
-  type OrchestrationV2RemoteTaskChild,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2SubagentDispatchSummary,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItemStatus,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { NodeId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BotAvatarConfig, BotAvatarPresetId, BotDisplaySnapshot, BotId, CollaborationBotProfile, CollaborationBots } from "@t3tools/contracts/bot";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread, type OrchestrationV2RemoteTaskChild, type OrchestrationV2Run, type OrchestrationV2Subagent, type OrchestrationV2SubagentDispatchSummary, type OrchestrationV2ThreadProjection, type OrchestrationV2ThreadShell, type OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   isBotAvatarServerPath,
   resolveBotAutoBadges,
@@ -29,7 +11,7 @@ import {
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle, subagentCardPreview } from "./subagentDisplay.ts";
@@ -556,7 +538,7 @@ function buildCoordinator(input: CollaborationViewInput): CollaborationCoordinat
     threadId: thread.id,
     identity: {
       kind: "coordinator",
-      label: bot?.label ?? mFallback(msg("Coordinator")),
+      label: bot?.label ?? mSource(msg("Coordinator")),
       role: bot?.role ?? "coordinator",
       providerInstanceId: selection.instanceId ?? thread.providerInstanceId ?? null,
       driverKind,
@@ -1511,7 +1493,7 @@ function resolveTurnCoordinatorIdentity(input: {
     const hadBotIdentity = hasCollaboratorBotIdentity(input.base);
     return {
       ...input.base,
-      label: hadBotIdentity ? mFallback(msg("Coordinator")) : input.base.label,
+      label: hadBotIdentity ? mSource(msg("Coordinator")) : input.base.label,
       role: hadBotIdentity ? "coordinator" : input.base.role,
       avatarUrl: null,
       botId: null,

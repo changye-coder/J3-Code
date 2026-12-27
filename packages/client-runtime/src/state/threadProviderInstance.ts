@@ -1,9 +1,9 @@
+import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts/acpRegistry";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   resolveCustomProviderIconDataUrl,
-  resolveOfficialAcpRegistryIconUrl,
-  type EnvironmentId,
   type ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
@@ -38,8 +38,12 @@ export function resolveThreadProviderInstance(
   return {
     ...entry,
     showBadge: shouldShowInstanceBadge(
-      { ...entry, enabled: snapshot.enabled },
-      providers.map((provider) => ({ driverKind: provider.driver, enabled: provider.enabled })),
+      { ...entry, enabled: snapshot.enabled, acpRegistryAgentId: snapshot.acpRegistryAgentId },
+      providers.map((provider) => ({
+        driverKind: provider.driver,
+        enabled: provider.enabled,
+        acpRegistryAgentId: provider.acpRegistryAgentId,
+      })),
     ),
   };
 }

@@ -5,16 +5,13 @@ import type {
   StartThreadTurnInput,
 } from "../operations/index.ts";
 import type { AtomCommandResult } from "./runtime.ts";
+import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   CollaborationConfirmationPolicy,
-  EnvironmentId,
-  MessageId,
-  ModelSelection,
   ProviderInteractionMode,
-  RunId,
   RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 
 function threadInteractionModeChange(
   thread: {

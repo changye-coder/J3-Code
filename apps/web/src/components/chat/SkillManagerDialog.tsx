@@ -24,18 +24,11 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  ProjectCreateSkillError,
-  ProjectDeleteSkillError,
-  WORKSPACE_SKILL_SLUG_PATTERN,
-  type EnvironmentId,
-  type ProjectSkillFailureReason,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ServerProviderSkill,
-  type WorkspaceSkillRoot,
-} from "@t3tools/contracts";
+import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProjectCreateSkillError, ProjectDeleteSkillError, WORKSPACE_SKILL_SLUG_PATTERN, type ProjectSkillFailureReason, type WorkspaceSkillRoot } from "@t3tools/contracts/project";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";

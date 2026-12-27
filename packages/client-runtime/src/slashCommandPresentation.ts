@@ -1,7 +1,8 @@
-import type { ProviderDriverKind, ServerProviderSlashCommand } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderSlashCommand } from "@t3tools/contracts/server";
 import { normalizeSearchQuery, scoreQueryMatch } from "@t3tools/shared/searchRanking";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 export type SlashCommandSourceKind = "builtin" | "custom-project" | "custom-personal" | "provider";
 
@@ -66,7 +67,7 @@ const SLASH_COMMAND_SOURCE_MESSAGES: Record<
 
 export function getSlashCommandSourceCopy(
   kind: SlashCommandSourceKind,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): SlashCommandSourceCopy {
   const entry = SLASH_COMMAND_SOURCE_MESSAGES[kind];
   return {
@@ -307,7 +308,7 @@ export function resolveProviderSlashCommandPresentation(
     readonly resolve?: M | undefined;
   },
 ): ProviderSlashCommandPresentation {
-  const resolve = options?.resolve ?? mFallback;
+  const resolve = options?.resolve ?? mSource;
   const originalDescription = command.description?.trim() || null;
   const inputHint = command.input?.hint?.trim() || null;
   const verified = matchesVerifiedProviderCommand(command, options?.driver);

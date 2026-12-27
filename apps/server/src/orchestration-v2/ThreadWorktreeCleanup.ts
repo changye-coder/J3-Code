@@ -1,15 +1,13 @@
-﻿import {
-  CommandId,
+import { CommandId, type NodeId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   isOrchestrationV2WorkActive,
-  type NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DeleteThreadWithWorktreesInput,
   type OrchestrationV2DeleteThreadWithWorktreesResult,
   type OrchestrationV2PreviewThreadDeletionResult,
-  type ThreadId,
   type WorktreeReclamationCandidate,
   type WorktreeReclamationOutcome,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

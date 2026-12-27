@@ -1,10 +1,10 @@
-﻿import {
-  type OrchestrationV2AppThread,
-  type TaskFolder,
-  type ThreadId,
-  type WorktreeReclamationCandidate,
-  type WorktreeReclamationOutcome,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
+import type {
+  OrchestrationV2AppThread,
+  WorktreeReclamationCandidate,
+  WorktreeReclamationOutcome,
+} from "@t3tools/contracts/orchestrationV2";
 import { resolveProjectSettings, resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";

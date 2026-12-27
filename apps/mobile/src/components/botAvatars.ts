@@ -1,4 +1,4 @@
-import type { BotAvatarPresetId } from "@t3tools/contracts";
+import type { BotAvatarPresetId } from "@t3tools/contracts/bot";
 import type { ImageSourcePropType } from "react-native";
 
 export const BOT_AVATAR_PRESET_SOURCES: Readonly<Record<BotAvatarPresetId, ImageSourcePropType>> = {

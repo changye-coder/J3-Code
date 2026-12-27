@@ -1,11 +1,7 @@
-import type {
-  CollaborationConfirmationPolicy,
-  ModelSelection,
-  ProjectId,
-  ProviderInteractionMode,
-  ServerProvider,
-  ServerConfig,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { CollaborationConfirmationPolicy, ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider, ServerConfig } from "@t3tools/contracts/server";
 
 import { buildModelOptions } from "./modelOptions";
 

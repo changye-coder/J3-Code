@@ -1,9 +1,6 @@
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
-import {
-  ProjectId,
-  type AntigravityConversationSummary,
-  type AntigravityConversationSurface,
-} from "@t3tools/contracts";
+import type { AntigravityConversationSummary, AntigravityConversationSurface } from "@t3tools/contracts/agentSessions";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import { splitOnboardingProjectPath } from "../../onboarding/projectImport.logic";
 
