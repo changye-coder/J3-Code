@@ -1761,7 +1761,11 @@ export interface ClaudeAgentSdkBindings {
 
 export const makeClaudeQueryRunner = (
   sdk: ClaudeAgentSdkBindings = {},
-): Effect.Effect<ClaudeAgentSdkQueryRunnerShape, never, ClaudeQueryRunnerLayerEnv | Scope.Scope> => {
+): Effect.Effect<
+  ClaudeAgentSdkQueryRunnerShape,
+  never,
+  ClaudeQueryRunnerLayerEnv | Scope.Scope
+> => {
   const sdkQuery = sdk.query ?? query;
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2701,7 +2705,8 @@ export const makeClaudeQueryRunner = (
             stopper.beginTeardown();
             // A Stop waits for its own CLI, and a forced Stop gives it up. The first close decides,
             // because the SDK then rejects every interrupt.
-            if (processExit && sessionId && !stopped && !closed) noteClosing(sessionId, processExit);
+            if (processExit && sessionId && !stopped && !closed)
+              noteClosing(sessionId, processExit);
             closed = true;
             return processExited || descendants === undefined ? Effect.void : descendants.refresh;
           }).pipe(
@@ -3372,6 +3377,7 @@ export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapter.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__orchestrator_capabilities",
+  "mcp__t3-code__t3_bot_memory_read",
   "mcp__t3-code__t3_model_profile_stats",
   "mcp__t3-code__list_scheduled_tasks",
   "mcp__t3-code__t3_background_wait",

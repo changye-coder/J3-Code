@@ -10,6 +10,7 @@ import {
   AuthTerminalOperateScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { BotId } from "@t3tools/contracts/bot";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
@@ -30,7 +31,9 @@ import {
   BearerConnectionRegistration,
 } from "../src/connection/catalog.ts";
 import { BearerConnectionTarget } from "../src/connection/model.ts";
+import { createBotHomeEnvironmentAtoms } from "../src/state/botHome.ts";
 import * as EnvironmentSessions from "../src/state/environmentSessions.ts";
+import { makeAtomRuntime } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Commands } = Story;
@@ -433,6 +436,86 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
               expect(Option.getOrNull(sessionAfter)).toBe(Option.getOrNull(sessionBefore));
               expect(Option.getOrNull(generationAfter)).toBe(1);
             }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "guards Bot Home open/reset RPCs on orchestration:operate and single-flights concurrent resets per Bot",
+    () => {
+      const target = Commands.host("target-bot-home", { label: "Bot Home Host" });
+      const calls: Array<{ readonly method: string; readonly input: unknown }> = [];
+      return Story.make({
+        name: "permissions-bot-home-guard-and-single-flight",
+        hosts: [target],
+      })(
+        Commands.connect(target),
+        Commands.grant(target, []),
+        Commands.expectDenied(target, WS_METHODS.botOpenHomeThread, {
+          requiredPermission: AuthOrchestrationOperateScope,
+        }),
+        Commands.expectDenied(target, WS_METHODS.botResetHomeThread, {
+          requiredPermission: AuthOrchestrationOperateScope,
+        }),
+        Commands.grant(target, [AuthOrchestrationOperateScope]),
+        Commands.expectAllowed(target, WS_METHODS.botOpenHomeThread),
+        Commands.expectAllowed(target, WS_METHODS.botResetHomeThread),
+        Story.do("verify single-flight Bot Home reset per Bot", (state) =>
+          Effect.gen(function* () {
+            const host = state.host(target);
+            const firstArrived = yield* Deferred.make<void>();
+            const releaseFirst = yield* Deferred.make<void>();
+            host.setRpcHandler(WS_METHODS.botResetHomeThread, ({ socket, request }) =>
+              Effect.gen(function* () {
+                const index = calls.length + 1;
+                calls.push({ method: WS_METHODS.botResetHomeThread, input: request.payload });
+                if (index === 1) {
+                  yield* Deferred.succeed(firstArrived, undefined);
+                  yield* Deferred.await(releaseFirst);
+                }
+                socket.sendExitSuccess(request.id, {
+                  threadId: ThreadId.make(`home-${index}`),
+                  previousThreadId: null,
+                });
+              }),
+            );
+            const atomRuntime = yield* makeAtomRuntime(state);
+            const atoms = createBotHomeEnvironmentAtoms(atomRuntime);
+            const input = {
+              botId: BotId.make("alpha"),
+              expectedThreadId: ThreadId.make("home-0"),
+            };
+            const first = yield* atoms.resetHomeThread
+              .run(state.atomRegistry, { environmentId: target.environmentId, input })
+              .pipe(Effect.forkChild({ startImmediately: true }));
+            yield* Deferred.await(firstArrived);
+            const second = yield* atoms.resetHomeThread
+              .run(state.atomRegistry, {
+                environmentId: target.environmentId,
+                input: {
+                  botId: BotId.make("alpha"),
+                  expectedThreadId: ThreadId.make("home-stale"),
+                },
+              })
+              .pipe(Effect.forkChild({ startImmediately: true }));
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(releaseFirst, undefined);
+            const [firstResult, secondResult] = yield* Effect.all([
+              Fiber.join(first),
+              Fiber.join(second),
+            ]);
+            expect(firstResult).toEqual(secondResult);
+            expect(calls).toHaveLength(1);
+            expect(calls[0]?.input).toEqual(input);
+
+            yield* atoms.resetHomeThread.run(state.atomRegistry, {
+              environmentId: target.environmentId,
+              input: { botId: BotId.make("beta") },
+            });
+            expect(calls).toHaveLength(2);
+            expect(calls[1]?.input).toEqual({ botId: BotId.make("beta") });
+          }),
         ),
       );
     },
