@@ -222,19 +222,19 @@ describe("bot settings search", () => {
     hasMcpGatewayEnvironment: true,
   };
 
-  it("keeps the Labs Bot mode switch searchable on environments with the capability", () => {
+  it("keeps the Collaboration Bot mode switch searchable on environments with the capability", () => {
     const withoutCapability = filterAvailableSettingsSearchItems({
       ...availability,
       hasBotModeEnvironment: false,
       hasBotModeEnabledEnvironment: false,
     });
-    expect(withoutCapability.map((item) => item.id)).not.toContain("bot-mode-beta");
+    expect(withoutCapability.map((item) => item.id)).not.toContain("collaboration-bot-mode");
     const withCapability = filterAvailableSettingsSearchItems({
       ...availability,
       hasBotModeEnvironment: true,
       hasBotModeEnabledEnvironment: false,
     });
-    expect(withCapability.map((item) => item.id)).toContain("bot-mode-beta");
+    expect(withCapability.map((item) => item.id)).toContain("collaboration-bot-mode");
     expect(withCapability.map((item) => item.id)).not.toContain("collaboration-bots");
     expect(withCapability.map((item) => item.id)).not.toContain("collaboration-project-memory");
   });
@@ -288,7 +288,7 @@ describe("Bot mode settings target availability", () => {
       title: "Chat avatar size",
       botModeOnly: true,
     });
-    expect(getSettingsSearchTargetScope("bot-mode-beta")).toMatchObject({
+    expect(getSettingsSearchTargetScope("collaboration-bot-mode")).toMatchObject({
       botModeSupportedOnly: true,
     });
   });

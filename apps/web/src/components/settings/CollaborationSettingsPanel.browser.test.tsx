@@ -278,7 +278,7 @@ it("saves partial collaboration defaults and allows clearing either configured m
   expect(state.update).toHaveBeenLastCalledWith({ collaboration: { defaultPlanner: null } });
 });
 
-it("lists configured and catalog profiles, edits one, and resets it", async () => {
+it("lists only configured profiles, edits one, and resets it", async () => {
   setup(true, {
     withProvider: true,
     modelProfiles: { "gpt-6.3-astra": ASTRA_PROFILE },
@@ -287,10 +287,7 @@ it("lists configured and catalog profiles, edits one, and resets it", async () =
 
   await expect.element(screen.getByText("GPT 6.3 Astra")).toBeVisible();
   await expect.element(screen.getByText("Deep work")).toBeVisible();
-  await expect.element(screen.getByText("GPT 6.2 Sol")).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Configure profile for gpt-6.2-sol" }))
-    .toBeVisible();
+  await expect.element(screen.getByText("GPT 6.2 Sol")).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Edit profile for gpt-6.3-astra" }));
   const dialog = page.getByRole("dialog");
@@ -340,9 +337,12 @@ it("configures an unconfigured catalog model as an instance override", async () 
   setup(true, { withProvider: true });
   await using screen = await render(<CollaborationSettingsPanel />);
 
-  await userEvent.click(screen.getByRole("button", { name: "Configure profile for gpt-6.2-sol" }));
+  await expect.element(screen.getByText("No model profiles configured yet.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Add model profile" }));
   const dialog = page.getByRole("dialog");
   await expect.element(dialog.getByText("Add model profile")).toBeVisible();
+  await userEvent.click(dialog.getByRole("combobox", { name: "Model" }));
+  await userEvent.click(page.getByRole("option", { name: /GPT 6\.2 Sol/ }));
   await userEvent.click(dialog.getByRole("combobox", { name: "Applies to" }));
   await userEvent.click(page.getByRole("option", { name: "Codex", exact: true }));
   await expect.element(dialog.getByText("codex:gpt-6.2-sol")).toBeVisible();
@@ -430,9 +430,6 @@ it("keeps saved defaults and model profiles read-only without environment write 
     .toBeDisabled();
   await expect
     .element(screen.getByRole("button", { name: "Reset profile for gpt-6.3-astra" }))
-    .toBeDisabled();
-  await expect
-    .element(screen.getByRole("button", { name: "Configure profile for gpt-6.2-sol" }))
     .toBeDisabled();
   expect(state.update).not.toHaveBeenCalled();
 });
@@ -699,9 +696,6 @@ it("locks model profile controls when collaboration.modelProfiles is managed by 
     .toBeDisabled();
   await expect
     .element(screen.getByRole("button", { name: "Reset profile for gpt-6.3-astra" }))
-    .toBeDisabled();
-  await expect
-    .element(screen.getByRole("button", { name: "Configure profile for gpt-6.2-sol" }))
     .toBeDisabled();
 });
 

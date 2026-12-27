@@ -688,7 +688,7 @@ export function ProviderInstanceDetail({
                     <code className="text-foreground">
                       <Var>{String(instance.driver)}</Var>
                     </code>
-                    , which this version of T3 Code doesn't include. Its settings are kept.
+                    , which this version of J3 Code doesn't include. Its settings are kept.
                   </T>
                 )
               }

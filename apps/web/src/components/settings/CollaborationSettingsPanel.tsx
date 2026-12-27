@@ -179,8 +179,7 @@ function CollaborationSettings({
       <SettingsSection title={gt`Collaboration`}>
         {supportsBotMode ? (
           <SettingsRow
-            id="collaboration-bot-mode"
-            title={gt`Bot mode`}
+            {...setting("collaboration-bot-mode")}
             serverScoped
             managedPaths={["botModeEnabled"]}
             description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}

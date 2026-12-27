@@ -6,7 +6,12 @@ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { CollaborationConfirmationPolicy } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig } from "@t3tools/contracts/server";
-import { CollaborationDispatchStrategy, CollaborationQuotaRouting, type CollaborationSettings, type ServerSettingsPatch } from "@t3tools/contracts/settings";
+import {
+  CollaborationDispatchStrategy,
+  CollaborationQuotaRouting,
+  type CollaborationSettings,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -30,6 +35,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { EnvironmentCollaborationBots } from "./CollaborationBotsSection";
 import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { useSettingsWriter } from "./useSettingsWriter";
@@ -55,6 +61,8 @@ function useCollaborationWriter(target: SettingsTarget) {
     permitted &&
     !saving &&
     !isManagedSettingPath(serverConfig.managedPolicy, `collaboration.${field}`);
+  const botModeManaged = isManagedSettingPath(serverConfig.managedPolicy, "botModeEnabled");
+  const canWriteBotMode = permitted && !saving && !botModeManaged;
   const write = async (
     field: keyof CollaborationSettings,
     change: (current: CollaborationSettings) => CollaborationPatch,
@@ -81,7 +89,31 @@ function useCollaborationWriter(target: SettingsTarget) {
         setSaving(false);
       });
   };
-  return { canWrite, write };
+  const writeBotMode = async (enabled: boolean) => {
+    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+    if (
+      savingRef.current ||
+      !config ||
+      !readEnvironmentScope(environmentId, AuthSettingsWriteScope) ||
+      isManagedSettingPath(config.managedPolicy, "botModeEnabled")
+    ) {
+      return false;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    return Promise.resolve()
+      .then(() =>
+        writeSettings(
+          [{ environment: target }],
+          [{ environmentId, patch: { botModeEnabled: enabled } }],
+        ),
+      )
+      .finally(() => {
+        savingRef.current = false;
+        setSaving(false);
+      });
+  };
+  return { canWrite, canWriteBotMode, botModeManaged, write, writeBotMode };
 }
 
 function useDefaultModelLabel(config: ServerConfig | null, selection: ModelSelection | null) {
@@ -112,9 +144,13 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(target.environmentId);
   const botConfig = config;
+  const supportsBotMode =
+    (botConfig?.environment.capabilities.botMode ??
+      target.serverConfig.environment.capabilities.botMode) === true;
   const botModeEnabled =
     botConfig?.settings.botModeEnabled ?? target.serverConfig.settings.botModeEnabled;
-  const { canWrite, write } = useCollaborationWriter(target);
+  const { canWrite, canWriteBotMode, botModeManaged, write, writeBotMode } =
+    useCollaborationWriter(target);
   const {
     defaultPlanner,
     defaultWorker,
@@ -159,6 +195,24 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
       <Text accessibilityRole="header" className="px-2 font-t3-medium text-foreground">
         {target.label}
       </Text>
+      {supportsBotMode ? (
+        <SettingsSection
+          footer={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
+        >
+          <SettingsSwitchRow
+            icon="person.2"
+            label={gt`Bot mode`}
+            {...(botModeManaged
+              ? {
+                  subtitle: gt`Managed by ${{ organization: target.serverConfig.managedPolicy?.organization }}.`,
+                }
+              : {})}
+            value={botModeEnabled === true}
+            disabled={!canWriteBotMode}
+            onValueChange={(value) => void writeBotMode(value)}
+          />
+        </SettingsSection>
+      ) : null}
       <SettingsSection footer={gt`New collaborative threads start with this coordinator model.`}>
         <SettingsRow
           icon="doc.text"

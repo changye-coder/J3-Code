@@ -169,7 +169,8 @@ function UpdateEverythingDialogContent({
               </T>
             ) : (
               <>
-                T3 Code <span className="font-mono text-xs">{version}</span>
+                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- J3 Code is the product name */}
+                J3 Code <span className="font-mono text-xs">{version}</span>
               </>
             )}
             {version !== null && providerCount > 0 ? " · " : null}
@@ -209,7 +210,8 @@ function UpdateEverythingDialogContent({
                   <span role="columnheader">
                     <T>Machine</T>
                   </span>
-                  <span role="columnheader">T3 Code</span>
+                  {/* oxlint-disable-next-line t3code/no-untranslated-copy -- J3 Code is the product name */}
+                  <span role="columnheader">J3 Code</span>
                   <span role="columnheader">
                     <T>Providers</T>
                   </span>

@@ -66,7 +66,8 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
 
   return (
     <AppBar
-      title="T3 Code"
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- J3 Code is the product name
+      title="J3 Code"
       titleContent={
         <WorkspaceBrandTitle
           accessibilityLabel={props.accessibilityLabel}

@@ -306,7 +306,7 @@ const BOT_COLLABORATION_SEARCH_TERMS: readonly (string | Msg)[] = [
   msg({ context: "settings search keyword" })`soul`,
 ];
 
-const BOT_LABS_SEARCH_TERMS: readonly (string | Msg)[] = [
+const BOT_MODE_SUPPORTED_SEARCH_TERMS: readonly (string | Msg)[] = [
   msg({ context: "settings search keyword" })`bot mode`,
   msg({ context: "settings search keyword" })`ai teammates`,
   msg({ context: "settings search keyword" })`long-term memory`,
@@ -356,8 +356,8 @@ export function filterSettingsSections<
               ...(row.id === "SettingsCollaboration" && options?.botModeEnabled === true
                 ? BOT_COLLABORATION_SEARCH_TERMS.map((term) => resolve(term))
                 : []),
-              ...(row.id === "SettingsLabs" && options?.botModeSupported === true
-                ? BOT_LABS_SEARCH_TERMS.map((term) => resolve(term))
+              ...(row.id === "SettingsCollaboration" && options?.botModeSupported === true
+                ? BOT_MODE_SUPPORTED_SEARCH_TERMS.map((term) => resolve(term))
                 : []),
             ],
             rankOptions,

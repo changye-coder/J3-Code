@@ -13,7 +13,11 @@ import { splitWhitespace } from "./text.ts";
 import { rawAsset } from "../../rawAsset.ts";
 
 export function isCleanupRuntimeInstalled(): boolean {
-  return NodeModule.findPackageJSON("onnxruntime-node", import.meta.url) !== undefined;
+  try {
+    return NodeModule.findPackageJSON("onnxruntime-node", import.meta.url) !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 export const TOKENIZER = "tokenizer.json";

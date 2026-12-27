@@ -582,18 +582,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "bot-mode-beta",
-    title: msg("Bot mode: AI teammates & long-term memory"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    botModeSupportedOnly: true,
-    searchTerms: [
-      msg(
-        "beta bots teammates ai employees long term memory project shared memory soul role avatar dispatch",
-      ),
-    ],
-  },
-  {
     id: "thread-group-tint",
     title: msg("Group color background"),
     to: "/settings/labs",
@@ -935,6 +923,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("T3 Connect join requests"),
     to: "/settings/general",
     desktopOnly: true,
+    cloudOnly: true,
     searchTerms: [msg("Notifications"), msg("Add machine")],
   },
   {
@@ -1439,6 +1428,17 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Max concurrent workers"),
     to: "/settings/collaboration",
     searchTerms: [msg("parallel concurrency workers limit delegation cap")],
+  },
+  {
+    id: "collaboration-bot-mode",
+    title: msg("Bot mode"),
+    to: "/settings/collaboration",
+    botModeSupportedOnly: true,
+    searchTerms: [
+      msg(
+        "bots teammates ai employees long term memory project shared memory soul role avatar dispatch",
+      ),
+    ],
   },
   {
     id: "collaboration-bot-chat-avatar-size",
