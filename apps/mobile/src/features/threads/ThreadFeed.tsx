@@ -2289,7 +2289,9 @@ type AssistantMessageRowProps = {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly showAssistantMeta: boolean;
   readonly failedRun: boolean;
-  readonly botSnapshot: Extract<ThreadFeedRow, { type: "message" }>["message"]["botSnapshot"] | null;
+  readonly botSnapshot:
+    | Extract<ThreadFeedRow, { type: "message" }>["message"]["botSnapshot"]
+    | null;
   readonly botProvider: MobileBotAvatarProvider | null;
   readonly botChatAvatarSize?: BotChatAvatarSize | undefined;
   readonly markdownContentWidth: number;
@@ -3042,7 +3044,7 @@ function renderFeedEntry(
         >
           {presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
+              {m(msg("Sent by J3 Code"))}
             </Text>
           ) : null}
           {presentation.guestName !== undefined ? (

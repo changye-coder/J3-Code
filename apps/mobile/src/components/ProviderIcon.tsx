@@ -189,7 +189,6 @@ export function ProviderInstanceIcon(props: {
   readonly showBadge?: boolean;
   readonly badgeText?: string;
   readonly surfaceColor?: string;
-  readonly badgePlacement?: "inline" | "corner";
   readonly surfaceClassName?: string;
 }) {
   const accentColor = normalizeProviderAccentColor(props.accentColor);
@@ -229,6 +228,7 @@ export function ProviderInstanceIcon(props: {
           >
             {showAccentDot ? null : (
               <Text
+                numberOfLines={1}
                 className={accentColor ? undefined : "text-foreground-muted"}
                 style={{
                   fontSize: 7,

@@ -17,7 +17,6 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
-import { shouldShowBotModeRow } from "./botModeRowLogic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
@@ -2040,18 +2039,8 @@ export function getBotModeSearchAvailability(
   const isTargetAvailable =
     scope !== undefined &&
     scope.kind !== "unavailable" &&
-    (requirement === "supported"
-      ? shouldShowBotModeRow({
-          scopeKind: scope.kind,
-          connectedEnvironments: selectedConnected.map((environment) => ({
-            serverConfig: configOf(environment) as {
-              readonly environment: {
-                readonly capabilities: { readonly botMode?: boolean | undefined };
-              };
-            } | null,
-          })),
-        })
-      : selectedConnected.length > 0 && selectedConnected.every(isEnabled));
+    selectedConnected.length > 0 &&
+    selectedConnected.every(matchesRequirement);
   return { eligibleEnvironmentIds, isTargetAvailable };
 }
 

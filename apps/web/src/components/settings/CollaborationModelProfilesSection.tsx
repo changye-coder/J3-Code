@@ -88,13 +88,7 @@ interface ConfiguredProfileRow {
   readonly instanceLabel: string | undefined;
 }
 
-type EditorSession =
-  | {
-      readonly kind: "add";
-      readonly initialSlug?: string;
-      readonly initialInstanceId?: string;
-    }
-  | { readonly kind: "edit"; readonly key: string };
+type EditorSession = { readonly kind: "add" } | { readonly kind: "edit"; readonly key: string };
 
 interface EffortOption {
   readonly id: string;
@@ -504,11 +498,7 @@ export function CollaborationModelProfilesSection({
         <DialogPopup className="max-w-2xl">
           {session === null ? null : (
             <ProfileEditor
-              key={
-                session.kind === "edit"
-                  ? `edit:${session.key}`
-                  : `add:${session.initialSlug ?? ""}:${session.initialInstanceId ?? ""}`
-              }
+              key={session.kind === "edit" ? `edit:${session.key}` : "add"}
               session={session}
               profiles={profiles}
               entries={entries}
@@ -580,17 +570,12 @@ function ProfileEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [keyMode, setKeyMode] = useState(() => {
     if (session.kind === "edit") return "";
-    if (session.initialSlug !== undefined) return session.initialSlug;
     return (
       catalogModels.find((model) => !Object.hasOwn(profiles, model.slug))?.slug ?? CUSTOM_KEY_MODE
     );
   });
   const [customKey, setCustomKey] = useState("");
-  const [scope, setScope] = useState(() =>
-    session.kind === "add" && session.initialInstanceId !== undefined
-      ? session.initialInstanceId
-      : GLOBAL_SCOPE,
-  );
+  const [scope, setScope] = useState<string>(GLOBAL_SCOPE);
   const [strengthInput, setStrengthInput] = useState("");
   const [avoidInput, setAvoidInput] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);

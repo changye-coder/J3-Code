@@ -52,7 +52,8 @@ function isProfileOverrideKey(key: string, instanceIds: ReadonlyArray<string>): 
 }
 
 function useCollaborationWriter(target: SettingsTarget) {
-  const { environmentId, serverConfig } = target;
+  const { environmentId } = target;
+  const serverConfig = useEnvironmentServerConfig(environmentId) ?? target.serverConfig;
   const permitted = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -62,6 +63,7 @@ function useCollaborationWriter(target: SettingsTarget) {
     !saving &&
     !isManagedSettingPath(serverConfig.managedPolicy, `collaboration.${field}`);
   const botModeManaged = isManagedSettingPath(serverConfig.managedPolicy, "botModeEnabled");
+  const botModeManagedBy = botModeManaged ? serverConfig.managedPolicy?.organization : undefined;
   const canWriteBotMode = permitted && !saving && !botModeManaged;
   const write = async (
     field: keyof CollaborationSettings,
@@ -113,7 +115,7 @@ function useCollaborationWriter(target: SettingsTarget) {
         setSaving(false);
       });
   };
-  return { canWrite, canWriteBotMode, botModeManaged, write, writeBotMode };
+  return { canWrite, canWriteBotMode, botModeManagedBy, write, writeBotMode };
 }
 
 function useDefaultModelLabel(config: ServerConfig | null, selection: ModelSelection | null) {
@@ -149,7 +151,7 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
       target.serverConfig.environment.capabilities.botMode) === true;
   const botModeEnabled =
     botConfig?.settings.botModeEnabled ?? target.serverConfig.settings.botModeEnabled;
-  const { canWrite, canWriteBotMode, botModeManaged, write, writeBotMode } =
+  const { canWrite, canWriteBotMode, botModeManagedBy, write, writeBotMode } =
     useCollaborationWriter(target);
   const {
     defaultPlanner,
@@ -202,9 +204,9 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
           <SettingsSwitchRow
             icon="person.2"
             label={gt`Bot mode`}
-            {...(botModeManaged
+            {...(botModeManagedBy
               ? {
-                  subtitle: gt`Managed by ${{ organization: target.serverConfig.managedPolicy?.organization }}.`,
+                  subtitle: gt`Managed by ${{ organization: botModeManagedBy }}.`,
                 }
               : {})}
             value={botModeEnabled === true}
@@ -426,7 +428,7 @@ function EnvironmentCollaborationSettings({ target }: { readonly target: Setting
           })
         )}
       </SettingsSection>
-      {botModeEnabled === true ? (
+      {supportsBotMode && botModeEnabled === true ? (
         <EnvironmentCollaborationBots target={target} config={botConfig} />
       ) : null}
     </View>

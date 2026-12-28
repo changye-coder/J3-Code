@@ -99,12 +99,6 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   showBadge?: boolean;
   badgeText?: string | undefined;
   badgeContent?: "initials" | "none";
-  /**
-   * "overlap" sets the tab on the logo's corner and keeps the logo's slot; "corner" hangs it
-   * outside, for round avatar slots; "inline" puts it beside the logo and takes its own room.
-   * Compact logos default to "inline": a 12px tab on a 14-16px logo would cover most of it.
-   */
-  badgePlacement?: "overlap" | "corner" | "inline";
   size?: "default" | "compact";
   className?: string;
   iconClassName?: string;
