@@ -17,7 +17,6 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
-import { shouldShowBotModeRow } from "./botModeRowLogic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
@@ -582,18 +581,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "bot-mode-beta",
-    title: msg("Bot mode: AI teammates & long-term memory"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    botModeSupportedOnly: true,
-    searchTerms: [
-      msg(
-        "beta bots teammates ai employees long term memory project shared memory soul role avatar dispatch",
-      ),
-    ],
-  },
-  {
     id: "thread-group-tint",
     title: msg("Group color background"),
     to: "/settings/labs",
@@ -935,6 +922,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("T3 Connect join requests"),
     to: "/settings/general",
     desktopOnly: true,
+    cloudOnly: true,
     searchTerms: [msg("Notifications"), msg("Add machine")],
   },
   {
@@ -1439,6 +1427,17 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Max concurrent workers"),
     to: "/settings/collaboration",
     searchTerms: [msg("parallel concurrency workers limit delegation cap")],
+  },
+  {
+    id: "collaboration-bot-mode",
+    title: msg("Bot mode"),
+    to: "/settings/collaboration",
+    botModeSupportedOnly: true,
+    searchTerms: [
+      msg(
+        "bots teammates ai employees long term memory project shared memory soul role avatar dispatch",
+      ),
+    ],
   },
   {
     id: "collaboration-bot-chat-avatar-size",
@@ -2040,18 +2039,8 @@ export function getBotModeSearchAvailability(
   const isTargetAvailable =
     scope !== undefined &&
     scope.kind !== "unavailable" &&
-    (requirement === "supported"
-      ? shouldShowBotModeRow({
-          scopeKind: scope.kind,
-          connectedEnvironments: selectedConnected.map((environment) => ({
-            serverConfig: configOf(environment) as {
-              readonly environment: {
-                readonly capabilities: { readonly botMode?: boolean | undefined };
-              };
-            } | null,
-          })),
-        })
-      : selectedConnected.length > 0 && selectedConnected.every(isEnabled));
+    selectedConnected.length > 0 &&
+    selectedConnected.every(matchesRequirement);
   return { eligibleEnvironmentIds, isTargetAvailable };
 }
 

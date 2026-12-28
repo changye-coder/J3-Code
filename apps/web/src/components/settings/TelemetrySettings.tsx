@@ -48,6 +48,13 @@ function useHostNote() {
   return (host: TelemetryHost): string | null => {
     switch (host.state) {
       case "locked":
+        if (
+          host.status?.lockedBy === "environment" &&
+          host.status.effectiveTier === "off" &&
+          host.status.lockDetail === "T3CODE_TELEMETRY_ENABLED"
+        ) {
+          return gt`Disabled by default in J3 Code`;
+        }
         return host.status?.lockDetail === undefined
           ? gt`Locked`
           : gt`Locked by ${{ source: host.status.lockDetail }}`;

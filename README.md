@@ -12,12 +12,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.18-j3-r1)</strong></a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-x64.exe">Windows 安装包</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-arm64.dmg">macOS Apple Silicon</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-x86_64.AppImage">Linux AppImage</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-amd64.deb">Linux .deb</a> ·
-  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-Clean-0.1.18-arm64-v8a.apk">Android 干净版 APK</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/latest"><strong>下载最新版 (0.1.18-j3-r2)</strong></a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-x64.exe">Windows 安装包</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-arm64.dmg">macOS Apple Silicon</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-x86_64.AppImage">Linux AppImage</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-amd64.deb">Linux .deb</a> ·
+  <a href="https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-Clean-0.1.18-arm64-v8a.apk">Android 干净版 APK</a> ·
   <a href="https://github.com/changye-coder/J3-Code/releases">全部 Releases</a> ·
   <a href="./docs/README.md">文档</a>
 </p>
@@ -49,7 +49,7 @@
 
 ### 2. Labs Bot 模式：可复用 AI 队友、Bot 主对话与双层持久化记忆
 
-> 可在 **设置 → Labs** 开启（**默认关闭**，关闭时不向普通线程注入任何额外工具或上下文，保持零开销）。
+> 可在 **设置 → 协作** 开启（**默认关闭**，关闭时不向普通线程注入任何额外工具或上下文，保持零开销）。
 
 - **自定义 AI 队友与 Bot Home Chat**：支持按角色模板（Lead / Engineer / Reviewer / Helper）或从零创建 Bot，独立配置角色定位、模型绑定（固定模型或自动调度）、推理强度与专长标签；每个 Bot 拥有常驻 **Bot Home Chat** 与跨项目工作面板（含 Mobile Nitro Bots 主页分区），内置 **10 套预设 WebP 头像**并支持自定义头像落盘静态持久化。
 - **SOUL 与双层持久化记忆**：在本地 `stateDir/bots/` 以 Markdown 持久化存储 **SOUL（人设准则）**、**个人跨项目记忆（`bot_global`）**、**个人项目记忆（`bot_project`，支持 `projectId` 精细隔离）** 与 **项目共享记忆（`project_shared`）**；支持在 Web / 桌面端 / 移动端设置中随时查看编辑，Bot 运行时也可通过 `t3_bot_memory_read` / `t3_bot_memory_update` 自主读写（`plan` / `approval-required` 与只读连接自动拦截写入）。
@@ -81,16 +81,16 @@
 
 ### Windows 桌面端（推荐）
 
-前往 **[Releases · `0.1.18-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r1)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装自动保留历史会话、提供方与配对配置；安装前请先从系统托盘彻底退出正在运行的 J3 Code）：
+前往 **[Releases · `0.1.18-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r2)**（或 [Latest Release](https://github.com/changye-coder/J3-Code/releases/latest)）下载安装包（支持自选安装目录，覆盖安装自动保留历史会话、提供方与配对配置；安装前请先从系统托盘彻底退出正在运行的 J3 Code）：
 
-- 直链下载：[`J3-Code-0.1.18-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-x64.exe)
+- 直链下载：[`J3-Code-0.1.18-x64.exe`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-x64.exe)
 
 ### macOS 桌面端（Apple Silicon `arm64`）
 
-前往 **[Releases · `0.1.18-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r1)** 下载 macOS 安装包（ad-hoc 签名，默认关闭遥测）：
+前往 **[Releases · `0.1.18-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r2)** 下载 macOS 安装包（ad-hoc 签名，默认关闭遥测）：
 
-- **DMG 安装镜像（推荐）**：[`J3-Code-0.1.18-arm64.dmg`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-arm64.dmg)
-- **ZIP 压缩包**：[`J3-Code-0.1.18-arm64.zip`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-arm64.zip)
+- **DMG 安装镜像（推荐）**：[`J3-Code-0.1.18-arm64.dmg`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-arm64.dmg)
+- **ZIP 压缩包**：[`J3-Code-0.1.18-arm64.zip`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-arm64.zip)
 - 若首次打开时 macOS Gatekeeper 提示“已损坏”或无法验证开发者，拖入「应用程序」后在终端执行一次移除隔离属性即可：
   ```bash
   xattr -cr "/Applications/J3 Code (Beta).app"
@@ -99,13 +99,13 @@
 
 ### Linux 桌面端（x64，AppImage / `.deb`）
 
-前往 **[Releases · `0.1.18-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r1)** 下载 Linux x64 安装包（基于 `ubuntu-24.04` / glibc 2.39 兼容构建，默认关闭遥测）：
+前往 **[Releases · `0.1.18-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r2)** 下载 Linux x64 安装包（基于 `ubuntu-24.04` / glibc 2.39 兼容构建，默认关闭遥测）：
 
-- **通用 AppImage（推荐，跨发行版免安装，静态 runtime 无需 `libfuse2`）**：[`J3-Code-x86_64.AppImage`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-x86_64.AppImage)
+- **通用 AppImage（推荐，跨发行版免安装，静态 runtime 无需 `libfuse2`）**：[`J3-Code-x86_64.AppImage`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-x86_64.AppImage)
   ```bash
   chmod +x J3-Code-x86_64.AppImage && ./J3-Code-x86_64.AppImage
   ```
-- **Ubuntu / Debian `.deb`**：[`J3-Code-0.1.18-amd64.deb`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-0.1.18-amd64.deb)
+- **Ubuntu / Debian `.deb`**：[`J3-Code-0.1.18-amd64.deb`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-0.1.18-amd64.deb)
   ```bash
   sudo apt install ./J3-Code-0.1.18-amd64.deb
   ```
@@ -113,9 +113,9 @@
 
 ### Android 手机端（干净直连版）
 
-前往 **[Releases · `0.1.18-j3-r1`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r1)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，已同步 `v0.1.18` 新特性、Wrapped 2026 J3 版、Bot Home 与已收尾自动归档设置，可直接覆盖升级并保留 Tailscale 配对）：
+前往 **[Releases · `0.1.18-j3-r2`](https://github.com/changye-coder/J3-Code/releases/tag/0.1.18-j3-r2)** 下载 `arm64-v8a` 安装包（永久私有密钥签名，已同步 `v0.1.18` 新特性、Wrapped 2026 J3 版、Bot Home 与已收尾自动归档设置，可直接覆盖升级并保留 Tailscale 配对）：
 
-- 直链下载：[`J3-Code-Clean-0.1.18-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r1/J3-Code-Clean-0.1.18-arm64-v8a.apk)
+- 直链下载：[`J3-Code-Clean-0.1.18-arm64-v8a.apk`](https://github.com/changye-coder/J3-Code/releases/download/0.1.18-j3-r2/J3-Code-Clean-0.1.18-arm64-v8a.apk)
 - 连接电脑：电脑端与手机端登录同一 **Tailscale** 账号（或处于同局域网）→ 电脑端 **设置 → 共享与访问 → 创建链接** → 手机端扫码直连。
 
 ### 从源码自行构建

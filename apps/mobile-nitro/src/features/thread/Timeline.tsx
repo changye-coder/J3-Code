@@ -829,10 +829,7 @@ const UserMessage = memo(function UserMessage(props: {
   const displaySource =
     customCommandDisplay?.markdown ??
     withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []);
-  const body = splitUserMessageFileQuotes(
-    withSecretNames(displaySource),
-    message.context?.records,
-  );
+  const body = splitUserMessageFileQuotes(withSecretNames(displaySource), message.context?.records);
   const citations = collectAssistantCitations(body.text);
   // Context chips, such as review comments, read as their labels.
   const withoutRefs = replaceComposerContextReferences(
@@ -900,7 +897,7 @@ const UserMessage = memo(function UserMessage(props: {
             color={theme.muted}
             layout={USER_ATTRIBUTION_LAYOUT}
           >
-            {m(msg("Sent by T3 Code"))}
+            {m(msg("Sent by J3 Code"))}
           </Text>
         ) : presentation.attribution === "guest" ? (
           <GuestMessageName name={presentation.guestName ?? m(msg("Guest"))} />

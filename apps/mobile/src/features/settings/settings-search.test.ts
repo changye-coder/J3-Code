@@ -85,8 +85,8 @@ describe("filterSettingsSections Bot settings", () => {
     expect(labelsFor("bot management", enabled)).toContain("Collaboration");
     expect(labelsFor("project shared memory", enabled)).toContain("Collaboration");
     expect(labelsFor("ai teammates", enabled)).toContain("Collaboration");
-    expect(labelsFor("ai teammates", enabled)).toContain("Labs");
-    expect(labelsFor("bot mode", enabled)).toContain("Labs");
+    expect(labelsFor("bot mode", enabled)).toContain("Collaboration");
+    expect(labelsFor("bot mode", enabled)).not.toContain("Labs");
   });
 
   it("hides Collaboration Bot management keywords when Bot mode is off", () => {
@@ -94,9 +94,10 @@ describe("filterSettingsSections Bot settings", () => {
     expect(labelsFor("bot management", disabled)).not.toContain("Collaboration");
     expect(labelsFor("project shared memory", disabled)).not.toContain("Collaboration");
     expect(labelsFor("soul", disabled)).not.toContain("Collaboration");
-    // The Labs Bot mode switch itself stays searchable on supported environments.
-    expect(labelsFor("bot mode", disabled)).toContain("Labs");
-    expect(labelsFor("ai teammates", disabled)).toContain("Labs");
+    // The Collaboration Bot mode switch itself stays searchable on supported environments.
+    expect(labelsFor("bot mode", disabled)).toContain("Collaboration");
+    expect(labelsFor("ai teammates", disabled)).toContain("Collaboration");
+    expect(labelsFor("bot mode", disabled)).not.toContain("Labs");
     expect(labelsFor("bot mode", { botModeEnabled: false, botModeSupported: false })).toEqual([]);
   });
 });

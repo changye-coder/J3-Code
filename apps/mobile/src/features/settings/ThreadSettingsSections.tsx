@@ -110,13 +110,6 @@ export function SettingsLabsRouteScreen() {
           description={gt`Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.`}
         />
         <MachineBetaSection
-          title={gt`Bot mode: AI teammates & long-term memory`}
-          icon="person.2"
-          capability="botMode"
-          setting="botModeEnabled"
-          description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
-        />
-        <MachineBetaSection
           title={gt`Background compaction`}
           icon="arrow.down.right.and.arrow.up.left"
           setting="backgroundCompactionEnabled"
@@ -352,8 +345,7 @@ type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "deleteOldToolCalls"
   | "threadGroupsEnabled"
-  | "backgroundCompactionEnabled"
-  | "botModeEnabled";
+  | "backgroundCompactionEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
@@ -365,7 +357,7 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability?: "fastWorktreeCheckout" | "deleteOldToolCalls" | "threadGroups" | "botMode";
+  readonly capability?: "fastWorktreeCheckout" | "deleteOldToolCalls" | "threadGroups";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {

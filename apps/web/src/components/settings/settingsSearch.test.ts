@@ -222,19 +222,19 @@ describe("bot settings search", () => {
     hasMcpGatewayEnvironment: true,
   };
 
-  it("keeps the Labs Bot mode switch searchable on environments with the capability", () => {
+  it("keeps the Collaboration Bot mode switch searchable on environments with the capability", () => {
     const withoutCapability = filterAvailableSettingsSearchItems({
       ...availability,
       hasBotModeEnvironment: false,
       hasBotModeEnabledEnvironment: false,
     });
-    expect(withoutCapability.map((item) => item.id)).not.toContain("bot-mode-beta");
+    expect(withoutCapability.map((item) => item.id)).not.toContain("collaboration-bot-mode");
     const withCapability = filterAvailableSettingsSearchItems({
       ...availability,
       hasBotModeEnvironment: true,
       hasBotModeEnabledEnvironment: false,
     });
-    expect(withCapability.map((item) => item.id)).toContain("bot-mode-beta");
+    expect(withCapability.map((item) => item.id)).toContain("collaboration-bot-mode");
     expect(withCapability.map((item) => item.id)).not.toContain("collaboration-bots");
     expect(withCapability.map((item) => item.id)).not.toContain("collaboration-project-memory");
   });
@@ -288,14 +288,26 @@ describe("Bot mode settings target availability", () => {
       title: "Chat avatar size",
       botModeOnly: true,
     });
-    expect(getSettingsSearchTargetScope("bot-mode-beta")).toMatchObject({
+    expect(getSettingsSearchTargetScope("collaboration-bot-mode")).toMatchObject({
       botModeSupportedOnly: true,
     });
   });
 
-  it("gates Bot management on enabled Bot mode and Labs on capability support", () => {
+  it("gates Bot management on enabled Bot mode and Collaboration Bot mode on capability support", () => {
     expect(
       getBotModeSearchAvailability([environment(true, false)], "supported", scope),
+    ).toMatchObject({ eligibleEnvironmentIds: [environmentId], isTargetAvailable: true });
+    expect(
+      getBotModeSearchAvailability([environment(true, false)], "supported", {
+        kind: "project",
+        environmentIds: [environmentId],
+      }),
+    ).toMatchObject({ eligibleEnvironmentIds: [environmentId], isTargetAvailable: true });
+    expect(
+      getBotModeSearchAvailability([environment(true, false)], "supported", {
+        kind: "checkout",
+        environmentIds: [environmentId],
+      }),
     ).toMatchObject({ eligibleEnvironmentIds: [environmentId], isTargetAvailable: true });
     expect(
       getBotModeSearchAvailability([environment(true, false)], "enabled", scope),
@@ -308,7 +320,7 @@ describe("Bot mode settings target availability", () => {
     ).toMatchObject({ eligibleEnvironmentIds: [], isTargetAvailable: false });
   });
 
-  it("hides Labs Bot mode links when any selected environment lacks the capability", () => {
+  it("hides Collaboration Bot mode links when any selected environment lacks the capability", () => {
     const secondId = EnvironmentId.make("bot-env-2");
     const mixedScope = {
       kind: "environment" as const,

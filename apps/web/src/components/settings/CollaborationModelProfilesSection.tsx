@@ -79,7 +79,6 @@ interface SaveProfileCallbacks {
 }
 
 interface ConfiguredProfileRow {
-  readonly kind: "configured";
   readonly key: string;
   readonly profile: CollaborationModelProfile;
   readonly parsedOverride: ResolvedProfileKey | null;
@@ -89,22 +88,7 @@ interface ConfiguredProfileRow {
   readonly instanceLabel: string | undefined;
 }
 
-interface UnconfiguredProfileRow {
-  readonly kind: "unconfigured";
-  readonly key: string;
-  readonly catalogModel: CatalogModel;
-  readonly providers: ReadonlyArray<CatalogModelProvider>;
-}
-
-type ProfileRow = ConfiguredProfileRow | UnconfiguredProfileRow;
-
-type EditorSession =
-  | {
-      readonly kind: "add";
-      readonly initialSlug?: string;
-      readonly initialInstanceId?: string;
-    }
-  | { readonly kind: "edit"; readonly key: string };
+type EditorSession = { readonly kind: "add" } | { readonly kind: "edit"; readonly key: string };
 
 interface EffortOption {
   readonly id: string;
@@ -135,10 +119,6 @@ function parseOverrideKey(
     if (modelSlug.length > 0) return { instanceId: entry.instanceId, modelSlug };
   }
   return null;
-}
-
-function overrideKeysFor(instanceId: string, modelSlug: string): ReadonlyArray<string> {
-  return [`${instanceId}:${modelSlug}`, `${instanceId}::${modelSlug}`];
 }
 
 // The runtime resolves instance overrides with the single-colon key, so double-colon keys are
@@ -202,9 +182,9 @@ function buildProfileRows(
   entries: ReadonlyArray<ProviderInstanceEntry>,
   profiles: CollaborationModelProfiles,
   catalogModels: ReadonlyArray<CatalogModel>,
-): ReadonlyArray<ProfileRow> {
+): ReadonlyArray<ConfiguredProfileRow> {
   const catalogBySlug = new Map(catalogModels.map((model) => [model.slug, model] as const));
-  const rows: Array<ProfileRow> = [];
+  const rows: Array<ConfiguredProfileRow> = [];
   for (const [key, profile] of Object.entries(profiles)) {
     const parsedOverride = parseOverrideKey(key, entries);
     const slug = parsedOverride?.modelSlug ?? key;
@@ -230,7 +210,6 @@ function buildProfileRows(
         : (entries.find((entry) => entry.instanceId === parsedOverride.instanceId)?.displayName ??
           parsedOverride.instanceId);
     rows.push({
-      kind: "configured",
       key,
       profile,
       parsedOverride,
@@ -238,21 +217,6 @@ function buildProfileRows(
       providers,
       modelName: providers[0]?.model.name ?? catalogModel?.name,
       instanceLabel,
-    });
-  }
-  for (const catalogModel of catalogModels) {
-    if (Object.hasOwn(profiles, catalogModel.slug)) continue;
-    const hasOverride = catalogModel.providers.some((provider) =>
-      overrideKeysFor(provider.entry.instanceId, catalogModel.slug).some((key) =>
-        Object.hasOwn(profiles, key),
-      ),
-    );
-    if (hasOverride) continue;
-    rows.push({
-      kind: "unconfigured",
-      key: catalogModel.slug,
-      catalogModel,
-      providers: catalogModel.providers,
     });
   }
   return rows;
@@ -409,7 +373,7 @@ export function CollaborationModelProfilesSection({
       >
         {rows.length === 0 ? (
           <p className="px-4 py-4 text-center text-xs text-muted-foreground">
-            <T>No models from enabled providers yet.</T>
+            <T>No model profiles configured yet.</T>
           </p>
         ) : (
           <div className="p-2">
@@ -434,32 +398,26 @@ export function CollaborationModelProfilesSection({
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
-                  <TableRow
-                    key={row.kind === "configured" ? `configured:${row.key}` : `model:${row.key}`}
-                  >
+                  <TableRow key={`configured:${row.key}`}>
                     <TableCell>
                       <div className="flex min-w-44 flex-col gap-1">
                         <span className="font-medium text-foreground">
-                          {row.kind === "configured"
-                            ? (row.modelName ?? row.key)
-                            : row.catalogModel.name}
+                          {row.modelName ?? row.key}
                         </span>
                         <span className="font-mono text-2xs break-all text-muted-foreground">
                           {row.key}
                         </span>
                         <div className="flex flex-wrap items-center gap-1">
-                          {row.kind === "configured" && row.parsedOverride !== null ? (
+                          {row.parsedOverride !== null ? (
                             <Badge variant="info" size="sm">
                               <T>Instance override</T>
                             </Badge>
-                          ) : row.kind === "configured" ? (
+                          ) : (
                             <Badge variant="outline" size="sm">
                               <T>Shared model</T>
                             </Badge>
-                          ) : null}
-                          {row.kind === "configured" &&
-                          row.parsedOverride !== null &&
-                          row.instanceLabel ? (
+                          )}
+                          {row.parsedOverride !== null && row.instanceLabel ? (
                             <span className="text-2xs text-muted-foreground">
                               {row.instanceLabel}
                             </span>
@@ -472,80 +430,56 @@ export function CollaborationModelProfilesSection({
                       </div>
                     </TableCell>
                     <TableCell>
-                      {row.kind === "configured" ? (
-                        <div className="flex flex-col gap-1">
-                          <div className="flex flex-wrap gap-1">
-                            <Badge
-                              variant={row.profile.tier === "frontier" ? "info" : "secondary"}
-                              size="sm"
-                            >
-                              {tierLabels[row.profile.tier]}
-                            </Badge>
-                            <Badge variant="outline" size="sm">
-                              {costTierLabels[row.profile.costTier]}
-                            </Badge>
-                          </div>
-                          {row.profile.note ? (
-                            <span className="max-w-72 truncate text-2xs text-muted-foreground">
-                              {row.profile.note}
-                            </span>
-                          ) : null}
+                      <div className="flex flex-col gap-1">
+                        <div className="flex flex-wrap gap-1">
+                          <Badge
+                            variant={row.profile.tier === "frontier" ? "info" : "secondary"}
+                            size="sm"
+                          >
+                            {tierLabels[row.profile.tier]}
+                          </Badge>
+                          <Badge variant="outline" size="sm">
+                            {costTierLabels[row.profile.costTier]}
+                          </Badge>
                         </div>
-                      ) : (
-                        <Badge variant="outline" size="sm">
-                          <T>Not configured</T>
-                        </Badge>
-                      )}
+                        {row.profile.note ? (
+                          <span className="max-w-72 truncate text-2xs text-muted-foreground">
+                            {row.profile.note}
+                          </span>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell>
-                      {row.kind === "configured" ? (
-                        <div className="flex max-w-44 flex-wrap gap-1">
-                          {row.profile.avoidFor === undefined || row.profile.avoidFor.length === 0
-                            ? "-"
-                            : row.profile.avoidFor.map((tag) => (
-                                <Badge key={tag} variant="warning" size="sm">
-                                  {tag}
-                                </Badge>
-                              ))}
-                        </div>
-                      ) : (
-                        "-"
-                      )}
+                      <div className="flex max-w-44 flex-wrap gap-1">
+                        {row.profile.avoidFor === undefined || row.profile.avoidFor.length === 0
+                          ? "-"
+                          : row.profile.avoidFor.map((tag) => (
+                              <Badge key={tag} variant="warning" size="sm">
+                                {tag}
+                              </Badge>
+                            ))}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        {row.kind === "configured" ? (
-                          <>
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              disabled={!canWriteKey(row.key)}
-                              aria-label={gt`Edit profile for ${{ key: row.key }}`}
-                              onClick={() => setSession({ kind: "edit", key: row.key })}
-                            >
-                              <T>Edit</T>
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              disabled={!canWriteKey(row.key)}
-                              aria-label={gt`Reset profile for ${{ key: row.key }}`}
-                              onClick={() => resetProfile(row.key)}
-                            >
-                              <T>Reset</T>
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={!canWriteKey(row.key)}
-                            aria-label={gt`Configure profile for ${{ key: row.key }}`}
-                            onClick={() => setSession({ kind: "add", initialSlug: row.key })}
-                          >
-                            <T>Configure</T>
-                          </Button>
-                        )}
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={!canWriteKey(row.key)}
+                          aria-label={gt`Edit profile for ${{ key: row.key }}`}
+                          onClick={() => setSession({ kind: "edit", key: row.key })}
+                        >
+                          <T>Edit</T>
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={!canWriteKey(row.key)}
+                          aria-label={gt`Reset profile for ${{ key: row.key }}`}
+                          onClick={() => resetProfile(row.key)}
+                        >
+                          <T>Reset</T>
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -564,11 +498,7 @@ export function CollaborationModelProfilesSection({
         <DialogPopup className="max-w-2xl">
           {session === null ? null : (
             <ProfileEditor
-              key={
-                session.kind === "edit"
-                  ? `edit:${session.key}`
-                  : `add:${session.initialSlug ?? ""}:${session.initialInstanceId ?? ""}`
-              }
+              key={session.kind === "edit" ? `edit:${session.key}` : "add"}
               session={session}
               profiles={profiles}
               entries={entries}
@@ -640,17 +570,12 @@ function ProfileEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [keyMode, setKeyMode] = useState(() => {
     if (session.kind === "edit") return "";
-    if (session.initialSlug !== undefined) return session.initialSlug;
     return (
       catalogModels.find((model) => !Object.hasOwn(profiles, model.slug))?.slug ?? CUSTOM_KEY_MODE
     );
   });
   const [customKey, setCustomKey] = useState("");
-  const [scope, setScope] = useState(() =>
-    session.kind === "add" && session.initialInstanceId !== undefined
-      ? session.initialInstanceId
-      : GLOBAL_SCOPE,
-  );
+  const [scope, setScope] = useState<string>(GLOBAL_SCOPE);
   const [strengthInput, setStrengthInput] = useState("");
   const [avoidInput, setAvoidInput] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);

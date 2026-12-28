@@ -33,7 +33,11 @@ const loaderEntry = rawAsset("speech/loadSpeech.raw.mjs");
 const discoveryEntry = rawAsset("speech/discoverSpeech.raw.mjs");
 
 export function isNativeSpeechRuntimeInstalled(): boolean {
-  return NodeModule.findPackageJSON("transcribe-cpp", import.meta.url) !== undefined;
+  try {
+    return NodeModule.findPackageJSON("transcribe-cpp", import.meta.url) !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 export async function runNativeSpeechWorker(mode: "discover" | "model", moduleUrl?: string) {

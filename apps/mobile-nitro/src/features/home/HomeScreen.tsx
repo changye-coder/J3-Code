@@ -2075,7 +2075,8 @@ function ChatsContent() {
       {focused ? null : <HiddenInboxObserver searching={searching} />}
       <NavigationBar
         title={{
-          text: "T3 Code",
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- J3 Code is the product name
+          text: "J3 Code",
           brand: true,
           ...(connectionStatus === null
             ? {}

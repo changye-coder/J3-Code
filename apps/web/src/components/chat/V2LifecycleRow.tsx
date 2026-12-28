@@ -288,12 +288,8 @@ function SubagentAvatar({
     <span
       aria-hidden
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center",
-        // The inset keeps the logo where a centered 16px icon sits in the 24px timeline column.
-        plain && showBadge ? "h-6 min-w-6 pl-1" : "size-6",
+        "relative inline-flex size-6 shrink-0 items-center justify-center",
         !plain && "rounded-full border border-border/70 bg-muted ring-2 ring-background",
-        // Room for the account tab, so the next stacked avatar does not cover it.
-        driver && showBadge && !plain && "mr-5",
       )}
     >
       {driver ? (
@@ -303,7 +299,6 @@ function SubagentAvatar({
           accentColor={accentColor}
           acpRegistryIconUrl={iconUrl}
           showBadge={showBadge}
-          badgePlacement={plain ? "inline" : "corner"}
           size="compact"
           className="z-auto"
           iconClassName={plain ? "size-4" : "size-3.5"}

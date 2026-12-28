@@ -18,7 +18,6 @@ import { Button } from "../ui/button";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
-import { shouldShowBotModeRow } from "./botModeRowLogic";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
   SettingResetButton,
@@ -51,7 +50,6 @@ export function LabsSettingsPanel() {
         <WorkflowSkippedRunsRow />
         <BackgroundCompactionRow />
         <FastWorktreeCheckoutRow />
-        <BotModeRow />
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <DeleteOldToolCallsRow />
       </SettingsSection>
@@ -217,8 +215,8 @@ function KeepRunningInTrayRow() {
       devicePreference
       description={
         navigator.platform.toLowerCase().includes("linux")
-          ? gt`Closing the window keeps T3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon. If your desktop has no system tray, closing the window quits T3 Code.`
-          : gt`Closing the window keeps T3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon.`
+          ? gt`Closing the window keeps J3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon. If your desktop has no system tray, closing the window quits J3 Code.`
+          : gt`Closing the window keeps J3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon.`
       }
       status={permissionMessage}
       control={
@@ -436,31 +434,6 @@ function DeleteOldToolCallsRow() {
           checked={settings.deleteOldToolCalls}
           onCheckedChange={(checked) => updateSettings({ deleteOldToolCalls: Boolean(checked) })}
           aria-label={gt`Delete old tool calls`}
-        />
-      }
-    />
-  );
-}
-
-function BotModeRow() {
-  const searchableSetting = useSearchableSetting();
-  const { scope, connectedEnvironments } = useSettingsScope();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  if (!shouldShowBotModeRow({ scopeKind: scope.kind, connectedEnvironments })) return null;
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("bot-mode-beta")}
-      settingKeys={["botModeEnabled"]}
-      description={gt`Create AI teammates with their own role, model, avatar, and long-term memory. Bots can keep personal memory and shared project memory across threads.`}
-      control={
-        <ScopedSwitch
-          settingKeys={["botModeEnabled"]}
-          checked={settings.botModeEnabled}
-          onCheckedChange={(checked) => updateSettings({ botModeEnabled: Boolean(checked) })}
-          aria-label={gt`Bot mode`}
         />
       }
     />
