@@ -87,6 +87,7 @@ function Chat(props: {
   contextReads?: string[];
   copied?: string[];
   previewFocus?: boolean;
+  isComposerHidden?: boolean;
 }) {
   useChatShortcuts({
     enabled: !props.disabled,
@@ -119,6 +120,7 @@ function Chat(props: {
     },
     threadFindActive: props.findCloses !== undefined,
     threadFindKey: "env-1:thread-1",
+    ...(props.isComposerHidden === undefined ? {} : { isComposerHidden: props.isComposerHidden }),
     // The stand-in composer implements only the methods these shortcut tests invoke.
     composerRef: {
       current: {
@@ -714,4 +716,22 @@ it("does not type an IME processing key into the composer before composition sta
   document.body.dispatchEvent(key);
   expect(key.defaultPrevented).toBe(false);
   expect(composerKeys).toEqual([]);
+});
+
+it("blocks type-to-focus and composer chords when the main composer is hidden", async () => {
+  const composerKeys: string[] = [];
+  const toggles: string[] = [];
+  const finds: string[] = [];
+  await using _screen = await render(
+    <Chat composerKeys={composerKeys} toggles={toggles} finds={finds} isComposerHidden />,
+    options,
+  );
+
+  await userEvent.keyboard("a");
+  await userEvent.keyboard("{Control>}m{/Control}");
+  await userEvent.keyboard("{Control>}f{/Control}");
+
+  expect(composerKeys).toEqual([]);
+  expect(toggles).toEqual([]);
+  expect(finds).toEqual(["main"]);
 });

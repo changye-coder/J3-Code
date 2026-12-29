@@ -188,6 +188,16 @@ export function shouldRenderPreviewMiniPlayer(
   );
 }
 
+/** Thread surfaces in the right panel render their own composer or read-only bar at the bottom. */
+export function rightPanelSurfaceAllowsFloatingComposer(
+  renderedRightPanelSurface: RightPanelSurface | null,
+): boolean {
+  return (
+    renderedRightPanelSurface?.kind !== "thread" &&
+    renderedRightPanelSurface?.kind !== "linked-thread"
+  );
+}
+
 export function shouldOpenProactivePullRequest(
   previousTargetKey: string | null | undefined,
   targetKey: string | null,

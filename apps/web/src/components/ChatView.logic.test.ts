@@ -23,6 +23,7 @@ import {
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
   hasThreadStartCheckpoint,
+  rightPanelSurfaceAllowsFloatingComposer,
   snapshotComposerSend,
   resolveProactiveSubagentsOfferRevision,
   resolveProactiveTurnDiffRevision,
@@ -1288,5 +1289,40 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
+  });
+});
+
+describe("rightPanelSurfaceAllowsFloatingComposer", () => {
+  it("suppresses the main floating composer on thread surfaces that render their own bottom bar", () => {
+    expect(
+      rightPanelSurfaceAllowsFloatingComposer({
+        id: `thread:${threadId}`,
+        kind: "thread",
+        threadId,
+      }),
+    ).toBe(false);
+    expect(
+      rightPanelSurfaceAllowsFloatingComposer({
+        id: `linked-thread:${environmentId}:${threadId}`,
+        kind: "linked-thread",
+        environmentId,
+        threadId,
+        viaEnvironmentId: environmentId,
+        label: "Remote",
+        title: "Worker",
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps the floating composer enabled for non-thread maximized surfaces", () => {
+    expect(rightPanelSurfaceAllowsFloatingComposer({ id: "diff", kind: "diff" })).toBe(true);
+    expect(rightPanelSurfaceAllowsFloatingComposer({ id: "subagents", kind: "subagents" })).toBe(
+      true,
+    );
+    expect(rightPanelSurfaceAllowsFloatingComposer({ id: "bot-work", kind: "bot-work" })).toBe(
+      true,
+    );
+    expect(rightPanelSurfaceAllowsFloatingComposer({ id: "files", kind: "files" })).toBe(true);
+    expect(rightPanelSurfaceAllowsFloatingComposer(null)).toBe(true);
   });
 });

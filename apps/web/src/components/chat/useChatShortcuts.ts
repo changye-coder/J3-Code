@@ -135,6 +135,7 @@ interface ChatShortcutsInput {
   };
   readonly threadFindActive: boolean;
   readonly threadFindKey?: string | null;
+  readonly isComposerHidden?: boolean;
   readonly isComposerCollapsed?: () => boolean;
   readonly revealCollapsedComposer?: () => boolean;
   /** Takes type-to-focus keys and the composer and branch toolbar chords. */
@@ -249,6 +250,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         !shortcutContext.terminalFocus &&
         !shortcutContext.previewFocus &&
         !shortcutContext.modelPickerOpen &&
+        input.isComposerHidden !== true &&
         input.isComposerCollapsed?.() !== true &&
         input.composerRef.current?.insertTextAtEnd(event.key) === true
       ) {
@@ -263,7 +265,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         inSideChatPane
           ? SIDE_CHAT_PANE_COMMANDS.has(candidate)
           : input.commands[candidate] !== undefined ||
-            COMPOSER_SHORTCUT_COMMANDS.has(candidate) ||
+            (input.isComposerHidden !== true && COMPOSER_SHORTCUT_COMMANDS.has(candidate)) ||
             input.fallback(candidate) !== undefined,
       readContext: getShortcutContext,
     });

@@ -479,6 +479,7 @@ import {
   deriveCommittedServerUserMessageIds,
   deriveTimelineWorking,
   dismissBranchMismatchForSession,
+  rightPanelSurfaceAllowsFloatingComposer,
   shouldRenderPreviewMiniPlayer,
   deriveLockedProvider,
   resolveFileAttachmentUrl,
@@ -2231,6 +2232,13 @@ export default function ChatView(props: ChatViewProps) {
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
+  const floatingComposerActive =
+    rightPanelMaximized &&
+    rightPanelSurfaceAllowsFloatingComposer(renderedRightPanelSurface) &&
+    composerMounted &&
+    activeThread !== undefined &&
+    activeThreadKey !== null &&
+    !embedded;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2335,8 +2343,10 @@ export default function ChatView(props: ChatViewProps) {
     onDropThreadContextsStable(refs);
   });
   const revealOrFocusComposerStable = useStableCallback(() => {
-    if (rightPanelMaximized && activeThreadRef) {
-      requestFloatingComposerReveal(activeThreadRef);
+    if (rightPanelMaximized) {
+      if (floatingComposerActive && activeThreadRef) {
+        requestFloatingComposerReveal(activeThreadRef);
+      }
       return;
     }
     focusComposerStable();
@@ -3510,12 +3520,13 @@ export default function ChatView(props: ChatViewProps) {
     getShortcutContext,
     threadFindActive: isThreadFindActive,
     threadFindKey: threadFindEnabled ? activeThreadKey : null,
+    isComposerHidden: rightPanelMaximized && !floatingComposerActive,
     isComposerCollapsed: () =>
-      rightPanelMaximized &&
+      floatingComposerActive &&
       activeThreadKey !== null &&
       isFloatingComposerCollapsed(activeThreadKey),
     revealCollapsedComposer: () =>
-      rightPanelMaximized && activeThreadRef !== null
+      floatingComposerActive && activeThreadRef !== null
         ? requestFloatingComposerReveal(activeThreadRef)
         : false,
     composerRef,
@@ -4466,13 +4477,6 @@ export default function ChatView(props: ChatViewProps) {
         onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
       />
     );
-
-  const floatingComposerActive =
-    rightPanelMaximized &&
-    activeThread !== undefined &&
-    activeThreadKey !== null &&
-    chatComposerElement !== null &&
-    !embedded;
 
   const content = (
     <div
