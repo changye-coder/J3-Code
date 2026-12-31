@@ -722,16 +722,26 @@ it("blocks type-to-focus and composer chords when the main composer is hidden", 
   const composerKeys: string[] = [];
   const toggles: string[] = [];
   const finds: string[] = [];
-  await using _screen = await render(
+  await using screen = await render(
     <Chat composerKeys={composerKeys} toggles={toggles} finds={finds} isComposerHidden />,
     options,
   );
 
   await userEvent.keyboard("a");
-  await userEvent.keyboard("{Control>}m{/Control}");
+  await userEvent.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
   await userEvent.keyboard("{Control>}f{/Control}");
 
   expect(composerKeys).toEqual([]);
   expect(toggles).toEqual([]);
   expect(finds).toEqual(["main"]);
+
+  await screen.rerender(
+    <Chat composerKeys={composerKeys} toggles={toggles} finds={finds} isComposerHidden={false} />,
+  );
+
+  await userEvent.keyboard("a");
+  await userEvent.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+
+  expect(composerKeys).toEqual(["a"]);
+  expect(toggles).toEqual(["main"]);
 });

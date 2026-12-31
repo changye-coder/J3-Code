@@ -2712,7 +2712,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     keybindings,
     speech: speechInput,
     menuOpen: composerSuggestionsVisible,
-    disabled: dictationDisabled,
+    disabled: dictationDisabled || hiddenThread,
     terminalOpen,
     modelPickerOpen: isComposerModelPickerOpen,
     ...(backgroundThread ? { targetRef: composerFormRef } : {}),
@@ -3411,7 +3411,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       submitComposerStable(undefined, mode, intent, options);
   }, [submitComposerStable]);
   useDictationSubmissionShortcut({
-    enabled: voiceInputActive && !speechInput.preparing,
+    enabled: voiceInputActive && !speechInput.preparing && !hiddenThread,
     onKeyDown: (event) => {
       const intent = composerSubmissionIntentForKey({
         event,

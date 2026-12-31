@@ -7,6 +7,7 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import type { PendingUserInput } from "../../session-logic";
+import { HiddenThreadContext } from "./backgroundThread";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
@@ -45,8 +46,14 @@ function panel(onToggleOption: (questionId: string, optionValue: string) => bool
   );
 }
 
-it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
+it.each<{ focus: string; control: ReactNode; hidden?: boolean; toggles: boolean }>([
   { focus: "a page button", control: <button type="button" aria-label="Focused" />, toggles: true },
+  {
+    focus: "a page button while the composer is hidden",
+    control: <button type="button" aria-label="Focused" />,
+    hidden: true,
+    toggles: false,
+  },
   {
     focus: "a dialog",
     control: (
@@ -58,12 +65,12 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
   },
 ])(
   "digit shortcut with focus in $focus toggles an option: $toggles",
-  async ({ control, toggles }) => {
+  async ({ control, hidden = false, toggles }) => {
     const onToggleOption = vi.fn(() => true);
     await using screen = await render(
       <>
         {control}
-        {panel(onToggleOption)}
+        <HiddenThreadContext value={hidden}>{panel(onToggleOption)}</HiddenThreadContext>
       </>,
     );
     await expect.element(screen.getByText("Incremental")).toBeVisible();
