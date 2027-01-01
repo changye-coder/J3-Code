@@ -87,22 +87,10 @@ export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps)
   }
   const isExpanded = props.maximized && expanded;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors expansion state into a ref read by the external reveal subscription and cancels pending focus rAF on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors expansion state into a ref read by the external reveal subscription
   useEffect(() => {
     expandedRef.current = isExpanded;
   }, [isExpanded]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels any queued focus requestAnimationFrame on unmount
-  useEffect(
-    () => () => {
-      const pending = pendingFocusRafRef.current;
-      if (pending !== null) {
-        pending.view.cancelAnimationFrame(pending.id);
-        pendingFocusRafRef.current = null;
-      }
-    },
-    [],
-  );
 
   const scheduleFocusComposer = useEffectEvent(() => {
     const view = pillRef.current?.ownerDocument.defaultView ?? window;
@@ -130,13 +118,27 @@ export function FloatingMaximizedComposer(props: FloatingMaximizedComposerProps)
     return wasCollapsed;
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to external Add-to-Chat and focus-composer reveal requests while maximized
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to external Add-to-Chat and focus-composer reveal requests while maximized and cancels queued focus rAF on exit or unmount
   useEffect(() => {
-    if (!props.maximized) return;
-    return subscribeFloatingComposerReveal(props.threadKey, {
+    const cancelPendingFocus = () => {
+      const pending = pendingFocusRafRef.current;
+      if (pending !== null) {
+        pending.view.cancelAnimationFrame(pending.id);
+        pendingFocusRafRef.current = null;
+      }
+    };
+    if (!props.maximized) {
+      cancelPendingFocus();
+      return;
+    }
+    const unsubscribe = subscribeFloatingComposerReveal(props.threadKey, {
       isCollapsed: () => !expandedRef.current,
       reveal: () => reveal(),
     });
+    return () => {
+      unsubscribe();
+      cancelPendingFocus();
+    };
   }, [props.maximized, props.threadKey]);
 
   useThreadContextDrop(pillRef, props.environmentId, props.threadKey, (refs) => {

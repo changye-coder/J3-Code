@@ -135,6 +135,7 @@ interface ChatShortcutsInput {
   };
   readonly threadFindActive: boolean;
   readonly threadFindKey?: string | null;
+  readonly isComposerHidden?: boolean;
   readonly isComposerCollapsed?: () => boolean;
   readonly revealCollapsedComposer?: () => boolean;
   /** Takes type-to-focus keys and the composer and branch toolbar chords. */
@@ -236,7 +237,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return cachedShortcutContext;
     };
 
-    if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
+    if (!inSideChatPane && input.isComposerHidden !== true && shouldTypeToFocusComposer(event)) {
       const shortcutContext = getShortcutContext();
       const claimsCiteSelection =
         (event.view?.document ?? document).querySelector(
@@ -262,9 +263,11 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       matchCommand: (candidate) =>
         inSideChatPane
           ? SIDE_CHAT_PANE_COMMANDS.has(candidate)
-          : input.commands[candidate] !== undefined ||
-            COMPOSER_SHORTCUT_COMMANDS.has(candidate) ||
-            input.fallback(candidate) !== undefined,
+          : input.isComposerHidden === true && COMPOSER_SHORTCUT_COMMANDS.has(candidate)
+            ? false
+            : input.commands[candidate] !== undefined ||
+              COMPOSER_SHORTCUT_COMMANDS.has(candidate) ||
+              input.fallback(candidate) !== undefined,
       readContext: getShortcutContext,
     });
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;

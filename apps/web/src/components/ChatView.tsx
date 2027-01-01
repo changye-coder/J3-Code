@@ -12,7 +12,7 @@ import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
 } from "./chat/runtimeModeConfig";
-import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { requestWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
@@ -199,7 +199,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -479,6 +479,7 @@ import {
   deriveCommittedServerUserMessageIds,
   deriveTimelineWorking,
   dismissBranchMismatchForSession,
+  rightPanelSurfaceAllowsFloatingComposer,
   shouldRenderPreviewMiniPlayer,
   deriveLockedProvider,
   resolveFileAttachmentUrl,
@@ -2138,6 +2139,7 @@ export default function ChatView(props: ChatViewProps) {
   const filesHead = gitStatusQuery.data?.headSha ?? gitStatusQuery.data?.refName ?? null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   const ownerDocument = view.document;
   const scriptKeybindings =
     environmentById.get(environmentId)?.serverConfig?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS;
@@ -2231,6 +2233,14 @@ export default function ChatView(props: ChatViewProps) {
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
+  const floatingComposerActive =
+    rightPanelMaximized &&
+    rightPanelSurfaceAllowsFloatingComposer(renderedRightPanelSurface) &&
+    composerMounted &&
+    activeThread !== undefined &&
+    activeThreadKey !== null &&
+    !embedded;
+  const composerHidden = rightPanelMaximized && !floatingComposerActive;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2335,8 +2345,10 @@ export default function ChatView(props: ChatViewProps) {
     onDropThreadContextsStable(refs);
   });
   const revealOrFocusComposerStable = useStableCallback(() => {
-    if (rightPanelMaximized && activeThreadRef) {
-      requestFloatingComposerReveal(activeThreadRef);
+    if (rightPanelMaximized) {
+      if (floatingComposerActive && activeThreadRef) {
+        requestFloatingComposerReveal(activeThreadRef);
+      }
       return;
     }
     focusComposerStable();
@@ -2736,12 +2748,19 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const focusThreadEntryStable = useStableCallback(() => {
+    if (rightPanelMaximized) {
+      requestWorkspaceFocus({ area: "panel" }, view.document);
+      return;
+    }
+    focusComposerStable();
+  });
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
     !embedded,
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    isCoarsePointer ? ignoreComposerFocus : focusThreadEntryStable,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
@@ -2751,7 +2770,8 @@ export default function ChatView(props: ChatViewProps) {
       !activeThread?.id ||
       terminalUiState.terminalOpen ||
       isMobileViewport ||
-      isCoarsePointer
+      isCoarsePointer ||
+      composerHidden
     ) {
       return;
     }
@@ -2790,6 +2810,7 @@ export default function ChatView(props: ChatViewProps) {
     };
   }, [
     activeThread?.id,
+    composerHidden,
     embedded,
     focusComposerStable,
     isCoarsePointer,
@@ -3508,14 +3529,15 @@ export default function ChatView(props: ChatViewProps) {
     keybindings,
     scriptKeybindings,
     getShortcutContext,
-    threadFindActive: isThreadFindActive,
+    threadFindActive: isThreadFindActive && !rightPanelMaximized,
     threadFindKey: threadFindEnabled ? activeThreadKey : null,
+    isComposerHidden: composerHidden,
     isComposerCollapsed: () =>
-      rightPanelMaximized &&
+      floatingComposerActive &&
       activeThreadKey !== null &&
       isFloatingComposerCollapsed(activeThreadKey),
     revealCollapsedComposer: () =>
-      rightPanelMaximized && activeThreadRef !== null
+      floatingComposerActive && activeThreadRef !== null
         ? requestFloatingComposerReveal(activeThreadRef)
         : false,
     composerRef,
@@ -3544,20 +3566,30 @@ export default function ChatView(props: ChatViewProps) {
         event.keyCode !== 229 &&
         turnNavigationRef.current?.step("next") === true,
       "chat.find": () => {
-        if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
+        if (
+          rightPanelMaximized ||
+          !isServerThread ||
+          serverConfig?.threadFind !== true ||
+          activeThreadKey === null
+        )
           return false;
         openThreadFind(activeThreadKey);
       },
-      "composer.cycleHost": ({ event }) => {
-        if (!canChangeEnvironment) return false;
-        if (event.repeat) return;
-        const currentId = readPendingEnvironmentChange()?.environmentId ?? environmentId;
-        const index = logicalProjectEnvironments.findIndex(
-          (env) => env.environmentId === currentId,
-        );
-        const next = logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
-        if (next) onEnvironmentChangeStable(next.environmentId);
-      },
+      ...(composerHidden
+        ? {}
+        : {
+            "composer.cycleHost": ({ event }) => {
+              if (!canChangeEnvironment) return false;
+              if (event.repeat) return;
+              const currentId = readPendingEnvironmentChange()?.environmentId ?? environmentId;
+              const index = logicalProjectEnvironments.findIndex(
+                (env) => env.environmentId === currentId,
+              );
+              const next =
+                logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
+              if (next) onEnvironmentChangeStable(next.environmentId);
+            },
+          }),
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
         // Leave Ctrl+Enter to dictation submission on non-Mac platforms.
@@ -3575,6 +3607,7 @@ export default function ChatView(props: ChatViewProps) {
         return steerNextQueuedMessage(event.repeat);
       },
       "thread.editQueuedMessage": ({ event }) =>
+        !composerHidden &&
         routeKind !== "draft" &&
         composerRef.current?.isCaretAtStart() === true &&
         queuedRunsControlRef.current?.editLatest(event.repeat) === true,
@@ -4467,13 +4500,6 @@ export default function ChatView(props: ChatViewProps) {
       />
     );
 
-  const floatingComposerActive =
-    rightPanelMaximized &&
-    activeThread !== undefined &&
-    activeThreadKey !== null &&
-    chatComposerElement !== null &&
-    !embedded;
-
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4801,7 +4827,7 @@ export default function ChatView(props: ChatViewProps) {
                 setComposerOverlayElement(overlay);
                 attachFollowComposerOverlay(overlay);
               }}
-              inert={isRevertingCheckpoint || (rightPanelMaximized && !floatingComposerActive)}
+              inert={isRevertingCheckpoint || composerHidden}
               data-chat-composer-overlay="true"
               className={cn(
                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,
@@ -4861,137 +4887,142 @@ export default function ChatView(props: ChatViewProps) {
                       />
                     )}
                     <div className={floatingComposerActive ? "contents" : "relative"}>
-                      <FloatingMaximizedComposer
-                        maximized={floatingComposerActive}
-                        environmentId={environmentId}
-                        threadKey={activeThreadKey ?? routeThreadKey}
-                        draftTargetKey={composerDraftTargetKey}
-                        threadTitle={activeThread?.title ?? ""}
-                        isWorking={phase === "running"}
-                        onExitMaximize={toggleRightPanelMaximizedStable}
-                        onFocusComposer={focusComposerStable}
-                        onDropThreadContexts={onDropThreadContextsStable}
-                      >
-                        <ComposerSurface.Shell
-                          contextRow={floatingComposerActive ? false : showComposerContextStrip}
+                      <HiddenThreadContext value={hiddenThread || composerHidden}>
+                        <FloatingMaximizedComposer
+                          maximized={floatingComposerActive}
+                          environmentId={environmentId}
+                          threadKey={activeThreadKey ?? routeThreadKey}
+                          draftTargetKey={composerDraftTargetKey}
+                          threadTitle={activeThread?.title ?? ""}
+                          isWorking={phase === "running"}
+                          onExitMaximize={toggleRightPanelMaximizedStable}
+                          onFocusComposer={focusComposerStable}
+                          onDropThreadContexts={onDropThreadContextsStable}
                         >
-                          <ComposerSurface.Host
-                            inert={queuedRunEdit.isSaving}
-                            aria-busy={queuedRunEdit.isSaving}
+                          <ComposerSurface.Shell
+                            contextRow={floatingComposerActive ? false : showComposerContextStrip}
                           >
-                            <div className="relative z-10">
-                              {!floatingComposerActive && showProviderSubagentBar ? (
-                                <ProviderSubagentBar
-                                  provider={selectedProviderEntry ?? null}
-                                  showInstanceBadge={
-                                    selectedProviderEntry !== undefined &&
-                                    shouldShowInstanceBadge(
-                                      selectedProviderEntry,
-                                      providerInstanceEntries,
-                                    )
-                                  }
-                                  modelLabel={providerSubagentModelLabel}
-                                  effortLabel={providerSubagentEffortLabel}
-                                  status={providerSubagentStatus}
-                                  onOpenParent={
-                                    originLink?.open === undefined ? null : openOriginStable
-                                  }
-                                  actions={
-                                    selectedProviderEntry?.driverKind === "antigravity" ? (
-                                      <Suspense fallback={null}>
-                                        <LazyNativeChildWorkDialog
-                                          environmentId={environmentId}
-                                          threadId={threadId}
-                                        />
-                                      </Suspense>
-                                    ) : null
-                                  }
-                                />
-                              ) : null}
-                              {chatComposerElement}
-                            </div>
-                          </ComposerSurface.Host>
-                          <div
-                            className={floatingComposerActive ? "hidden" : "min-h-0"}
-                            inert={floatingComposerActive}
-                          >
-                            <div
-                              data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
-                              className="relative z-0"
+                            <ComposerSurface.Host
+                              inert={queuedRunEdit.isSaving}
+                              aria-busy={queuedRunEdit.isSaving}
                             >
-                              {showComposerContextStrip && (
-                                <div className="pointer-events-auto">
-                                  <BranchToolbar
-                                    forceNewWorktree={multipleModelSelections !== null}
-                                    ref={branchToolbarRef}
-                                    environmentId={activeThread.environmentId}
-                                    threadId={activeThread.id}
-                                    projectId={activeThread.projectId}
-                                    worktreePath={activeThread.worktreePath}
-                                    isServerThread={isServerThread}
-                                    showGitControls={workspaceModesOffered}
-                                    showBranchControls={isGitRepo}
-                                    {...(routeKind === "draft" && draftId ? { draftId } : {})}
-                                    onEnvModeChange={onEnvModeChangeStable}
-                                    startFromOrigin={startFromOrigin}
-                                    onStartFromOriginChange={onStartFromOriginChange}
-                                    envMode={envMode}
-                                    {...(canOverrideServerThreadEnvMode
-                                      ? {
-                                          activeThreadBranchOverride: activeThreadBranch,
-                                          onActiveThreadBranchOverrideChange:
-                                            setPendingServerThreadBranch,
-                                        }
-                                      : {})}
-                                    envLocked={workspaceLocked}
-                                    machineLocked={machineLocked}
-                                    onComposerFocusRequest={scheduleComposerFocusStable}
-                                    {...(canCheckoutPullRequestIntoThread
-                                      ? {
-                                          onCheckoutPullRequestRequest: openPullRequestDialogStable,
-                                        }
-                                      : {})}
-                                    {...(canChangeEnvironment
-                                      ? { onEnvironmentChange: onEnvironmentChangeStable }
-                                      : {})}
-                                    autoEnvironmentLabel={autoEnvironmentLabel}
-                                    onAutoEnvironment={
-                                      draftId &&
-                                      !machineLocked &&
-                                      canAutoBalanceEnvironments &&
-                                      loadBalancingSettings.loadBalancingEnabled
-                                        ? onAutoEnvironmentStable
-                                        : undefined
+                              <div className="relative z-10">
+                                {!floatingComposerActive && showProviderSubagentBar ? (
+                                  <ProviderSubagentBar
+                                    provider={selectedProviderEntry ?? null}
+                                    showInstanceBadge={
+                                      selectedProviderEntry !== undefined &&
+                                      shouldShowInstanceBadge(
+                                        selectedProviderEntry,
+                                        providerInstanceEntries,
+                                      )
                                     }
-                                    availableEnvironments={logicalProjectEnvironments}
-                                    {...(isServerThread
-                                      ? {}
-                                      : {
-                                          trailing: (
-                                            <ComposerContextPermissions
-                                              environmentId={environmentId}
-                                              runtimeMode={runtimeMode}
-                                              supportedRuntimeModes={draftSupportedRuntimeModes(
-                                                activeProviderStatus?.supportedRuntimeModes,
-                                                multipleModelSelections,
-                                                providerStatuses,
-                                              )}
-                                              instanceId={draftRuntimeModeLimitsInstance(
-                                                activeProviderStatus?.instanceId,
-                                                multipleModelSelections,
-                                              )}
-                                              cwd={gitCwd}
-                                              onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                            />
-                                          ),
-                                        })}
+                                    modelLabel={providerSubagentModelLabel}
+                                    effortLabel={providerSubagentEffortLabel}
+                                    status={providerSubagentStatus}
+                                    onOpenParent={
+                                      originLink?.open === undefined ? null : openOriginStable
+                                    }
+                                    actions={
+                                      selectedProviderEntry?.driverKind === "antigravity" ? (
+                                        <Suspense fallback={null}>
+                                          <LazyNativeChildWorkDialog
+                                            environmentId={environmentId}
+                                            threadId={threadId}
+                                          />
+                                        </Suspense>
+                                      ) : null
+                                    }
                                   />
-                                </div>
-                              )}
+                                ) : null}
+                                {chatComposerElement}
+                              </div>
+                            </ComposerSurface.Host>
+                            <div
+                              className={floatingComposerActive ? "hidden" : "min-h-0"}
+                              inert={floatingComposerActive}
+                            >
+                              <div
+                                data-terminal-open={
+                                  terminalUiState.terminalOpen ? "true" : undefined
+                                }
+                                className="relative z-0"
+                              >
+                                {showComposerContextStrip && (
+                                  <div className="pointer-events-auto">
+                                    <BranchToolbar
+                                      forceNewWorktree={multipleModelSelections !== null}
+                                      ref={branchToolbarRef}
+                                      environmentId={activeThread.environmentId}
+                                      threadId={activeThread.id}
+                                      projectId={activeThread.projectId}
+                                      worktreePath={activeThread.worktreePath}
+                                      isServerThread={isServerThread}
+                                      showGitControls={workspaceModesOffered}
+                                      showBranchControls={isGitRepo}
+                                      {...(routeKind === "draft" && draftId ? { draftId } : {})}
+                                      onEnvModeChange={onEnvModeChangeStable}
+                                      startFromOrigin={startFromOrigin}
+                                      onStartFromOriginChange={onStartFromOriginChange}
+                                      envMode={envMode}
+                                      {...(canOverrideServerThreadEnvMode
+                                        ? {
+                                            activeThreadBranchOverride: activeThreadBranch,
+                                            onActiveThreadBranchOverrideChange:
+                                              setPendingServerThreadBranch,
+                                          }
+                                        : {})}
+                                      envLocked={workspaceLocked}
+                                      machineLocked={machineLocked}
+                                      onComposerFocusRequest={scheduleComposerFocusStable}
+                                      {...(canCheckoutPullRequestIntoThread
+                                        ? {
+                                            onCheckoutPullRequestRequest:
+                                              openPullRequestDialogStable,
+                                          }
+                                        : {})}
+                                      {...(canChangeEnvironment
+                                        ? { onEnvironmentChange: onEnvironmentChangeStable }
+                                        : {})}
+                                      autoEnvironmentLabel={autoEnvironmentLabel}
+                                      onAutoEnvironment={
+                                        draftId &&
+                                        !machineLocked &&
+                                        canAutoBalanceEnvironments &&
+                                        loadBalancingSettings.loadBalancingEnabled
+                                          ? onAutoEnvironmentStable
+                                          : undefined
+                                      }
+                                      availableEnvironments={logicalProjectEnvironments}
+                                      {...(isServerThread
+                                        ? {}
+                                        : {
+                                            trailing: (
+                                              <ComposerContextPermissions
+                                                environmentId={environmentId}
+                                                runtimeMode={runtimeMode}
+                                                supportedRuntimeModes={draftSupportedRuntimeModes(
+                                                  activeProviderStatus?.supportedRuntimeModes,
+                                                  multipleModelSelections,
+                                                  providerStatuses,
+                                                )}
+                                                instanceId={draftRuntimeModeLimitsInstance(
+                                                  activeProviderStatus?.instanceId,
+                                                  multipleModelSelections,
+                                                )}
+                                                cwd={gitCwd}
+                                                onRuntimeModeChange={handleRuntimeModeChangeStable}
+                                              />
+                                            ),
+                                          })}
+                                    />
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </ComposerSurface.Shell>
-                      </FloatingMaximizedComposer>
+                          </ComposerSurface.Shell>
+                        </FloatingMaximizedComposer>
+                      </HiddenThreadContext>
                       {isDraftHeroState &&
                       !floatingComposerActive &&
                       composerBannerItems.length > 0 ? (

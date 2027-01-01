@@ -1,14 +1,17 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { useImperativeHandle } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
+import { useComposerHandleContext } from "../composerHandleContext";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
+import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { CommandPalette } from "./CommandPalette";
 import { filterCommandPaletteGroups } from "./CommandPalette.logic";
 
@@ -304,5 +307,36 @@ describe("CommandPalette open intents", () => {
 
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-17"));
+  });
+
+  it("returns focus to the opener on Escape when the main composer is hidden", async () => {
+    setup();
+    function HiddenMainComposer() {
+      const handleRef = useComposerHandleContext();
+      useImperativeHandle(
+        handleRef,
+        () =>
+          ({
+            focusAtEnd: () => false,
+          }) as Partial<ChatComposerHandle> as ChatComposerHandle,
+      );
+      return null;
+    }
+    await using _screen = await render(
+      <CommandPalette>
+        <HiddenMainComposer />
+        <textarea aria-label="Side chat composer" />
+      </CommandPalette>,
+    );
+
+    const sideChatComposer = page.getByRole("textbox", { name: "Side chat composer" });
+    await userEvent.click(sideChatComposer);
+    await expect.element(sideChatComposer).toHaveFocus();
+
+    openCommandPalette({});
+    await expect.element(page.getByRole("combobox")).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(sideChatComposer).toHaveFocus();
   });
 });
