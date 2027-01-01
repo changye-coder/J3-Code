@@ -449,7 +449,7 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 }
 
 export interface ChatComposerHandle {
-  focusAtEnd: () => void;
+  focusAtEnd: () => boolean | void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
   addDroppedThreadContexts: (refs: ReadonlyArray<ThreadContextDropRef>) => void;
@@ -4916,13 +4916,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerBelongsToThread = (threadRef: ScopedThreadRef) =>
     threadRef.environmentId === environmentId && threadRef.threadId === activeThreadId;
 
+  const canFocusComposer = () => {
+    if (isComposerCollapsedMobile) return false;
+    const form = composerFormRef.current;
+    return (
+      form !== null &&
+      !form.closest("[inert]") &&
+      form.checkVisibility({ visibilityProperty: true })
+    );
+  };
+
   useImperativeHandle(
     composerRef,
     () => ({
       focusAtEnd: () => {
+        if (!canFocusComposer()) return false;
         composerEditorRef.current?.focusAtEnd();
+        return true;
       },
       focusAt: (cursor: number) => {
+        if (!canFocusComposer()) return;
         composerEditorRef.current?.focusAt(cursor);
       },
       addDroppedFiles: addComposerAttachmentsAndFocus,

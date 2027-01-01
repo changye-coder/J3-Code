@@ -12,7 +12,7 @@ import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
 } from "./chat/runtimeModeConfig";
-import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { requestWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
@@ -2748,12 +2748,19 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const focusThreadEntryStable = useStableCallback(() => {
+    if (rightPanelMaximized) {
+      requestWorkspaceFocus({ area: "panel" }, view.document);
+      return;
+    }
+    focusComposerStable();
+  });
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
     !embedded,
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    isCoarsePointer ? ignoreComposerFocus : focusThreadEntryStable,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
@@ -3522,7 +3529,7 @@ export default function ChatView(props: ChatViewProps) {
     keybindings,
     scriptKeybindings,
     getShortcutContext,
-    threadFindActive: isThreadFindActive,
+    threadFindActive: isThreadFindActive && !rightPanelMaximized,
     threadFindKey: threadFindEnabled ? activeThreadKey : null,
     isComposerHidden: composerHidden,
     isComposerCollapsed: () =>
@@ -3559,7 +3566,12 @@ export default function ChatView(props: ChatViewProps) {
         event.keyCode !== 229 &&
         turnNavigationRef.current?.step("next") === true,
       "chat.find": () => {
-        if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
+        if (
+          rightPanelMaximized ||
+          !isServerThread ||
+          serverConfig?.threadFind !== true ||
+          activeThreadKey === null
+        )
           return false;
         openThreadFind(activeThreadKey);
       },

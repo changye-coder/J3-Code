@@ -449,9 +449,9 @@ function CommandPaletteDialog(props: {
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
-        // Behind the Settings modal the composer is inert and cannot take focus.
+        // Behind the Settings modal or a maximized panel, a hidden/inert composer cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
-        composer.focusAtEnd();
+        if (composer.focusAtEnd() === false) return returnFocus;
         return false;
       }}
       onBackdropPointerDown={() => {
